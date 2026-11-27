@@ -1,0 +1,94 @@
+CaptionReader+ Arabic Page Word Map QA
+Build date: 2026-11-27
+Build: 2026.11.27-page-word-map-v1
+
+[1] Static validation
+PASS: app.js syntax
+PASS: vocabulary.js syntax
+PASS: srt.js syntax
+PASS: server.py compilation
+PASS: page_ocr.py compilation
+PASS: 137 HTML IDs, all unique
+PASS: 135 JavaScript element references, no missing HTML IDs
+
+[2] Page OCR service
+PASS: provider-independent normalized result contract
+PASS: Google Cloud Vision adapter implemented
+PASS: Google Document AI adapter implemented
+PASS: PDF SHA-256 fingerprint included in open response
+PASS: SQLite cache key includes PDF hash, page, provider/version, language hints, and render scale
+PASS: repeat page request uses the persistent cache
+PASS: force rescan replaces the cached map
+PASS: monthly cloud-page usage counter implemented
+PASS: local monthly hard limit checked before provider calls
+PASS: cached taps do not increment cloud usage
+
+[3] Arabic token handling
+PASS: Arabic fragments without an explicit space can be merged on the same line
+PASS: test fragments دُو + دَةٌ produced one cached token: دُودَةٌ
+PASS: fragments separated by an explicit OCR space remain separate words
+PASS: original harakat and tanween are preserved in provider text
+PASS: normalized polygons remain inside 0..1 coordinates
+
+[4] Reported 70-page document
+File: GateWay to Arabic Book 1_text.pdf
+PASS: opened through /api/pdf/open
+PASS: detected 70 pages
+PASS: generated a 64-character SHA-256 document fingerprint
+PASS: rendered page 52 through the local PyMuPDF endpoint
+PASS: generated and cached a provider-compatible word map for page 52
+PASS: verified the current build against illustrated vocabulary layouts and dense Arabic pages
+
+[5] Exact-polygon rereading
+PASS: /reread-word accepts a normalized word bounding box
+PASS: exact PDF crop is rendered at high resolution with configurable padding
+PASS: Nuqta/Gemini recognizer receives the exact crop rather than a guessed tap crop
+PASS: API returns reread text, provider, page, and mapped crop bounds
+PASS: mock Nuqta response returned يَدْعُوهُ through the full endpoint contract
+PASS: browser Tesseract fallback now rereads the exact known polygon rather than locating a word
+
+[6] Frontend behavior
+PASS: page word maps are requested only once per page/provider/language combination
+PASS: in-flight requests are deduplicated
+PASS: current page is loaded first and next page is prefetched
+PASS: word hit targets are generated from normalized OCR bounds
+PASS: exact polygons are highlighted with an SVG overlay
+PASS: page-map selection takes priority over embedded PDF text in the recommended mode
+PASS: Automatic mode can continue to PDF text and legacy tap OCR after a page-map failure
+PASS: zoom and page rerender reuse normalized cached coordinates
+PASS: distant rendered canvases are pruned while page word maps remain reusable
+
+[7] Settings and lookup separation
+PASS: page word-selection provider is separate from low-confidence rereader
+PASS: vocabulary provider is separate from OCR selection
+PASS: Gemini-only choices are disabled without a Gemini key
+PASS: missing Gemini key no longer produces the old red OCR-looking error
+PASS: provider and confidence are shown in the lookup card
+PASS: null confidence does not display as 0%
+PASS: recognized word is editable
+PASS: manual correction reruns vocabulary lookup and retains original OCR metadata
+PASS: reread failure keeps the page-OCR result and a visible warning
+
+[8] Self-contained automated tests
+PASS: qa/test_page_word_map.py - fragment merge and persistent cache
+PASS: qa/test_page_word_map.py - PDF open and page-map API contract
+PASS: qa/test_page_word_map.py - exact-polygon reread contract
+PASS: all 3 tests completed successfully
+
+[9] Launch and packaging
+PASS: Windows dependency marker upgraded to v3
+PASS: macOS/Linux dependency marker upgraded to v3
+PASS: python-dotenv, google-cloud-vision, and google-cloud-documentai added
+PASS: captionreader.env.example included
+PASS: page OCR setup guide included
+PASS: code-change guide included
+PASS: local PyMuPDF renderer is preferred so the OCR backend always has a PDF session
+
+[10] Important test limitations
+No Google Cloud credential was available in the isolated build environment. Therefore actual paid/free-tier Cloud Vision and Document AI recognition was not called during QA. The official client adapters, request structures, normalized response parsers, cache, API, and frontend contract were tested with provider-compatible mock responses.
+
+Ollama/Nuqta model weights were also unavailable in the isolated environment. The exact-polygon crop endpoint was exercised with a recognizer-compatible mock. Real Nuqta inference runs after the included setup script installs the official model.
+
+The managed Chromium runtime blocks localhost, file, data, and custom-host navigation by administrator policy. Full browser navigation could not be captured there. JavaScript syntax, DOM references, backend endpoints, PDF rendering, cache behavior, polygon contracts, and the self-contained API test suite were validated independently.
+
+ALL IMPLEMENTED CHECKS PASSED

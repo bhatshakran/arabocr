@@ -1,0 +1,11 @@
+1
+00:00:00,000 --> 00:00:04,500
+Welcome to CaptionReader.
+
+2
+00:00:04,500 --> 00:00:09,000
+The PDF remains freely scrollable while the media keeps playing.
+
+3
+00:00:09,000 --> 00:00:14,000
+Use the controls below to pause, seek, or adjust subtitle timing.

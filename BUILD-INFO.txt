@@ -1,0 +1,19 @@
+CaptionReader+ Arabic Page Word Map
+Build: 2026.11.27-page-word-map-v1
+
+Primary architecture:
+- Local PyMuPDF rendering and PDF fingerprinting
+- Google Cloud Vision or Document AI page-level word mapping
+- Normalized word polygons and confidence values
+- Persistent SQLite cache by PDF hash/page/provider/version/language/scale
+- Local tap-to-polygon hit testing; no OCR request on ordinary taps
+- Optional Nuqta/Gemini/Tesseract exact-polygon rereading
+- Separate local/Gemini vocabulary lookup
+- Editable recognized-word correction
+
+Regression document:
+- GateWay to Arabic Book 1_text.pdf, 70 pages
+- Illustrated vocabulary pages 48-61
+- Dense Arabic reading pages 65-70
+
+See README.md, PAGE-OCR-SETUP.md, CODE-CHANGES.md, NUQTA-SETUP.md, and QA-RESULTS.txt.

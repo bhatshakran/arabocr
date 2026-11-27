@@ -1,0 +1,7 @@
+.DS_Store
+Thumbs.db
+.venv/
+__pycache__/
+*.pyc
+captionreader.env
+captionreader_data/

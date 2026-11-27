@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#17141f" />
+    <meta
+      name="description"
+      content="Play local media behind a scrollable PDF, show synchronized SRT captions, and build a personal vocabulary dictionary by tapping words."
+    />
+    <title>CaptionReader+ Arabic Ready</title>
+    <link rel="stylesheet" href="./styles.css?v=20261127-focused-ocr" />
+  </head>
+  <body>
+    <div id="app">
+      <main id="setupScreen" class="setup-screen">
+        <section class="setup-card" aria-labelledby="appTitle">
+          <div class="brand-row">
+            <div class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M6.5 4.5h8a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-8a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3Z"/><path d="m10 9 4 3-4 3V9Z"/><path d="M18 8.5h2.5M18 12h2.5M18 15.5h2.5"/></svg>
+            </div>
+            <div>
+              <p class="eyebrow">LOCAL READING PLAYER</p>
+              <h1 id="appTitle">CaptionReader<span class="brand-plus">+</span></h1>
+            </div>
+            <span class="feature-pill">Arabic + English OCR · Focused tap scan</span>
+          </div>
+
+          <div class="hero-copy">
+            <h2>Listen to the video. Read the PDF. Build an Arabic-first vocabulary.</h2>
+            <p>
+              Select one PDF, one video or audio file, and its SRT subtitles. Arabic and mixed Arabic-English pages support RTL word tapping, local OCR fallback, normalized search without harakat, contextual meaning, roots, lemmas, and morphology.
+            </p>
+          </div>
+
+          <div class="file-grid">
+            <label class="file-picker" id="pdfPicker">
+              <input id="pdfInput" type="file" accept="application/pdf,.pdf" />
+              <span class="file-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M6 2.75h8l4 4V21.25H6z"/><path d="M14 2.75v4h4"/><path d="M8.5 16.5h7M8.5 13h7M8.5 9.5h2.5"/></svg>
+              </span>
+              <span class="file-copy">
+                <strong>Choose PDF</strong>
+                <small id="pdfMeta">The document you want to scroll and study</small>
+              </span>
+              <span class="file-state" id="pdfState">Select</span>
+            </label>
+
+            <label class="file-picker" id="videoPicker">
+              <input id="videoInput" type="file" accept="video/*,audio/*,.mp4,.mkv,.webm,.mov,.m4v,.mp3,.m4a,.wav,.ogg" />
+              <span class="file-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="3"/><path d="m10 9 4 3-4 3V9ZM17 9l4-2v10l-4-2"/></svg>
+              </span>
+              <span class="file-copy">
+                <strong>Choose video or audio</strong>
+                <small id="videoMeta">Played invisibly in the background</small>
+              </span>
+              <span class="file-state" id="videoState">Select</span>
+            </label>
+
+            <label class="file-picker" id="srtPicker">
+              <input id="srtInput" type="file" accept=".srt,application/x-subrip,text/plain" />
+              <span class="file-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M6.5 9h5M6.5 12h8M6.5 15h6M16 9h1.5M16 15h1.5"/></svg>
+              </span>
+              <span class="file-copy">
+                <strong>Choose SRT subtitles</strong>
+                <small id="srtMeta">Captions synchronized to the media timeline</small>
+              </span>
+              <span class="file-state" id="srtState">Select</span>
+            </label>
+          </div>
+
+          <div id="setupMessage" class="setup-message" role="status" aria-live="polite">
+            Select all three files to begin.
+          </div>
+
+          <button id="startButton" class="primary-button" type="button" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7 8 5-8 5V7Z"/></svg>
+            Start reading session
+          </button>
+
+          <div class="privacy-row">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.7 2.8 8 7 10 4.2-2 7-5.3 7-10V6z"/><path d="m9 12 2 2 4-5"/></svg>
+            <span>The PDF, media, subtitles, and saved vocabulary remain in this browser. Optional AI lookup sends only the selected word and a short sentence to Gemini.</span>
+          </div>
+        </section>
+      </main>
+
+      <main id="readerScreen" class="reader-screen is-hidden" aria-label="PDF subtitle and vocabulary reader">
+        <header class="reader-toolbar">
+          <button id="backButton" class="icon-button" type="button" aria-label="Return to file selection" title="Change files">
+            <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
+          </button>
+          <div class="document-title">
+            <strong id="documentName">Document.pdf</strong>
+            <span id="pageIndicator">Loading PDF…</span>
+          </div>
+          <div class="toolbar-actions">
+            <button id="lookupModeButton" class="toolbar-action-button" type="button" aria-pressed="false" title="Tap words to look them up">
+              <svg viewBox="0 0 24 24"><path d="M5 4h11a2 2 0 0 1 2 2v11H7a2 2 0 0 0-2 2z"/><path d="M5 4v15M9 8h5M9 11h4"/><path d="m17 16 4 4M19.5 16.5l-3 3"/></svg>
+              <span class="toolbar-action-label">Word lookup</span>
+            </button>
+            <button id="dictionaryButton" class="icon-button badge-button" type="button" aria-label="Open saved dictionary" title="My dictionary">
+              <svg viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2H11v17H7.5A3.5 3.5 0 0 0 4 22z"/><path d="M20 5.5A3.5 3.5 0 0 0 16.5 2H13v17h3.5A3.5 3.5 0 0 1 20 22z"/></svg>
+              <span id="dictionaryCountBadge" class="count-badge">0</span>
+            </button>
+            <button id="zoomOutButton" class="icon-button" type="button" aria-label="Zoom out" title="Zoom out">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M7.5 10.5h6"/></svg>
+            </button>
+            <span id="zoomValue" class="toolbar-value">100%</span>
+            <button id="zoomInButton" class="icon-button" type="button" aria-label="Zoom in" title="Zoom in">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M10.5 7.5v6M7.5 10.5h6"/></svg>
+            </button>
+            <button id="settingsButton" class="icon-button" type="button" aria-label="Reader settings" title="Reader settings">
+              <svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h3M11 12h9M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>
+            </button>
+            <button id="fullscreenButton" class="icon-button" type="button" aria-label="Enter fullscreen" title="Fullscreen">
+              <svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <section id="pdfScroll" class="pdf-scroll" aria-label="Scrollable PDF document">
+          <div id="pdfStatus" class="pdf-status">
+            <span class="spinner" aria-hidden="true"></span>
+            Loading document…
+          </div>
+          <div id="pdfPages" class="pdf-pages"></div>
+        </section>
+
+        <section id="captionOverlay" class="caption-overlay" aria-live="polite" aria-atomic="true">
+          <div class="caption-topline">
+            <span id="captionLanguage" class="caption-language">SRT</span>
+            <span id="cueTime" class="cue-time">00:00 → 00:00</span>
+          </div>
+          <div id="captionText" class="caption-text">Press play to begin.</div>
+        </section>
+
+        <div id="lookupModeBanner" class="lookup-mode-banner is-hidden" role="status">
+          <svg viewBox="0 0 24 24"><path d="M5 4h11a2 2 0 0 1 2 2v11H7a2 2 0 0 0-2 2z"/><path d="M5 4v15M9 8h5M9 11h4"/></svg>
+          <span><strong>Word lookup is on.</strong> Tap an Arabic or English word. Smart Arabic OCR first groups all printed glyphs on the tapped baseline into one word, including disconnected letters, then recognizes the isolated crop.</span>
+          <button id="closeLookupModeButton" type="button" aria-label="Turn off word lookup">Done</button>
+        </div>
+
+        <aside id="settingsPanel" class="settings-panel is-hidden" aria-label="Reader settings">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow">READER PREFERENCES</p>
+              <h2>Settings</h2>
+            </div>
+            <button id="closeSettingsButton" class="icon-button" type="button" aria-label="Close settings">
+              <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+
+          <h3 class="settings-section-title">Captions and playback</h3>
+          <label class="setting-row">
+            <span><strong>Font size</strong><small>Caption text size</small></span>
+            <output id="fontSizeOutput">24 px</output>
+            <input id="fontSizeInput" type="range" min="16" max="42" step="1" value="24" />
+          </label>
+
+          <label class="setting-row">
+            <span><strong>Background opacity</strong><small>Dark panel transparency</small></span>
+            <output id="opacityOutput">82%</output>
+            <input id="opacityInput" type="range" min="25" max="100" step="1" value="82" />
+          </label>
+
+          <label class="setting-row">
+            <span><strong>Caption width</strong><small>Maximum overlay width</small></span>
+            <output id="widthOutput">820 px</output>
+            <input id="widthInput" type="range" min="320" max="1100" step="20" value="820" />
+          </label>
+
+          <div class="setting-block">
+            <span><strong>Subtitle delay</strong><small>Positive values show captions later</small></span>
+            <div class="stepper-row">
+              <button id="offsetMinusButton" class="secondary-button" type="button">− 0.25 s</button>
+              <output id="offsetOutput">0.00 s</output>
+              <button id="offsetPlusButton" class="secondary-button" type="button">+ 0.25 s</button>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <span><strong>Show cue timing</strong><small>Display current SRT timestamps</small></span>
+            <input id="cueTimingToggle" type="checkbox" checked />
+          </label>
+
+          <h3 class="settings-section-title">Vocabulary lookup</h3>
+          <label class="select-setting">
+            <span><strong>Lookup provider</strong><small>Use local entries, a free dictionary, or Gemini</small></span>
+            <select id="lookupProviderSelect">
+              <option value="smart">Smart fallback</option>
+              <option value="local">Local only</option>
+              <option value="gemini">Gemini only</option>
+            </select>
+          </label>
+
+          <label class="select-setting">
+            <span><strong>Document language</strong><small>Guides AI analysis, pronunciation, and Arabic-first defaults</small></span>
+            <select id="sourceLanguageSelect"></select>
+          </label>
+
+          <label class="select-setting">
+            <span><strong>Text direction</strong><small>Auto detects Arabic and applies right-to-left layout</small></span>
+            <select id="textDirectionSelect">
+              <option value="auto">Automatic</option>
+              <option value="rtl">Right to left</option>
+              <option value="ltr">Left to right</option>
+            </select>
+          </label>
+
+          <label class="select-setting">
+            <span><strong>Word-selection method</strong><small>Page OCR maps every word once; taps then use cached polygons instead of rerunning OCR</small></span>
+            <select id="extractionModeSelect">
+              <option value="page_ocr">Page word map (recommended for scanned Arabic)</option>
+              <option value="auto">Automatic: page map → PDF text → tap OCR</option>
+              <option value="pdf_text">Embedded PDF text only</option>
+              <option value="tap_ocr">Legacy OCR on every tap</option>
+            </select>
+          </label>
+
+          <label class="select-setting">
+            <span><strong>Page OCR provider</strong><small>Runs once per visible page and returns text, confidence, and normalized word polygons</small></span>
+            <select id="pageOcrProviderSelect">
+              <option value="auto">Automatic configured Google provider</option>
+              <option value="google_vision">Google Cloud Vision</option>
+              <option value="google_document_ai">Google Document AI Enterprise OCR</option>
+            </select>
+          </label>
+
+          <div class="gemini-actions">
+            <button id="testPageOcrButton" class="secondary-button" type="button">Check page OCR</button>
+            <button id="rescanCurrentPageButton" class="secondary-button" type="button">Rescan current page</button>
+            <span id="pageOcrStatus" class="inline-status" role="status"></span>
+          </div>
+
+          <label class="select-setting">
+            <span><strong>Translation language</strong><small>Language saved with each vocabulary entry</small></span>
+            <select id="translationLanguageSelect"></select>
+          </label>
+
+          <label class="select-setting">
+            <span><strong>Low-confidence rereader</strong><small>Used only after page OCR has already located the exact word polygon</small></span>
+            <select id="ocrEngineSelect">
+              <option value="smart">Smart: Nuqta → Gemini → original page result</option>
+              <option value="nuqta">Nuqta local only</option>
+              <option value="gemini">Gemini Vision only</option>
+              <option value="none">Do not reread low-confidence words</option>
+              <option value="tesseract">Legacy browser OCR fallback</option>
+            </select>
+          </label>
+
+          <label class="text-setting">
+            <span><strong>Nuqta local model</strong><small>Runs privately through Ollama after the one-time model download</small></span>
+            <input id="nuqtaModelInput" type="text" spellcheck="false" />
+          </label>
+
+          <div class="gemini-actions">
+            <button id="testNuqtaButton" class="secondary-button" type="button">Check Nuqta</button>
+            <span id="nuqtaStatus" class="inline-status" role="status"></span>
+          </div>
+
+          <label class="select-setting">
+            <span><strong>Legacy OCR language</strong><small>Used only when Smart falls back to Tesseract.js</small></span>
+            <select id="ocrLanguageSelect"></select>
+          </label>
+
+          <label class="text-setting">
+            <span><strong>Gemini API key</strong><small>Optional; kept only for this browser tab</small></span>
+            <div class="secret-input-row">
+              <input id="geminiApiKeyInput" type="password" autocomplete="off" placeholder="Paste API key" />
+              <button id="toggleApiKeyButton" class="mini-button" type="button">Show</button>
+            </div>
+          </label>
+
+          <label class="text-setting">
+            <span><strong>Gemini model</strong><small>Change this if your account uses another supported model</small></span>
+            <input id="geminiModelInput" type="text" spellcheck="false" />
+          </label>
+
+          <div class="gemini-actions">
+            <button id="testGeminiButton" class="secondary-button" type="button">Test Gemini connection</button>
+            <span id="geminiStatus" class="inline-status" role="status"></span>
+          </div>
+
+          <label class="toggle-row">
+            <span><strong>Pause during lookup</strong><small>Resume manually after saving or closing a word</small></span>
+            <input id="pauseOnLookupToggle" type="checkbox" checked />
+          </label>
+
+          <p class="arabic-ready-note">
+            For scanned Arabic, page OCR is the primary word locator. It maps all recognized words and polygons once, caches the page, and makes later taps instant. Nuqta or Gemini is used only to reread an exact low-confidence crop.
+          </p>
+
+          <p class="security-note">
+            Google credentials stay in the local Python backend through <strong>captionreader.env</strong>. For private offline rereading, run <strong>setup-nuqta-windows.bat</strong> once; Nuqta then stays on your computer.
+          </p>
+
+          <p class="security-note">
+            For this local prototype, Gemini can be called directly from the browser. A deployed production app should send requests through a backend so the API key is never exposed to client-side code.
+          </p>
+        </aside>
+
+        <aside id="dictionaryPanel" class="dictionary-panel is-hidden" aria-label="My dictionary">
+          <div class="dictionary-header">
+            <div>
+              <p class="eyebrow">PERSONAL VOCABULARY</p>
+              <h2>My Dictionary</h2>
+              <span id="dictionarySummary">0 saved words</span>
+            </div>
+            <button id="closeDictionaryButton" class="icon-button" type="button" aria-label="Close dictionary">
+              <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+
+          <div class="dictionary-tools">
+            <label class="search-box">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+              <input id="dictionarySearchInput" type="search" placeholder="Search saved words" />
+            </label>
+            <select id="dictionaryFilterSelect" aria-label="Filter dictionary">
+              <option value="all">All words</option>
+              <option value="starred">Starred</option>
+              <option value="verbs">Verbs</option>
+              <option value="arabic">Arabic words</option>
+            </select>
+          </div>
+
+          <div id="dictionaryEmpty" class="dictionary-empty">
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2H11v17H7.5A3.5 3.5 0 0 0 4 22z"/><path d="M20 5.5A3.5 3.5 0 0 0 16.5 2H13v17h3.5A3.5 3.5 0 0 1 20 22z"/></svg>
+            </div>
+            <strong>No saved words yet</strong>
+            <p>Turn on Word lookup, tap a word in the PDF, and add it to your dictionary.</p>
+          </div>
+          <div id="dictionaryList" class="dictionary-list"></div>
+
+          <div class="dictionary-footer">
+            <button id="exportJsonButton" class="secondary-button" type="button">Export JSON</button>
+            <button id="exportCsvButton" class="secondary-button" type="button">Export CSV</button>
+            <button id="clearDictionaryButton" class="danger-button" type="button">Clear all</button>
+          </div>
+        </aside>
+
+        <div id="lookupBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="lookupPanel" class="lookup-panel" role="dialog" aria-modal="true" aria-labelledby="lookupWord">
+            <div class="lookup-header">
+              <button id="speakLookupButton" class="sound-button" type="button" aria-label="Pronounce word">
+                <svg viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+              </button>
+              <div class="lookup-title">
+                <h2 id="lookupWord">Word</h2>
+                <div class="lookup-meta">
+                  <span id="lookupVocalized" class="lookup-vocalized"></span>
+                  <span id="lookupPronunciation"></span>
+                  <span id="lookupLemma"></span>
+                  <span id="lookupPartOfSpeech" class="part-badge"></span>
+                  <span id="lookupGrammarLabel" class="grammar-badge"></span>
+                </div>
+              </div>
+              <button id="lookupStarButton" class="star-button" type="button" aria-label="Star word" title="Star word">
+                <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></svg>
+              </button>
+              <button id="closeLookupButton" class="icon-button" type="button" aria-label="Close word details">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+
+            <div id="lookupLoading" class="lookup-loading">
+              <span class="spinner dark-spinner" aria-hidden="true"></span>
+              <strong id="lookupLoadingTitle">Looking up this word…</strong>
+              <span id="lookupLoadingDetail">Checking the local dictionary.</span>
+            </div>
+
+            <div id="lookupError" class="lookup-error is-hidden" role="alert"></div>
+
+            <div id="lookupContent" class="lookup-content is-hidden">
+              <section id="lookupRecognitionSection" class="definition-block recognition-block">
+                <div class="recognition-summary">
+                  <span id="lookupRecognitionProvider">Word source</span>
+                  <strong id="lookupRecognitionConfidence"></strong>
+                </div>
+                <label class="correction-field">
+                  <span>Recognized word</span>
+                  <div>
+                    <input id="lookupCorrectionInput" type="text" dir="auto" autocomplete="off" spellcheck="false" />
+                    <button id="applyCorrectionButton" class="secondary-button" type="button">Use corrected word</button>
+                  </div>
+                </label>
+              </section>
+
+              <section class="definition-block highlighted-block">
+                <h3>Meaning</h3>
+                <p id="lookupMeaning"></p>
+              </section>
+
+              <section id="translationBlock" class="definition-block">
+                <div class="definition-heading-row">
+                  <h3>Translation</h3>
+                  <span id="lookupTargetLanguage" class="language-badge"></span>
+                </div>
+                <p id="lookupTranslation"></p>
+              </section>
+
+              <section id="lookupExamplesSection" class="definition-block">
+                <h3>Examples</h3>
+                <ul id="lookupExamples"></ul>
+              </section>
+
+              <section id="lookupArabicMorphologySection" class="definition-block is-hidden">
+                <h3>Arabic morphology <span class="arabic-section-label" lang="ar" dir="rtl">الصرف</span></h3>
+                <dl id="arabicMorphologyGrid" class="verb-form-grid arabic-morphology-grid"></dl>
+              </section>
+
+              <section id="lookupVerbFormsSection" class="definition-block">
+                <h3>English verb forms</h3>
+                <dl class="verb-form-grid">
+                  <div><dt>Base verb</dt><dd id="verbBase"></dd></div>
+                  <div><dt>Past tense</dt><dd id="verbPast"></dd></div>
+                  <div><dt>Past participle</dt><dd id="verbPastParticiple"></dd></div>
+                  <div><dt>Present participle</dt><dd id="verbPresentParticiple"></dd></div>
+                  <div><dt>Third person</dt><dd id="verbThirdPerson"></dd></div>
+                </dl>
+              </section>
+
+              <section id="lookupSynonymsSection" class="definition-block">
+                <h3>Synonyms</h3>
+                <div id="lookupSynonyms" class="chip-list"></div>
+              </section>
+
+              <section id="lookupContextSection" class="definition-block context-block">
+                <h3>From this PDF</h3>
+                <blockquote id="lookupContext"></blockquote>
+                <small id="lookupLocation"></small>
+              </section>
+
+              <div class="lookup-source-row">
+                <span>Source</span>
+                <strong id="lookupSource"></strong>
+              </div>
+            </div>
+
+            <div class="lookup-actions">
+              <button id="lookupRetryButton" class="secondary-button is-hidden" type="button">Try again</button>
+              <button id="lookupSaveButton" class="primary-button compact-primary" type="button" disabled>
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                Add to Dictionary
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
+
+        <section class="playback-dock" aria-label="Media playback controls">
+          <div class="timeline-row">
+            <span id="currentTimeLabel">00:00</span>
+            <input id="seekInput" class="seek-input" type="range" min="0" max="100" step="0.01" value="0" aria-label="Seek media" />
+            <span id="durationLabel">00:00</span>
+          </div>
+          <div class="control-row">
+            <div class="control-group control-group-left">
+              <button id="previousCueButton" class="round-control compact-control" type="button" aria-label="Previous subtitle" title="Previous subtitle">
+                <svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg>
+              </button>
+              <button id="backTenButton" class="round-control" type="button" aria-label="Rewind 10 seconds" title="Rewind 10 seconds">
+                <svg viewBox="0 0 24 24"><path d="M5 9V4l-3 3 3 3V9a8 8 0 1 1-1 7"/><text x="8" y="15">10</text></svg>
+              </button>
+            </div>
+
+            <button id="playPauseButton" class="play-button" type="button" aria-label="Play">
+              <svg id="playIcon" viewBox="0 0 24 24"><path d="m9 7 8 5-8 5V7Z"/></svg>
+              <svg id="pauseIcon" class="is-hidden" viewBox="0 0 24 24"><path d="M8 6h3v12H8zM13 6h3v12h-3z"/></svg>
+            </button>
+
+            <div class="control-group control-group-right">
+              <button id="forwardTenButton" class="round-control" type="button" aria-label="Forward 10 seconds" title="Forward 10 seconds">
+                <svg viewBox="0 0 24 24"><path d="M19 9V4l3 3-3 3V9a8 8 0 1 0 1 7"/><text x="8" y="15">10</text></svg>
+              </button>
+              <button id="nextCueButton" class="round-control compact-control" type="button" aria-label="Next subtitle" title="Next subtitle">
+                <svg viewBox="0 0 24 24"><path d="M18 5v14M6 6l9 6-9 6z"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="dock-footer">
+            <span id="mediaName">Media file</span>
+            <label class="speed-control">Speed
+              <select id="speedSelect" aria-label="Playback speed">
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <video id="mediaElement" class="hidden-media" playsinline preload="metadata"></video>
+      </main>
+    </div>
+
+    <script type="module" src="./app.js?v=20261127-page-word-map-v1"></script>
+  </body>
+</html>
