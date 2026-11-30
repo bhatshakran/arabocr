@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import tempfile
 import threading
 import uuid
@@ -21,11 +22,11 @@ from urllib.request import Request, urlopen
 import cv2
 import fitz  # PyMuPDF
 import numpy as np
+from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from dotenv import load_dotenv
 
 from page_ocr import (
     PageOcrError,
@@ -35,8 +36,23 @@ from page_ocr import (
 )
 
 APP_DIR = Path(__file__).resolve().parent
+# Load local configuration files without overriding variables already supplied by the shell.
+# .env is the standard filename; captionreader.env remains supported for older installs.
+load_dotenv(APP_DIR / ".env", override=False)
 load_dotenv(APP_DIR / "captionreader.env", override=False)
-SESSION_ROOT = Path(tempfile.mkdtemp(prefix="captionreader-pdf-"))
+
+GEMINI_API_KEY = (
+    os.environ.get("GEMINI_API_KEY")
+    or os.environ.get("GOOGLE_API_KEY")
+    or os.environ.get("CAPTIONREADER_GEMINI_API_KEY")
+    or ""
+).strip()
+DEFAULT_GEMINI_MODEL = (
+    os.environ.get("GEMINI_MODEL")
+    or os.environ.get("CAPTIONREADER_GEMINI_MODEL")
+    or "gemini-3.5-flash-lite"
+).strip()
+SESSION_ROOT = Path(tempfile.mkdtemp(prefix="mutaala-pdf-"))
 MAX_RENDER_SCALE = 4.0
 MIN_RENDER_SCALE = 0.25
 UPLOAD_CHUNK_SIZE = 1024 * 1024
@@ -93,7 +109,7 @@ class WordRereadRequest(BaseModel):
     bbox_ratio: BoundingBoxRatio
     provider: str = "smart"
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = DEFAULT_GEMINI_MODEL
     nuqta_model: str = DEFAULT_NUQTA_MODEL
     padding_ratio: float = Field(default=0.25, ge=0.0, le=1.0)
 
@@ -103,8 +119,15 @@ class OcrWordRequest(BaseModel):
     y_ratio: float = Field(ge=0.0, le=1.0)
     provider: str = "smart"
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = DEFAULT_GEMINI_MODEL
     nuqta_model: str = DEFAULT_NUQTA_MODEL
+
+
+class GeminiGenerateRequest(BaseModel):
+    model: str = DEFAULT_GEMINI_MODEL
+    api_key: str | None = None
+    contents: list[dict[str, Any]] = Field(default_factory=list)
+    generation_config: dict[str, Any] = Field(default_factory=dict)
 
 
 _sessions: dict[str, PdfSession] = {}
@@ -119,8 +142,21 @@ def cleanup_sessions() -> None:
 
 atexit.register(cleanup_sessions)
 
-app = FastAPI(title="CaptionReader local PDF and Arabic OCR service", docs_url=None, redoc_url=None)
+app = FastAPI(title="Mutaala local PDF and Arabic OCR service", docs_url=None, redoc_url=None)
 page_ocr_service = PageOcrService(APP_DIR / "captionreader_data" / "ocr_cache.sqlite3")
+
+
+class SafeStaticFiles(StaticFiles):
+    """Serve the frontend without making environment files or private keys public."""
+
+    async def get_response(self, path: str, scope: dict[str, Any]) -> Response:
+        requested = Path(path)
+        blocked_suffixes = {".pem", ".key", ".p12", ".pfx", ".crt"}
+        if any(part.startswith(".") for part in requested.parts):
+            return Response(status_code=404)
+        if requested.name.lower() in {"captionreader.env"} or requested.suffix.lower() in blocked_suffixes:
+            return Response(status_code=404)
+        return await super().get_response(path, scope)
 
 
 def _get_session(session_id: str) -> PdfSession:
@@ -487,6 +523,38 @@ def _encode_png(image: np.ndarray) -> bytes:
     return encoded.tobytes()
 
 
+def _create_https_context() -> ssl.SSLContext:
+    """Build a verified TLS context using OS roots, certifi, and optional local CA roots.
+
+    Certificate verification intentionally remains enabled. GEMINI_CA_BUNDLE is useful
+    on networks that intercept HTTPS with an organization-managed root certificate.
+    """
+    context = ssl.create_default_context()
+
+    try:
+        import certifi
+
+        context.load_verify_locations(cafile=certifi.where())
+    except ImportError:
+        # Fall back to the operating system / Python trust store when certifi is absent.
+        pass
+
+    extra_ca_bundle = (
+        os.environ.get("GEMINI_CA_BUNDLE")
+        or os.environ.get("REQUESTS_CA_BUNDLE")
+        or ""
+    ).strip()
+    if extra_ca_bundle:
+        ca_path = Path(extra_ca_bundle).expanduser()
+        if not ca_path.is_file():
+            raise RuntimeError(
+                f"GEMINI_CA_BUNDLE does not point to a readable CA certificate file: {ca_path}"
+            )
+        context.load_verify_locations(cafile=str(ca_path))
+
+    return context
+
+
 def _request_json(
     url: str,
     payload: dict[str, Any] | None = None,
@@ -502,7 +570,10 @@ def _request_json(
         request_headers.update(headers)
     request = Request(url, data=body, headers=request_headers, method="POST" if payload is not None else "GET")
     try:
-        with urlopen(request, timeout=timeout) as response:
+        request_options: dict[str, Any] = {"timeout": timeout}
+        if url.lower().startswith("https://"):
+            request_options["context"] = _create_https_context()
+        with urlopen(request, **request_options) as response:
             raw = response.read().decode("utf-8", errors="replace")
             return json.loads(raw) if raw else {}
     except HTTPError as exc:
@@ -516,7 +587,15 @@ def _request_json(
             message = raw or str(exc)
         raise RuntimeError(f"HTTP {exc.code}: {message}") from exc
     except URLError as exc:
-        raise RuntimeError(str(exc.reason or exc)) from exc
+        reason = exc.reason or exc
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise RuntimeError(
+                "TLS certificate verification failed. Update the certifi package with "
+                "'python -m pip install --upgrade certifi'. If your network uses HTTPS "
+                "inspection, set GEMINI_CA_BUNDLE to the trusted root CA PEM file in .env. "
+                "Certificate verification has not been disabled."
+            ) from exc
+        raise RuntimeError(str(reason)) from exc
 
 
 def _clean_recognized_arabic(value: str) -> str:
@@ -599,7 +678,7 @@ def _recognize_with_gemini(image_png: bytes, api_key: str, model: str) -> tuple[
             "maxOutputTokens": 96,
         },
     }
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model or 'gemini-3.8-flash', safe='')}:generateContent"
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model or 'gemini-3.6-flash', safe='')}:generateContent"
     response = _request_json(
         endpoint,
         payload,
@@ -620,6 +699,7 @@ def _recognize_word_crop(
         raise ValueError("Unsupported OCR provider.")
 
     attempts: list[str] = []
+    gemini_api_key = (request.gemini_api_key or GEMINI_API_KEY).strip()
     if provider in {"smart", "nuqta"}:
         try:
             text, _ = _recognize_with_nuqta(image_png, request.nuqta_model)
@@ -629,20 +709,65 @@ def _recognize_word_crop(
             if provider == "nuqta":
                 raise RuntimeError(attempts[-1]) from exc
 
-    if provider in {"smart", "gemini"} and request.gemini_api_key:
+    if provider in {"smart", "gemini"} and gemini_api_key:
         try:
-            text, _ = _recognize_with_gemini(image_png, request.gemini_api_key, request.gemini_model)
+            text, _ = _recognize_with_gemini(image_png, gemini_api_key, request.gemini_model)
             return text, f"Gemini Vision · {request.gemini_model}", attempts
         except Exception as exc:
             attempts.append(f"Gemini: {exc}")
             if provider == "gemini":
                 raise RuntimeError(attempts[-1]) from exc
 
-    if provider == "gemini" and not request.gemini_api_key:
-        raise RuntimeError("Gemini Vision requires the API key from Vocabulary settings.")
+    if provider == "gemini" and not gemini_api_key:
+        raise RuntimeError("Gemini Vision requires GEMINI_API_KEY in .env or an API key in Vocabulary settings.")
 
     detail = " | ".join(attempts) if attempts else "Nuqta is not available and no Gemini key is configured."
     raise RuntimeError(detail)
+
+
+@app.get("/api/config")
+async def get_config() -> JSONResponse:
+    # Never return the secret itself; the browser only needs to know whether the
+    # local backend can serve Gemini requests.
+    return JSONResponse(
+        {
+            "geminiConfigured": bool(GEMINI_API_KEY),
+            "geminiModel": DEFAULT_GEMINI_MODEL,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/gemini/generate")
+async def gemini_generate(request: GeminiGenerateRequest) -> JSONResponse:
+    api_key = (request.api_key or GEMINI_API_KEY).strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Gemini is not configured. Add GEMINI_API_KEY to .env or captionreader.env.",
+        )
+    model = (request.model or DEFAULT_GEMINI_MODEL).strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
+        raise HTTPException(status_code=400, detail="Invalid Gemini model name.")
+    if not request.contents:
+        raise HTTPException(status_code=400, detail="Gemini request contents cannot be empty.")
+
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model, safe='')}:generateContent"
+    payload = {
+        "contents": request.contents,
+        "generationConfig": request.generation_config or {},
+    }
+    try:
+        result = await asyncio.to_thread(
+            _request_json,
+            endpoint,
+            payload,
+            headers={"x-goog-api-key": api_key},
+            timeout=45.0,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Gemini request failed: {exc}") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/health")
@@ -765,6 +890,63 @@ async def render_page(session_id: str, page_number: int, scale: float = 1.0) -> 
     )
 
 
+
+HEADING_RE = re.compile(
+    r"^(?:باب|فصل|مبحث|مطلب|تمهيد|مقدمة|خاتمة|الجزء|القسم|Chapter|Part|Section|Unit|Lesson)\b[^\n]{0,90}$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+@app.get("/api/pdf/{session_id}/headings")
+async def pdf_headings(session_id: str) -> JSONResponse:
+    session = _get_session(session_id)
+    try:
+        def _scan_headings() -> list[dict[str, Any]]:
+            items: list[dict[str, Any]] = []
+            seen: set[tuple[int, str]] = set()
+            with fitz.open(session.pdf_path) as document:
+                max_pages = min(document.page_count, 400)
+                for page_idx in range(max_pages):
+                    page_num = page_idx + 1
+                    page = document.load_page(page_idx)
+                    text = page.get_text("text") or ""
+                    for line in text.splitlines():
+                        cleaned = " ".join(line.split()).strip()
+                        if len(cleaned) < 3 or len(cleaned) > 95:
+                            continue
+                        if HEADING_RE.match(cleaned):
+                            key = (page_num, cleaned)
+                            if key not in seen:
+                                seen.add(key)
+                                items.append({"level": 1, "title": cleaned, "page": page_num})
+                                if len(items) >= 120:
+                                    return items
+            return items
+        items = await asyncio.to_thread(_scan_headings)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not detect PDF headings: {exc}") from exc
+    return JSONResponse({"items": items}, headers={"Cache-Control": "no-store"})
+
+@app.get("/api/pdf/{session_id}/toc")
+async def pdf_toc(session_id: str) -> JSONResponse:
+    session = _get_session(session_id)
+    try:
+        def _extract_toc() -> list[dict[str, Any]]:
+            with fitz.open(session.pdf_path) as document:
+                raw_toc = document.get_toc(simple=True) or []
+                items: list[dict[str, Any]] = []
+                for entry in raw_toc:
+                    if len(entry) >= 3:
+                        level = int(entry[0] or 1)
+                        title = str(entry[1] or "").strip()
+                        page_num = max(1, int(entry[2] or 1))
+                        if title:
+                            items.append({"level": level, "title": title, "page": page_num})
+                return items
+        items = await asyncio.to_thread(_extract_toc)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not read PDF sections: {exc}") from exc
+    return JSONResponse({"items": items}, headers={"Cache-Control": "no-store"})
+
 @app.get("/api/pdf/{session_id}/page/{page_number}/text")
 async def page_text(session_id: str, page_number: int) -> JSONResponse:
     session = _get_session(session_id)
@@ -845,6 +1027,22 @@ async def reread_word(
             request.padding_ratio,
         )
         crop_png = await asyncio.to_thread(_encode_png, crop)
+        if request.provider.strip().lower() == "gemini-browser":
+            x0, y0, x1, y1 = box
+            return JSONResponse(
+                {
+                    "imageBase64": base64.b64encode(crop_png).decode("ascii"),
+                    "provider": "Gemini Vision · browser key",
+                    "page": page_number,
+                    "bboxRatio": {
+                        "x0": x0 / image_width,
+                        "y0": y0 / image_height,
+                        "x1": x1 / image_width,
+                        "y1": y1 / image_height,
+                    },
+                },
+                headers={"Cache-Control": "no-store"},
+            )
         ocr_request = OcrWordRequest(
             x_ratio=(request.bbox_ratio.x0 + request.bbox_ratio.x1) / 2,
             y_ratio=(request.bbox_ratio.y0 + request.bbox_ratio.y1) / 2,
@@ -906,6 +1104,24 @@ async def ocr_word(session_id: str, page_number: int, request: OcrWordRequest) -
         tap_y = request.y_ratio * page_height
         crop, box, diagnostics = await asyncio.to_thread(_isolate_tapped_word, page_image, tap_x, tap_y)
         crop_png = await asyncio.to_thread(_encode_png, crop)
+        if provider == "gemini-browser":
+            x0, y0, x1, y1 = box
+            result = {
+                "imageBase64": base64.b64encode(crop_png).decode("ascii"),
+                "provider": "Gemini Vision · browser key",
+                "page": page_number,
+                "bboxRatio": {
+                    "x0": x0 / page_width,
+                    "y0": y0 / page_height,
+                    "x1": x1 / page_width,
+                    "y1": y1 / page_height,
+                },
+                "diagnostics": diagnostics,
+                "attempts": [],
+            }
+            with _ocr_cache_lock:
+                _ocr_cache[cache_key] = result
+            return JSONResponse(result, headers={"Cache-Control": "no-store", "X-CaptionReader-OCR-Cache": "miss"})
         text, used_provider, attempts = await asyncio.to_thread(_recognize_word_crop, crop_png, request)
     except HTTPException:
         raise
@@ -954,11 +1170,14 @@ async def close_pdf(session_id: str) -> dict[str, bool]:
 
 
 # StaticFiles is mounted last so /api routes remain authoritative.
-app.mount("/", StaticFiles(directory=APP_DIR, html=True), name="captionreader")
+app.mount("/", SafeStaticFiles(directory=APP_DIR, html=True), name="mutaala")
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.environ.get("CAPTIONREADER_PORT", "8765"))
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+    port = int(os.environ.get("CAPTIONREADER_PORT", "9000"))
+    # Use 0.0.0.0 only when explicitly enabled for a phone/tablet on the same trusted LAN.
+    # Keep localhost as the safe default for desktop-only use.
+    host = os.environ.get("MUTAALA_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    uvicorn.run(app, host=host, port=port, log_level="info")

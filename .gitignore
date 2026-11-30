@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 captionreader.env
 captionreader_data/
+*.env
