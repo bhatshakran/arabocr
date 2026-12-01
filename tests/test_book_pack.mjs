@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {readBookPack,applyPreparedCorrections,validateCatalogueEntry} from '../web/book-pack.js';
+const base=new URL('../web/public/library/',import.meta.url);
+const catalogue=JSON.parse(await readFile(new URL('catalogue.json',base),'utf8'));
+const entry=validateCatalogueEntry(catalogue.books[0]);
+const data=await readFile(new URL(entry.pack,base));
+const pack=await readBookPack(new Blob([data]),entry);
+assert.equal(pack.manifest.pageCount,2);assert.ok(pack.pages[1].words.some(w=>w.text==='دُودَةٌ'));assert.ok(pack.vocabulary.length>=12);
+const worm=pack.pages[1].words.find(w=>w.text==='دُودَةٌ');
+const corrected=applyPreparedCorrections(pack.pages[1],[{wordId:worm.id,originalText:worm.text,text:'دُودَة'}]);
+assert.equal(corrected.words.find(w=>w.id===worm.id).text,'دُودَة');assert.equal(worm.text,'دُودَةٌ');
+const tampered=Buffer.from(data);tampered[100]^=1;
+await assert.rejects(readBookPack(new Blob([tampered]),entry));
+console.log('Prepared pack checksum, complete maps, Arabic word/correction, and corrupt-download rejection passed.');

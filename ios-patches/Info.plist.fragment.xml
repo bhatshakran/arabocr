@@ -1,0 +1,6 @@
+<!-- Merge these keys into the generated iOS App/Info.plist only when background lesson audio/PiP is enabled. -->
+<key>UIBackgroundModes</key>
+<array>
+  <string>audio</string>
+  <string>picture-in-picture</string>
+</array>

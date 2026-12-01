@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { publicProviderLabel, publicServiceMessage, aiRequestError } from "../web/platform.js";
+import { normalizeEntry, dictionaryEntryToCsvRow } from "../web/vocabulary.js";
+assert.equal(publicProviderLabel("Gemini · gemini-3.5-flash-lite"), "Mutalaah AI");
+assert.equal(publicProviderLabel("Google Cloud Vision"), "Mutalaah AI · document recognition");
+assert.equal(publicProviderLabel("PDF text layer"), "PDF text layer");
+assert.equal(publicServiceMessage("Google OCR failed at https://example.com", "Recognition unavailable"), "Recognition unavailable");
+assert.match(aiRequestError(429), /usage limit/);
+assert.equal(normalizeEntry({word:"test", source:"Gemini · gemini-3.5-flash-lite"}, "test").source, "Mutalaah AI");
+assert.doesNotMatch(dictionaryEntryToCsvRow({word:"test",source:"Gemini · model",extractionSource:"Google Cloud Vision"}), /gemini|google/i);
+const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
+const visibleText = html.replace(/<[^>]+>/g, " ");
+assert.doesNotMatch(visibleText, /\b(?:gemini|google)\b/i);
+assert.match(html, /id="geminiModelInput" type="hidden"/);
+console.log("PASS: provider labels, upstream-error redaction, stored dictionary source, exports and static HTML.");
