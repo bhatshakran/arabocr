@@ -6,15 +6,16 @@ const staging=resolve(root,'.mutalaah-site-build');
 const destination=resolve(root,'site-dist');
 const reader=resolve(staging,'app');
 const env={...process.env,VITE_MUTALAAH_PUBLIC_WEB:'1'};
-// Cloud mode is optional, and can target only an explicitly configured HTTPS API.
+// Cloud mode is optional. It uses Supabase Auth (email OTP) and an explicitly
+// configured HTTPS API. Only the public Supabase publishable key belongs here.
 const cloudNames=['VITE_API_BASE_URL','VITE_SUPABASE_URL','VITE_SUPABASE_PUBLISHABLE_KEY'];
 const configured=cloudNames.filter(k=>Boolean(env[k]));
-if(configured.length && configured.length!==cloudNames.length) throw Error('Configure all three public cloud variables, or none for a static release.');
+if(configured.length && configured.length!==cloudNames.length) throw Error('Cloud mode needs all three public build variables: VITE_API_BASE_URL, VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY. Set all three, or remove all three for a static-only release.');
 if(configured.length){
   for(const k of cloudNames.slice(0,2)){
     const u=new URL(env[k]);if(u.protocol!=='https:'||u.pathname!=='/'||u.username||u.password||u.search||u.hash)throw Error(`${k} must be an HTTPS origin.`);
   }
-  if(!new URL(env.VITE_SUPABASE_URL).hostname.endsWith('.supabase.co')||!env.VITE_SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_'))throw Error('Use Supabase project URL and public publishable key only.');
+  if(!new URL(env.VITE_SUPABASE_URL).hostname.endsWith('.supabase.co')||!env.VITE_SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_'))throw Error('Use the Supabase project URL and its sb_publishable_ key only. Never use a secret or service_role key in a VITE_ variable.');
 }
 if(env.VITE_MUTALAAH_BOOK_ASSET_BASE_URL){
   const u=new URL(env.VITE_MUTALAAH_BOOK_ASSET_BASE_URL);

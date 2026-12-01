@@ -77,7 +77,9 @@ class Settings:
     def from_env(cls):
         issuer = os.environ.get('MUTALAAH_AUTH_ISSUER', '').rstrip('/')
         p = urlparse(issuer)
-        if p.scheme != 'https' or not p.hostname or not p.hostname.endswith('.supabase.co') or p.path != '/auth/v1' or p.query or p.fragment or p.username or p.password:
+        if (p.scheme != 'https' or not p.hostname or p.hostname == 'supabase.co'
+                or not p.hostname.endswith('.supabase.co') or p.path != '/auth/v1'
+                or p.query or p.fragment or p.username or p.password or p.port):
             raise RuntimeError('Set MUTALAAH_AUTH_ISSUER to https://PROJECT.supabase.co/auth/v1')
         origins = tuple(x.strip().rstrip('/') for x in os.environ.get('MUTALAAH_CORS_ORIGINS', '').split(',') if x.strip())
         if not origins or any(urlparse(o).scheme != 'https' or not urlparse(o).hostname or urlparse(o).path or urlparse(o).query or urlparse(o).fragment or '*' in o for o in origins):
@@ -88,8 +90,10 @@ class Settings:
         data_dir = Path(directory)
         data_dir.mkdir(parents=True, exist_ok=True)
         allowed = frozenset(str(uuid.UUID(x.strip())) for x in os.environ.get('MUTALAAH_ALLOWED_USER_IDS','').split(',') if x.strip())
-        if not allowed and os.environ.get('MUTALAAH_ALLOW_ALL_AUTHENTICATED') != '1':
-            raise RuntimeError('Configure beta user UUIDs, or explicitly allow all authenticated users')
+        # This cloud deployment is invite-only. Do not allow every authenticated
+        # Supabase account to use paid OCR/AI merely because it can sign in.
+        if not allowed:
+            raise RuntimeError('Set MUTALAAH_ALLOWED_USER_IDS to one or more invited Supabase Auth user UUIDs')
         provider = os.environ.get('MUTALAAH_CLOUD_OCR_PROVIDER','google_vision')
         if provider not in {'google_vision','google_document_ai'}:
             raise RuntimeError('Unsupported server OCR provider')
@@ -188,7 +192,7 @@ class TokenVerifier:
             user = str(uuid.UUID(claims['sub']))
         except Exception:
             raise HTTPException(401,'Sign in to use Mutalaah AI.',headers={'WWW-Authenticate':'Bearer'}) from None
-        if self.settings.allowed_ids and user not in self.settings.allowed_ids:
+        if user not in self.settings.allowed_ids:
             raise HTTPException(403,'This account does not have cloud access yet.')
         return user
 

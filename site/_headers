@@ -12,3 +12,10 @@
   Cache-Control: no-cache
 /downloads/releases.json
   Cache-Control: no-cache
+/app/
+  Cache-Control: no-cache, no-store, must-revalidate
+/app/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+/app/manifest.webmanifest
+  Cache-Control: no-cache
+

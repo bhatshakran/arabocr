@@ -1,4 +1,5 @@
-/* Cloud accounts are optional. Reading, downloaded packs and personal study data remain local. */
+/* Cloud accounts are optional. Reading, downloaded packs and personal study data remain local.
+ * Cloud sign-in is invite-only: users must already exist in Supabase Auth. */
 import { createClient } from '@supabase/supabase-js';
 let client, session, callback, accountDialog;
 let statusEls = [];
@@ -13,7 +14,7 @@ const tr = () => ({
   send:label('Send code','إرسال الرمز','کوڈ بھیجیں'),
   verify:label('Verify code','تحقق من الرمز','کوڈ کی تصدیق'),
   close:label('Close','إغلاق','بند کریں'),
-  notice:label('Reading is free without an account. Cloud analysis sends selected text and page images to Mutalaah and its processing providers. Your library and notes stay on this device.','القراءة متاحة دون حساب. يرسل التحليل السحابي النص والصور المحددة إلى مطالعة ومقدمي المعالجة. تبقى مكتبتك وملاحظاتك على جهازك.','پڑھنے کے لیے اکاؤنٹ ضروری نہیں۔ کلاؤڈ تجزیہ منتخب متن اور تصاویر سروس کو بھیجتا ہے۔ کتب اور نوٹس آپ کے آلے پر رہتے ہیں۔'),
+  notice:label('Private cloud access. Only accounts invited by the owner can sign in. Cloud analysis sends selected text and page images to Mutalaah and its processing providers. Your library and notes stay on this device.','وصول سحابي خاص. لا يمكن تسجيل الدخول إلا للحسابات التي دعاها المالك. يرسل التحليل السحابي النص والصور المحددة إلى مطالعة ومقدمي المعالجة. تبقى مكتبتك وملاحظاتك على جهازك.','نجی کلاؤڈ رسائی۔ صرف مالک کی دعوت کردہ اکاؤنٹس سائن اِن کر سکتے ہیں۔ کلاؤڈ تجزیہ منتخب متن اور صفحے کی تصاویر سروس اور اس کے پروسیسنگ فراہم کنندگان کو بھیجتا ہے۔ آپ کی لائبریری اور نوٹس اسی آلے پر رہتے ہیں۔'),
 });
 
 function notify(next) {
@@ -55,7 +56,9 @@ function openLogin() {
     try {
       if(!sentEmail){
         const address=email.value.trim();
-        const {error}=await client.auth.signInWithOtp({email:address,options:{shouldCreateUser:import.meta.env?.VITE_MUTALAAH_ALLOW_SIGNUP==='1'}});
+        // Never permit public self-registration in this release. Create/invite accounts in
+        // Supabase Dashboard and also restrict API access with MUTALAAH_ALLOWED_USER_IDS.
+        const {error}=await client.auth.signInWithOtp({email:address,options:{shouldCreateUser:false}});
         if(error)throw error;
         sentEmail=address;email.readOnly=true;codeLabel.hidden=false;code.required=true;submit.textContent=strings.verify;code.focus();
         message.textContent=label('Check your email for a code.','تحقق من بريدك الإلكتروني.','اپنی ای میل میں کوڈ دیکھیں۔');
@@ -77,13 +80,16 @@ async function accountClick(){
   notify(null);
 }
 export async function initializeCloudAuth(config,onChange){
-  if(client)return;
+  if(client){ callback=onChange; onChange(Boolean(session)); return; }
+  if(!config?.url || !config?.key) throw new Error('Supabase URL and publishable key are required.');
   callback=onChange;
   client=createClient(config.url,config.key,{auth:{persistSession:true,storage:window.sessionStorage,storageKey:"mutalaah.cloud.auth.v1",autoRefreshToken:true,detectSessionInUrl:false}});
   statusEls=['cloudHomeAccount','cloudReaderAccount'].map(id=>document.getElementById(id)).filter(Boolean);
   for(const el of statusEls){el.hidden=false;el.addEventListener('click',accountClick);}
   client.auth.onAuthStateChange((_event,next)=>notify(next));
-  const {data}=await client.auth.getSession(); notify(data?.session||null);
+  const {data,error}=await client.auth.getSession();
+  if(error) throw error;
+  notify(data?.session||null);
   // Refresh language labels when the user changes the UI language.
   new MutationObserver(()=>{for(const el of statusEls)el.textContent=session?tr().signOut:tr().signIn;}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
   onChange(Boolean(session));

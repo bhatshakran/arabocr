@@ -32,9 +32,24 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || !url.href.startsWith(scope) || url.pathname.startsWith(new URL("api/", scope).pathname)) return;
-  // Use a coherent installed version of the shell instead of mixing stale assets and new HTML.
+  // Prefer the current deployed app document. Fall back to the last complete
+  // offline shell only when the network is unavailable. This prevents an older
+  // service-worker cache from hiding a newly deployed /app/ entry document.
   if (request.mode === "navigate" && [new URL("./",scope).pathname, new URL("index.html",scope).pathname].includes(url.pathname)) {
-    event.respondWith(caches.open(CACHE_NAME).then(async (cache) => (await cache.match(INDEX)) || fetch(request)));
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const response = await fetch(request, { cache: "no-store" });
+        if (response && response.ok) {
+          await cache.put(INDEX, response.clone());
+          return response;
+        }
+      } catch (error) {
+        // Offline: use the last fully cached application shell below.
+      }
+      const cached = await cache.match(INDEX);
+      return cached || Response.error();
+    })());
     return;
   }
   // Match only release assets; don't cache PDFs, API responses, credentials, or user content.
