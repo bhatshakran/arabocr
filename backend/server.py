@@ -10,9 +10,9 @@ import os
 import re
 import shutil
 import ssl
+import sys
 import tempfile
 import threading
-import sys
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,14 +29,13 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
-
 from page_ocr import (
     PageOcrError,
     PageOcrMonthlyLimitExceeded,
     PageOcrProviderUnavailable,
     PageOcrService,
 )
+from pydantic import BaseModel, Field
 
 # Accept legacy environment variable names from existing installations.
 for _key, _value in list(os.environ.items()):

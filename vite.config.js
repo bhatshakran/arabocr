@@ -14,7 +14,7 @@ export default defineConfig({
     sourcemap: false,
   },
   server: {
-    port: 5173,
+    port: 8765,
     strictPort: true,
     proxy: {
       "/api": {

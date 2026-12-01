@@ -36,7 +36,7 @@ The web reader requests reuse of a compatible prior page if the exact current pr
 
 ## 2. Preserve your existing books, progress, vocabulary and notes
 
-If possible, use the **same browser profile and exact browser origin** (scheme, hostname and port) as before, e.g. `http://localhost:9000`, not `http://127.0.0.1:9000` or `http://localhost:5173`. Close the old server, and serve the new build at that exact address. The existing IndexedDB database `MutaalaLibrary` and study storage keys are deliberately preserved; the schema upgrade adds prepared-book stores without deleting the existing books store. Back up your old study data first. If your local variant renamed the browser database, use the transfer tool below.
+If possible, use the **same browser profile and exact browser origin** (scheme, hostname and port) as before, e.g. `http://localhost:9000`, not `http://127.0.0.1:9000` or `http://localhost:8765`. Close the old server, and serve the new build at that exact address. The existing IndexedDB database `MutaalaLibrary` and study storage keys are deliberately preserved; the schema upgrade adds prepared-book stores without deleting the existing books store. Back up your old study data first. If your local variant renamed the browser database, use the transfer tool below.
 
 For a custom port, build the new web app, then in PowerShell run:
 
@@ -70,7 +70,7 @@ npm run build
 npm run web:serve
 ```
 
-For development use `npm run backend:dev` in one terminal and `npm run dev` in another. Vite uses 5173 and proxies to port 9000. Do not use the dev origin if you want to preserve browser data from port 9000 without transferring it.
+For development use `npm run backend:dev` in one terminal and `npm run dev` in another. Vite uses 8765 and proxies to port 9000. Do not use the dev origin if you want to preserve browser data from port 9000 without transferring it.
 
 ## 4. Publish pre-scanned books (admin/owner only)
 
