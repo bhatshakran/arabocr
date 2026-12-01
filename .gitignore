@@ -27,3 +27,4 @@ site-dist/
 *.key
 site-previews/
 src-tauri/binaries/mutaala-backend-aarch64-apple-darwin
+src-tauri/binaries/mutaala-backend-aarch64-apple-darwin
