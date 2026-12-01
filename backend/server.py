@@ -1,0 +1,1339 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import atexit
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import ssl
+import tempfile
+import threading
+import sys
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+import cv2
+import fitz  # PyMuPDF
+import numpy as np
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from page_ocr import (
+    PageOcrError,
+    PageOcrMonthlyLimitExceeded,
+    PageOcrProviderUnavailable,
+    PageOcrService,
+)
+
+# Accept legacy environment variable names from existing installations.
+for _key, _value in list(os.environ.items()):
+    if _key.startswith("MUTAALA_"):
+        os.environ.setdefault("MUTALAAH_" + _key[len("MUTAALA_"):], _value)
+
+APP_DIR = Path(__file__).resolve().parent
+EXECUTABLE_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else APP_DIR
+CONFIG_DIR = Path(os.environ.get("MUTALAAH_CONFIG_DIR") or EXECUTABLE_DIR).expanduser().resolve()
+DATA_DIR = Path(os.environ.get("MUTALAAH_DATA_DIR") or (CONFIG_DIR / "captionreader_data")).expanduser().resolve()
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Load configuration without overriding variables supplied by the desktop shell or hosting platform.
+for candidate in (
+    Path(os.environ.get("MUTALAAH_ENV_FILE") or ""),
+    CONFIG_DIR / ".env",
+    CONFIG_DIR / "captionreader.env",
+    APP_DIR / ".env",
+    APP_DIR / "captionreader.env",
+):
+    if str(candidate) and candidate.is_file():
+        load_dotenv(candidate, override=False)
+
+# Apply aliases again after .env is loaded (legacy configuration files remain supported).
+for _key, _value in list(os.environ.items()):
+    if _key.startswith("MUTAALA_"):
+        os.environ.setdefault("MUTALAAH_" + _key[len("MUTAALA_"):], _value)
+
+# Windows windowed PyInstaller builds may have no standard streams. Uvicorn expects them.
+if sys.stdout is None:
+    sys.stdout = open(DATA_DIR / "backend.log", "a", encoding="utf-8", buffering=1)
+if sys.stderr is None:
+    sys.stderr = open(DATA_DIR / "backend.log", "a", encoding="utf-8", buffering=1)
+
+GEMINI_API_KEY = (
+    os.environ.get("GEMINI_API_KEY")
+    or os.environ.get("GOOGLE_API_KEY")
+    or os.environ.get("CAPTIONREADER_GEMINI_API_KEY")
+    or ""
+).strip()
+DEFAULT_GEMINI_MODEL = (
+    os.environ.get("GEMINI_MODEL")
+    or os.environ.get("CAPTIONREADER_GEMINI_MODEL")
+    or "gemini-3.5-flash-lite"
+).strip()
+SESSION_ROOT = Path(tempfile.mkdtemp(prefix="mutalaah-pdf-"))
+MAX_RENDER_SCALE = 4.0
+MIN_RENDER_SCALE = 0.25
+UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+DEFAULT_OLLAMA_URL = os.environ.get("CAPTIONREADER_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+DEFAULT_NUQTA_MODEL = os.environ.get(
+    "CAPTIONREADER_NUQTA_MODEL",
+    "hf.co/SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF:Q4_K_M",
+)
+NUQTA_PROMPT = (
+    "The image contains exactly one printed Arabic vocabulary word. "
+    "Some Arabic letters are correctly disconnected because letters such as ا د ذ ر ز و do not join to the following letter. "
+    "Treat every Arabic glyph on the same baseline as ONE word even when visible gaps appear between letters. "
+    "Ignore pictures, English labels, borders, and worksheet lines. "
+    "Transcribe the Arabic word exactly as printed and preserve only the visible harakat or tanween. "
+    "Return only the Arabic word, with no explanation, transliteration, quotation marks, or Markdown."
+)
+
+ARABIC_CHAR_PATTERN = re.compile(
+    r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]"
+)
+ARABIC_RUN_PATTERN = re.compile(
+    r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\s]+"
+)
+
+
+@dataclass(slots=True)
+class PdfSession:
+    session_id: str
+    pdf_path: Path
+    cache_dir: Path
+    filename: str
+    page_sizes: list[dict[str, float]]
+    title: str
+    pdf_hash: str
+
+
+class PageWordMapRequest(BaseModel):
+    provider: str = "auto"
+    language_hints: list[str] = Field(default_factory=lambda: ["ar", "en"])
+    render_scale: float | None = Field(default=None, ge=1.5, le=4.0)
+    force: bool = False
+    merge_arabic_fragments: bool = True
+    reuse_existing: bool = False
+
+
+class BoundingBoxRatio(BaseModel):
+    x0: float = Field(ge=0.0, le=1.0)
+    y0: float = Field(ge=0.0, le=1.0)
+    x1: float = Field(ge=0.0, le=1.0)
+    y1: float = Field(ge=0.0, le=1.0)
+
+
+class WordRereadRequest(BaseModel):
+    bbox_ratio: BoundingBoxRatio
+    provider: str = "smart"
+    gemini_api_key: str | None = None
+    gemini_model: str = DEFAULT_GEMINI_MODEL
+    nuqta_model: str = DEFAULT_NUQTA_MODEL
+    padding_ratio: float = Field(default=0.25, ge=0.0, le=1.0)
+
+
+class OcrWordRequest(BaseModel):
+    x_ratio: float = Field(ge=0.0, le=1.0)
+    y_ratio: float = Field(ge=0.0, le=1.0)
+    provider: str = "smart"
+    gemini_api_key: str | None = None
+    gemini_model: str = DEFAULT_GEMINI_MODEL
+    nuqta_model: str = DEFAULT_NUQTA_MODEL
+
+
+class GeminiGenerateRequest(BaseModel):
+    model: str = DEFAULT_GEMINI_MODEL
+    api_key: str | None = None
+    contents: list[dict[str, Any]] = Field(default_factory=list)
+    generation_config: dict[str, Any] = Field(default_factory=dict)
+
+
+_sessions: dict[str, PdfSession] = {}
+_sessions_lock = threading.Lock()
+_ocr_cache: dict[str, dict[str, Any]] = {}
+_ocr_cache_lock = threading.Lock()
+
+
+def cleanup_sessions() -> None:
+    shutil.rmtree(SESSION_ROOT, ignore_errors=True)
+
+
+atexit.register(cleanup_sessions)
+
+app = FastAPI(title="Mutalaah PDF and Arabic OCR service", docs_url=None, redoc_url=None)
+
+cors_origins = [
+    value.strip()
+    for value in os.environ.get(
+        "MUTALAAH_CORS_ORIGINS",
+        "http://localhost,http://127.0.0.1,https://localhost,capacitor://localhost,tauri://localhost,http://tauri.localhost,https://tauri.localhost",
+    ).split(",")
+    if value.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+page_ocr_service = PageOcrService(DATA_DIR / "ocr_cache.sqlite3")
+
+
+class SafeStaticFiles(StaticFiles):
+    """Serve the frontend without making environment files or private keys public."""
+
+    async def get_response(self, path: str, scope: dict[str, Any]) -> Response:
+        requested = Path(path)
+        blocked_suffixes = {".pem", ".key", ".p12", ".pfx", ".crt", ".sqlite", ".sqlite3", ".sqlite3-wal", ".sqlite3-shm", ".db", ".log"}
+        if any(part.startswith(".") or part.lower() in {"captionreader_data", "migration-backups"} for part in requested.parts):
+            return Response(status_code=404)
+        if requested.name.lower() in {"captionreader.env"} or requested.suffix.lower() in blocked_suffixes:
+            return Response(status_code=404)
+        return await super().get_response(path, scope)
+
+
+def _get_session(session_id: str) -> PdfSession:
+    with _sessions_lock:
+        session = _sessions.get(session_id)
+    if session is None or not session.pdf_path.exists():
+        raise HTTPException(status_code=404, detail="PDF session was not found or has expired.")
+    return session
+
+
+def _inspect_pdf(pdf_path: Path) -> tuple[list[dict[str, float]], str]:
+    try:
+        with fitz.open(pdf_path) as document:
+            if document.page_count < 1:
+                raise ValueError("The PDF has no pages.")
+            sizes: list[dict[str, float]] = []
+            for page_index in range(document.page_count):
+                page = document.load_page(page_index)
+                rect = page.rect
+                sizes.append(
+                    {
+                        "width": round(float(rect.width), 3),
+                        "height": round(float(rect.height), 3),
+                        "rotation": float(page.rotation or 0),
+                    }
+                )
+            title = str(document.metadata.get("title") or "").strip()
+            return sizes, title
+    except Exception as exc:
+        raise ValueError(f"The selected file could not be opened as a PDF: {exc}") from exc
+
+
+def _render_page(session: PdfSession, page_number: int, scale: float) -> tuple[bytes, str]:
+    page_index = page_number - 1
+    rounded_scale = round(scale, 3)
+    cache_key = hashlib.sha1(f"{page_number}:{rounded_scale}".encode("ascii")).hexdigest()[:16]
+    cache_file = session.cache_dir / f"page-{page_number}-{cache_key}.png"
+    if cache_file.exists():
+        return cache_file.read_bytes(), "image/png"
+
+    with fitz.open(session.pdf_path) as document:
+        if page_index < 0 or page_index >= document.page_count:
+            raise HTTPException(status_code=404, detail="PDF page was not found.")
+        page = document.load_page(page_index)
+        matrix = fitz.Matrix(rounded_scale, rounded_scale)
+        pixmap = page.get_pixmap(matrix=matrix, alpha=False, annots=True)
+        image = pixmap.tobytes("png")
+
+    try:
+        cache_file.write_bytes(image)
+    except OSError:
+        pass
+    return image, "image/png"
+
+
+def _render_page_array(session: PdfSession, page_number: int, scale: float = MAX_RENDER_SCALE) -> np.ndarray:
+    image_bytes, _ = _render_page(session, page_number, scale)
+    encoded = np.frombuffer(image_bytes, dtype=np.uint8)
+    image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("The rendered PDF page could not be decoded for OCR.")
+    return image
+
+
+def _crop_page_bbox_ratio(
+    image: np.ndarray,
+    bbox: BoundingBoxRatio,
+    padding_ratio: float,
+) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+    height, width = image.shape[:2]
+    x0 = int(round(bbox.x0 * width))
+    y0 = int(round(bbox.y0 * height))
+    x1 = int(round(bbox.x1 * width))
+    y1 = int(round(bbox.y1 * height))
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError("The selected word polygon has an invalid bounding box.")
+
+    pad_x = max(10, int((x1 - x0) * padding_ratio))
+    pad_y = max(10, int((y1 - y0) * padding_ratio))
+    x0 = max(0, x0 - pad_x)
+    y0 = max(0, y0 - pad_y)
+    x1 = min(width, x1 + pad_x)
+    y1 = min(height, y1 + pad_y)
+    crop = image[y0:y1, x0:x1].copy()
+    if crop.size == 0:
+        raise ValueError("The selected word crop is empty.")
+
+    border = max(18, int(max(crop.shape[:2]) * 0.08))
+    crop = cv2.copyMakeBorder(
+        crop,
+        border,
+        border,
+        border,
+        border,
+        cv2.BORDER_CONSTANT,
+        value=(255, 255, 255),
+    )
+    return crop, (x0, y0, x1, y1)
+
+
+def _extract_page_text(session: PdfSession, page_number: int) -> dict[str, Any]:
+    page_index = page_number - 1
+    with fitz.open(session.pdf_path) as document:
+        if page_index < 0 or page_index >= document.page_count:
+            raise HTTPException(status_code=404, detail="PDF page was not found.")
+        page = document.load_page(page_index)
+        rect = page.rect
+        raw_words = page.get_text("words", sort=True)
+        words: list[dict[str, Any]] = []
+        for item in raw_words:
+            if len(item) < 5:
+                continue
+            text = str(item[4] or "").strip()
+            if not text:
+                continue
+            words.append(
+                {
+                    "x0": round(float(item[0]), 3),
+                    "y0": round(float(item[1]), 3),
+                    "x1": round(float(item[2]), 3),
+                    "y1": round(float(item[3]), 3),
+                    "text": text,
+                    "block": int(item[5]) if len(item) > 5 else 0,
+                    "line": int(item[6]) if len(item) > 6 else 0,
+                    "index": int(item[7]) if len(item) > 7 else 0,
+                }
+            )
+        page_text = page.get_text("text", sort=True).replace("\x00", " ").strip()
+        return {
+            "page": page_number,
+            "width": float(rect.width),
+            "height": float(rect.height),
+            "text": page_text,
+            "words": words,
+        }
+
+
+def _bbox_distance(x: float, y: float, box: tuple[int, int, int, int]) -> float:
+    x0, y0, x1, y1 = box
+    dx = 0.0 if x0 <= x <= x1 else min(abs(x - x0), abs(x - x1))
+    dy = 0.0 if y0 <= y <= y1 else min(abs(y - y0), abs(y - y1))
+    return float((dx * dx + dy * dy) ** 0.5)
+
+
+def _isolate_tapped_word(
+    image: np.ndarray,
+    tap_x: float,
+    tap_y: float,
+) -> tuple[np.ndarray, tuple[int, int, int, int], dict[str, Any]]:
+    """Isolate one printed word without relying on OCR word segmentation.
+
+    Arabic letters such as د, ذ, ر, ز and و do not join to the following letter. A normal
+    OCR detector may therefore return several boxes for one linguistic word. This routine
+    uses page geometry and ink clustering first, deliberately joining same-baseline glyphs
+    before the recognizer sees the crop.
+    """
+
+    page_h, page_w = image.shape[:2]
+    window_w = int(min(900, max(420, page_w * 0.24)))
+    window_h = int(min(520, max(220, page_h * 0.10)))
+    origin_x = int(max(0, min(page_w - window_w, tap_x - window_w / 2)))
+    origin_y = int(max(0, min(page_h - window_h, tap_y - window_h / 2)))
+    roi = image[origin_y : origin_y + window_h, origin_x : origin_x + window_w].copy()
+    local_x = float(tap_x - origin_x)
+    local_y = float(tap_y - origin_y)
+
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    enhanced = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+    adaptive = cv2.adaptiveThreshold(
+        enhanced,
+        255,
+        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY_INV,
+        35,
+        13,
+    )
+    _, otsu = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    binary = cv2.bitwise_and(adaptive, otsu)
+
+    # Remove worksheet/card rules. Otherwise the underline can connect every glyph in the row.
+    horizontal_kernel = max(45, int(window_w * 0.22))
+    vertical_kernel = max(55, int(window_h * 0.45))
+    horizontal_lines = cv2.morphologyEx(
+        binary,
+        cv2.MORPH_OPEN,
+        cv2.getStructuringElement(cv2.MORPH_RECT, (horizontal_kernel, 2)),
+    )
+    vertical_lines = cv2.morphologyEx(
+        binary,
+        cv2.MORPH_OPEN,
+        cv2.getStructuringElement(cv2.MORPH_RECT, (2, vertical_kernel)),
+    )
+    rule_mask = cv2.bitwise_or(horizontal_lines, vertical_lines)
+
+    # Many language workbooks print one vocabulary word directly above a writing line.
+    # Detect that line before removing it; it gives us a strong, OCR-independent word region.
+    underline_candidates: list[tuple[float, tuple[int, int, int, int]]] = []
+    row_ink = np.count_nonzero(horizontal_lines, axis=1)
+    active_rows = np.flatnonzero(row_ink >= max(42, int(window_w * 0.12))).tolist()
+    row_groups: list[list[int]] = []
+    for row in active_rows:
+        if not row_groups or row > row_groups[-1][-1] + 1:
+            row_groups.append([row])
+        else:
+            row_groups[-1].append(row)
+    for group in row_groups:
+        ly0, ly1 = group[0], group[-1] + 1
+        ys, xs = np.nonzero(horizontal_lines[ly0:ly1, :])
+        if not len(xs):
+            continue
+        lx0, lx1 = int(xs.min()), int(xs.max()) + 1
+        line_center_y = (ly0 + ly1) / 2
+        delta_y = line_center_y - local_y
+        if not (-30 <= delta_y <= 145):
+            continue
+        if lx1 - lx0 < window_w * 0.16:
+            continue
+        if not (lx0 - 45 <= local_x <= lx1 + 45):
+            continue
+        underline_candidates.append((abs(delta_y), (lx0, ly0, lx1, ly1)))
+    underline_box = min(underline_candidates, key=lambda item: item[0])[1] if underline_candidates else None
+
+    clean = cv2.bitwise_and(binary, cv2.bitwise_not(rule_mask))
+
+    component_count, labels, stats, _ = cv2.connectedComponentsWithStats(clean, 8)
+    filtered = np.zeros_like(clean)
+    components: list[tuple[int, int, int, int, int]] = []
+    for index in range(1, component_count):
+        x, y, width, height, area = map(int, stats[index])
+        if area < 3:
+            continue
+        if width > window_w * 0.7 or height > window_h * 0.8:
+            continue
+        filtered[labels == index] = 255
+        components.append((x, y, x + width, y + height, area))
+
+    substantial = [item for item in components if item[4] >= 18 and item[3] - item[1] >= 5]
+    candidates = substantial or components
+    if not candidates:
+        raise ValueError("No printed ink could be isolated near that tap.")
+
+    seed = min(candidates, key=lambda item: _bbox_distance(local_x, local_y, item[:4]))
+    seed_center_y = (seed[1] + seed[3]) / 2
+    seed_height = max(12, seed[3] - seed[1])
+    nearby = [
+        item
+        for item in substantial
+        if abs(((item[1] + item[3]) / 2) - seed_center_y) <= max(45, seed_height * 1.6)
+    ]
+    heights = [item[3] - item[1] for item in nearby if 8 <= item[3] - item[1] <= window_h * 0.5]
+    glyph_height = float(np.median(heights)) if heights else float(seed_height)
+    glyph_height = max(18.0, min(glyph_height, 90.0))
+
+    # A wide horizontal dilation is intentional. It joins disconnected Arabic letter groups
+    # such as د + و + د + ة into one word region before recognition.
+    join_x = max(110, int(glyph_height * 4.2))
+    # Connect harakat and isolated dots to the main letter bodies before horizontal grouping.
+    # A small vertical kernel causes taps near a dot to select only that dot instead of the word.
+    join_y = max(62, int(glyph_height * 2.25))
+    grouped = cv2.dilate(
+        filtered,
+        cv2.getStructuringElement(cv2.MORPH_RECT, (join_x, join_y)),
+        iterations=1,
+    )
+
+    band_half = max(105.0, glyph_height * 2.5)
+    band = np.zeros_like(grouped)
+    band_y0 = max(0, int(seed_center_y - band_half))
+    band_y1 = min(window_h, int(seed_center_y + band_half))
+    band[band_y0:band_y1, :] = grouped[band_y0:band_y1, :]
+
+    contours, _ = cv2.findContours(band, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    grouped_boxes: list[tuple[float, tuple[int, int, int, int]]] = []
+    for contour in contours:
+        x, y, width, height = cv2.boundingRect(contour)
+        if width < 8 or height < 8:
+            continue
+        box = (x, y, x + width, y + height)
+        distance = _bbox_distance(local_x, local_y, box)
+        grouped_boxes.append((distance - min(width, 300) * 0.05, box))
+    if not grouped_boxes:
+        raise ValueError("The scan could not group the printed letters near that tap.")
+
+    _, grouped_box = min(grouped_boxes, key=lambda item: item[0])
+    gx0, gy0, gx1, gy1 = grouped_box
+    component_padding = max(8, int(glyph_height * 0.8))
+    selected: list[tuple[int, int, int, int, int]] = []
+
+    if underline_box is not None:
+        ux0, uy0, ux1, uy1 = underline_box
+        line_y = (uy0 + uy1) / 2
+        text_top = line_y - max(138.0, glyph_height * 4.0)
+        text_bottom = line_y + max(24.0, glyph_height * 0.9)
+        for component in components:
+            x0, y0, x1, y1, _ = component
+            center_x = (x0 + x1) / 2
+            center_y = (y0 + y1) / 2
+            if ux0 - 30 <= center_x <= ux1 + 30 and text_top <= center_y <= text_bottom:
+                selected.append(component)
+    else:
+        for component in components:
+            x0, y0, x1, y1, _ = component
+            center_x = (x0 + x1) / 2
+            center_y = (y0 + y1) / 2
+            if gx0 - component_padding <= center_x <= gx1 + component_padding:
+                if gy0 - component_padding <= center_y <= gy1 + component_padding:
+                    # The user's tap is the strongest vertical cue. Restrict the final crop to the
+                    # text line around that tap so nearby illustrations are not sent to the OCR model.
+                    tap_band_half = max(82.0, glyph_height * 2.8)
+                    if abs(center_y - local_y) <= tap_band_half:
+                        selected.append(component)
+
+    if selected:
+        raw_x0 = min(item[0] for item in selected)
+        raw_y0 = min(item[1] for item in selected)
+        raw_x1 = max(item[2] for item in selected)
+        raw_y1 = max(item[3] for item in selected)
+    else:
+        raw_x0, raw_y0, raw_x1, raw_y1 = grouped_box
+
+    pad_x = max(16, int(glyph_height * 0.45))
+    pad_y = max(16, int(glyph_height * 0.45))
+    raw_x0 = max(0, raw_x0 - pad_x)
+    raw_y0 = max(0, raw_y0 - pad_y)
+    raw_x1 = min(window_w, raw_x1 + pad_x)
+    raw_y1 = min(window_h, raw_y1 + pad_y)
+
+    crop = roi[raw_y0:raw_y1, raw_x0:raw_x1].copy()
+    local_rule_mask = rule_mask[raw_y0:raw_y1, raw_x0:raw_x1]
+    # Remove thin worksheet lines from the recognition image. Letter strokes remain readable
+    # even where a three-pixel rule crossed the baseline.
+    crop[local_rule_mask > 0] = (255, 255, 255)
+    border = max(20, int(glyph_height * 0.55))
+    crop = cv2.copyMakeBorder(
+        crop,
+        border,
+        border,
+        border,
+        border,
+        cv2.BORDER_CONSTANT,
+        value=(255, 255, 255),
+    )
+
+    page_box = (
+        origin_x + raw_x0,
+        origin_y + raw_y0,
+        origin_x + raw_x1,
+        origin_y + raw_y1,
+    )
+    diagnostics = {
+        "glyphHeight": round(glyph_height, 2),
+        "joinPixels": join_x,
+        "window": {"x": origin_x, "y": origin_y, "width": window_w, "height": window_h},
+        "componentCount": len(components),
+        "underlineDetected": underline_box is not None,
+    }
+    return crop, page_box, diagnostics
+def _encode_png(image: np.ndarray) -> bytes:
+    ok, encoded = cv2.imencode(".png", image, [cv2.IMWRITE_PNG_COMPRESSION, 6])
+    if not ok:
+        raise ValueError("The isolated word image could not be encoded.")
+    return encoded.tobytes()
+
+
+def _create_https_context() -> ssl.SSLContext:
+    """Build a verified TLS context using OS roots, certifi, and optional local CA roots.
+
+    Certificate verification intentionally remains enabled. GEMINI_CA_BUNDLE is useful
+    on networks that intercept HTTPS with an organization-managed root certificate.
+    """
+    context = ssl.create_default_context()
+
+    try:
+        import certifi
+
+        context.load_verify_locations(cafile=certifi.where())
+    except ImportError:
+        # Fall back to the operating system / Python trust store when certifi is absent.
+        pass
+
+    extra_ca_bundle = (
+        os.environ.get("GEMINI_CA_BUNDLE")
+        or os.environ.get("REQUESTS_CA_BUNDLE")
+        or ""
+    ).strip()
+    if extra_ca_bundle:
+        ca_path = Path(extra_ca_bundle).expanduser()
+        if not ca_path.is_file():
+            raise RuntimeError(
+                f"GEMINI_CA_BUNDLE does not point to a readable CA certificate file: {ca_path}"
+            )
+        context.load_verify_locations(cafile=str(ca_path))
+
+    return context
+
+
+def _request_json(
+    url: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    headers: dict[str, str] | None = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    request_headers = {"Accept": "application/json"}
+    if payload is not None:
+        request_headers["Content-Type"] = "application/json"
+    if headers:
+        request_headers.update(headers)
+    request = Request(url, data=body, headers=request_headers, method="POST" if payload is not None else "GET")
+    try:
+        request_options: dict[str, Any] = {"timeout": timeout}
+        if url.lower().startswith("https://"):
+            request_options["context"] = _create_https_context()
+        with urlopen(request, **request_options) as response:
+            raw = response.read().decode("utf-8", errors="replace")
+            return json.loads(raw) if raw else {}
+    except HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            data = json.loads(raw)
+            message = data.get("error") or data.get("message") or raw
+            if isinstance(message, dict):
+                message = message.get("message") or json.dumps(message)
+        except Exception:
+            message = raw or str(exc)
+        raise RuntimeError(f"HTTP {exc.code}: {message}") from exc
+    except URLError as exc:
+        reason = exc.reason or exc
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise RuntimeError(
+                "TLS certificate verification failed. Update the certifi package with "
+                "'python -m pip install --upgrade certifi'. If your network uses HTTPS "
+                "inspection, set GEMINI_CA_BUNDLE to the trusted root CA PEM file in .env. "
+                "Certificate verification has not been disabled."
+            ) from exc
+        raise RuntimeError(str(reason)) from exc
+
+
+def _clean_recognized_arabic(value: str) -> str:
+    text = str(value or "")
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.IGNORECASE | re.DOTALL)
+    text = text.replace("```arabic", "").replace("```", "").strip()
+    runs = [match.group(0).strip() for match in ARABIC_RUN_PATTERN.finditer(text)]
+    runs = [run for run in runs if ARABIC_CHAR_PATTERN.search(run)]
+    if not runs:
+        raise ValueError("The OCR provider did not return Arabic text for the selected crop.")
+    # The crop intentionally contains one lexical word. Remove model-inserted spaces between
+    # disconnected Arabic glyph groups, while preserving all combining marks and harakat.
+    best = max(runs, key=lambda item: len(re.sub(r"\s+", "", item)))
+    best = re.sub(r"\s+", "", best)
+    best = best.strip("\u060c\u061b\u061f.,:;!?()[]{}\"'`ـ-")
+    if not best or not ARABIC_CHAR_PATTERN.search(best):
+        raise ValueError("The OCR provider returned an empty Arabic word.")
+    return best
+
+
+def _ollama_models() -> tuple[bool, list[str], str | None]:
+    try:
+        payload = _request_json(f"{DEFAULT_OLLAMA_URL}/api/tags", timeout=2.5)
+        names = [str(item.get("name") or item.get("model") or "") for item in payload.get("models", [])]
+        return True, [name for name in names if name], None
+    except Exception as exc:
+        return False, [], str(exc)
+
+
+def _recognize_with_nuqta(image_png: bytes, model: str) -> tuple[str, str]:
+    image_b64 = base64.b64encode(image_png).decode("ascii")
+    payload = {
+        "model": model or DEFAULT_NUQTA_MODEL,
+        "stream": False,
+        "think": False,
+        "messages": [
+            {
+                "role": "user",
+                "content": NUQTA_PROMPT,
+                "images": [image_b64],
+            }
+        ],
+        "options": {
+            "temperature": 0,
+            "top_k": 1,
+            "repeat_penalty": 1.0,
+            "num_ctx": 8192,
+            "num_predict": 128,
+        },
+    }
+    try:
+        response = _request_json(f"{DEFAULT_OLLAMA_URL}/api/chat", payload, timeout=150.0)
+    except RuntimeError as first_error:
+        # Older Ollama builds may not know the top-level `think` field.
+        payload.pop("think", None)
+        try:
+            response = _request_json(f"{DEFAULT_OLLAMA_URL}/api/chat", payload, timeout=150.0)
+        except Exception:
+            raise first_error
+    raw = str(response.get("message", {}).get("content") or response.get("response") or "").strip()
+    return _clean_recognized_arabic(raw), raw
+
+
+def _recognize_with_gemini(image_png: bytes, api_key: str, model: str) -> tuple[str, str]:
+    if not api_key:
+        raise RuntimeError("No Gemini API key is configured.")
+    image_b64 = base64.b64encode(image_png).decode("ascii")
+    payload = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"inline_data": {"mime_type": "image/png", "data": image_b64}},
+                    {"text": NUQTA_PROMPT},
+                ],
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0,
+            "maxOutputTokens": 96,
+        },
+    }
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model or 'gemini-3.6-flash', safe='')}:generateContent"
+    response = _request_json(
+        endpoint,
+        payload,
+        headers={"x-goog-api-key": api_key},
+        timeout=45.0,
+    )
+    parts = response.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+    raw = "".join(str(part.get("text") or "") for part in parts).strip()
+    return _clean_recognized_arabic(raw), raw
+
+
+def _recognize_word_crop(
+    image_png: bytes,
+    request: OcrWordRequest,
+) -> tuple[str, str, list[str]]:
+    provider = request.provider.strip().lower()
+    if provider not in {"smart", "nuqta", "gemini"}:
+        raise ValueError("Unsupported OCR provider.")
+
+    attempts: list[str] = []
+    gemini_api_key = (request.gemini_api_key or GEMINI_API_KEY).strip()
+    if provider in {"smart", "nuqta"}:
+        try:
+            text, _ = _recognize_with_nuqta(image_png, request.nuqta_model)
+            return text, "Nuqta 0.8B · local Ollama", attempts
+        except Exception as exc:
+            attempts.append(f"Nuqta: {exc}")
+            if provider == "nuqta":
+                raise RuntimeError(attempts[-1]) from exc
+
+    if provider in {"smart", "gemini"} and gemini_api_key:
+        try:
+            text, _ = _recognize_with_gemini(image_png, gemini_api_key, request.gemini_model)
+            return text, f"Gemini Vision · {request.gemini_model}", attempts
+        except Exception as exc:
+            attempts.append(f"Gemini: {exc}")
+            if provider == "gemini":
+                raise RuntimeError(attempts[-1]) from exc
+
+    if provider == "gemini" and not gemini_api_key:
+        raise RuntimeError("Gemini Vision requires GEMINI_API_KEY in .env or an API key in Vocabulary settings.")
+
+    detail = " | ".join(attempts) if attempts else "Nuqta is not available and no Gemini key is configured."
+    raise RuntimeError(detail)
+
+
+@app.get("/api/config")
+async def get_config() -> JSONResponse:
+    # Never return the secret itself; the browser only needs to know whether the
+    # local backend can serve Gemini requests.
+    return JSONResponse(
+        {
+            "geminiConfigured": bool(GEMINI_API_KEY),
+            "geminiModel": DEFAULT_GEMINI_MODEL,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/gemini/generate")
+async def gemini_generate(request: GeminiGenerateRequest) -> JSONResponse:
+    api_key = (request.api_key or GEMINI_API_KEY).strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Gemini is not configured. Add GEMINI_API_KEY to .env or captionreader.env.",
+        )
+    model = (request.model or DEFAULT_GEMINI_MODEL).strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
+        raise HTTPException(status_code=400, detail="Invalid Gemini model name.")
+    if not request.contents:
+        raise HTTPException(status_code=400, detail="Gemini request contents cannot be empty.")
+
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model, safe='')}:generateContent"
+    payload = {
+        "contents": request.contents,
+        "generationConfig": request.generation_config or {},
+    }
+    try:
+        result = await asyncio.to_thread(
+            _request_json,
+            endpoint,
+            payload,
+            headers={"x-goog-api-key": api_key},
+            timeout=45.0,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Gemini request failed: {exc}") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/health")
+async def health() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "renderer": "PyMuPDF",
+        "rendererVersion": getattr(fitz, "VersionBind", "unknown"),
+        "wordSelection": "cached page OCR word polygons",
+        "lowConfidenceRereader": "Nuqta/Gemini exact polygon crop",
+    }
+
+
+@app.get("/api/ocr/status")
+async def ocr_status() -> dict[str, Any]:
+    reachable, models, error = await asyncio.to_thread(_ollama_models)
+    normalized_default = DEFAULT_NUQTA_MODEL.lower()
+    installed = any(
+        normalized_default == model.lower()
+        or "nuqta-arabic-ocr-0.8b" in model.lower()
+        for model in models
+    )
+    return {
+        "ok": True,
+        "ollamaReachable": reachable,
+        "nuqtaInstalled": installed,
+        "ollamaUrl": DEFAULT_OLLAMA_URL,
+        "defaultModel": DEFAULT_NUQTA_MODEL,
+        "models": models,
+        "error": error,
+    }
+
+
+@app.get("/api/ocr/providers/status")
+async def ocr_providers_status() -> dict[str, Any]:
+    page_status = await asyncio.to_thread(page_ocr_service.status)
+    reachable, models, error = await asyncio.to_thread(_ollama_models)
+    page_status["nuqta"] = {
+        "ollamaReachable": reachable,
+        "installed": any("nuqta-arabic-ocr" in model.lower() for model in models),
+        "defaultModel": DEFAULT_NUQTA_MODEL,
+        "models": models,
+        "error": error,
+    }
+    return page_status
+
+
+@app.post("/api/pdf/open")
+async def open_pdf(pdf: UploadFile = File(...)) -> JSONResponse:
+    original_name = Path(pdf.filename or "document.pdf").name
+    if not original_name.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Please select a PDF file.")
+
+    session_id = uuid.uuid4().hex
+    session_dir = SESSION_ROOT / session_id
+    session_dir.mkdir(parents=True, exist_ok=False)
+    pdf_path = session_dir / "document.pdf"
+    cache_dir = session_dir / "pages"
+    cache_dir.mkdir()
+
+    try:
+        digest = hashlib.sha256()
+        with pdf_path.open("wb") as destination:
+            while chunk := await pdf.read(UPLOAD_CHUNK_SIZE):
+                digest.update(chunk)
+                destination.write(chunk)
+        await pdf.close()
+        pdf_hash = digest.hexdigest()
+        page_sizes, title = await asyncio.to_thread(_inspect_pdf, pdf_path)
+    except ValueError as exc:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"The PDF could not be prepared: {exc}") from exc
+
+    session = PdfSession(
+        session_id=session_id,
+        pdf_path=pdf_path,
+        cache_dir=cache_dir,
+        filename=original_name,
+        page_sizes=page_sizes,
+        title=title,
+        pdf_hash=pdf_hash,
+    )
+    with _sessions_lock:
+        _sessions[session_id] = session
+
+    return JSONResponse(
+        {
+            "sessionId": session_id,
+            "filename": original_name,
+            "title": title,
+            "pdfHash": pdf_hash,
+            "pageCount": len(page_sizes),
+            "pageSizes": page_sizes,
+            "renderBackend": "PyMuPDF",
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/pdf/{session_id}/page/{page_number}")
+async def render_page(session_id: str, page_number: int, scale: float = 1.0) -> Response:
+    session = _get_session(session_id)
+    safe_scale = min(MAX_RENDER_SCALE, max(MIN_RENDER_SCALE, float(scale)))
+    try:
+        image, media_type = await asyncio.to_thread(_render_page, session, page_number, safe_scale)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Page {page_number} could not be rendered: {exc}") from exc
+    return Response(
+        content=image,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-CaptionReader-Render-Scale": str(round(safe_scale, 3)),
+        },
+    )
+
+
+
+HEADING_RE = re.compile(
+    r"^(?:باب|فصل|مبحث|مطلب|تمهيد|مقدمة|خاتمة|الجزء|القسم|Chapter|Part|Section|Unit|Lesson)\b[^\n]{0,90}$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+@app.get("/api/pdf/{session_id}/headings")
+async def pdf_headings(session_id: str) -> JSONResponse:
+    session = _get_session(session_id)
+    try:
+        def _scan_headings() -> list[dict[str, Any]]:
+            items: list[dict[str, Any]] = []
+            seen: set[tuple[int, str]] = set()
+            with fitz.open(session.pdf_path) as document:
+                max_pages = min(document.page_count, 400)
+                for page_idx in range(max_pages):
+                    page_num = page_idx + 1
+                    page = document.load_page(page_idx)
+                    text = page.get_text("text") or ""
+                    for line in text.splitlines():
+                        cleaned = " ".join(line.split()).strip()
+                        if len(cleaned) < 3 or len(cleaned) > 95:
+                            continue
+                        if HEADING_RE.match(cleaned):
+                            key = (page_num, cleaned)
+                            if key not in seen:
+                                seen.add(key)
+                                items.append({"level": 1, "title": cleaned, "page": page_num})
+                                if len(items) >= 120:
+                                    return items
+            return items
+        items = await asyncio.to_thread(_scan_headings)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not detect PDF headings: {exc}") from exc
+    return JSONResponse({"items": items}, headers={"Cache-Control": "no-store"})
+
+@app.get("/api/pdf/{session_id}/toc")
+async def pdf_toc(session_id: str) -> JSONResponse:
+    session = _get_session(session_id)
+    try:
+        def _extract_toc() -> list[dict[str, Any]]:
+            with fitz.open(session.pdf_path) as document:
+                raw_toc = document.get_toc(simple=True) or []
+                items: list[dict[str, Any]] = []
+                for entry in raw_toc:
+                    if len(entry) >= 3:
+                        level = int(entry[0] or 1)
+                        title = str(entry[1] or "").strip()
+                        page_num = max(1, int(entry[2] or 1))
+                        if title:
+                            items.append({"level": level, "title": title, "page": page_num})
+                return items
+        items = await asyncio.to_thread(_extract_toc)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not read PDF sections: {exc}") from exc
+    return JSONResponse({"items": items}, headers={"Cache-Control": "no-store"})
+
+@app.get("/api/pdf/{session_id}/page/{page_number}/text")
+async def page_text(session_id: str, page_number: int) -> JSONResponse:
+    session = _get_session(session_id)
+    try:
+        result = await asyncio.to_thread(_extract_page_text, session, page_number)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Text for page {page_number} could not be extracted: {exc}") from exc
+    return JSONResponse(result, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.post("/api/pdf/{session_id}/page/{page_number}/word-map")
+async def page_word_map(
+    session_id: str,
+    page_number: int,
+    request: PageWordMapRequest,
+) -> JSONResponse:
+    session = _get_session(session_id)
+    render_scale = request.render_scale or page_ocr_service.default_render_scale
+    render_scale = min(MAX_RENDER_SCALE, max(1.5, float(render_scale)))
+    try:
+        page_image = await asyncio.to_thread(_render_page_array, session, page_number, render_scale)
+        image_height, image_width = page_image.shape[:2]
+        image_png = await asyncio.to_thread(_encode_png, page_image)
+        result = await asyncio.to_thread(
+            page_ocr_service.map_page,
+            pdf_hash=session.pdf_hash,
+            page_number=page_number,
+            image_bytes=image_png,
+            image_width=image_width,
+            image_height=image_height,
+            provider=request.provider,
+            language_hints=request.language_hints,
+            render_scale=render_scale,
+            force=request.force,
+            merge_arabic_fragments=request.merge_arabic_fragments,
+            reuse_existing=request.reuse_existing,
+        )
+    except HTTPException:
+        raise
+    except PageOcrMonthlyLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except PageOcrProviderUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "message": str(exc),
+                "kind": "provider-not-configured",
+                "fallback": "tap-ocr",
+            },
+        ) from exc
+    except PageOcrError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Page OCR failed: {exc}") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/pdf/{session_id}/page/{page_number}/reread-word")
+async def reread_word(
+    session_id: str,
+    page_number: int,
+    request: WordRereadRequest,
+) -> JSONResponse:
+    session = _get_session(session_id)
+    if request.provider.strip().lower() == "tesseract":
+        raise HTTPException(
+            status_code=400,
+            detail="Browser Tesseract rereading must run in the browser, not through the local backend.",
+        )
+    try:
+        page_image = await asyncio.to_thread(_render_page_array, session, page_number, MAX_RENDER_SCALE)
+        image_height, image_width = page_image.shape[:2]
+        crop, box = await asyncio.to_thread(
+            _crop_page_bbox_ratio,
+            page_image,
+            request.bbox_ratio,
+            request.padding_ratio,
+        )
+        crop_png = await asyncio.to_thread(_encode_png, crop)
+        if request.provider.strip().lower() == "gemini-browser":
+            x0, y0, x1, y1 = box
+            return JSONResponse(
+                {
+                    "imageBase64": base64.b64encode(crop_png).decode("ascii"),
+                    "provider": "Gemini Vision · browser key",
+                    "page": page_number,
+                    "bboxRatio": {
+                        "x0": x0 / image_width,
+                        "y0": y0 / image_height,
+                        "x1": x1 / image_width,
+                        "y1": y1 / image_height,
+                    },
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        ocr_request = OcrWordRequest(
+            x_ratio=(request.bbox_ratio.x0 + request.bbox_ratio.x1) / 2,
+            y_ratio=(request.bbox_ratio.y0 + request.bbox_ratio.y1) / 2,
+            provider=request.provider,
+            gemini_api_key=request.gemini_api_key,
+            gemini_model=request.gemini_model,
+            nuqta_model=request.nuqta_model,
+        )
+        text, used_provider, attempts = await asyncio.to_thread(_recognize_word_crop, crop_png, ocr_request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    x0, y0, x1, y1 = box
+    return JSONResponse(
+        {
+            "text": text,
+            "provider": used_provider,
+            "page": page_number,
+            "bboxRatio": {
+                "x0": x0 / image_width,
+                "y0": y0 / image_height,
+                "x1": x1 / image_width,
+                "y1": y1 / image_height,
+            },
+            "attempts": attempts,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/pdf/{session_id}/page/{page_number}/ocr-word")
+async def ocr_word(session_id: str, page_number: int, request: OcrWordRequest) -> JSONResponse:
+    session = _get_session(session_id)
+    provider = request.provider.strip().lower()
+    cell_x = int(request.x_ratio * 200)
+    cell_y = int(request.y_ratio * 250)
+    cache_key = ":".join(
+        [
+            session_id,
+            str(page_number),
+            str(cell_x),
+            str(cell_y),
+            provider,
+            request.gemini_model if provider in {"smart", "gemini"} else "",
+            request.nuqta_model if provider in {"smart", "nuqta"} else "",
+        ]
+    )
+    with _ocr_cache_lock:
+        cached = _ocr_cache.get(cache_key)
+    if cached:
+        return JSONResponse(cached, headers={"Cache-Control": "no-store", "X-CaptionReader-OCR-Cache": "hit"})
+
+    try:
+        page_image = await asyncio.to_thread(_render_page_array, session, page_number, MAX_RENDER_SCALE)
+        page_height, page_width = page_image.shape[:2]
+        tap_x = request.x_ratio * page_width
+        tap_y = request.y_ratio * page_height
+        crop, box, diagnostics = await asyncio.to_thread(_isolate_tapped_word, page_image, tap_x, tap_y)
+        crop_png = await asyncio.to_thread(_encode_png, crop)
+        if provider == "gemini-browser":
+            x0, y0, x1, y1 = box
+            result = {
+                "imageBase64": base64.b64encode(crop_png).decode("ascii"),
+                "provider": "Gemini Vision · browser key",
+                "page": page_number,
+                "bboxRatio": {
+                    "x0": x0 / page_width,
+                    "y0": y0 / page_height,
+                    "x1": x1 / page_width,
+                    "y1": y1 / page_height,
+                },
+                "diagnostics": diagnostics,
+                "attempts": [],
+            }
+            with _ocr_cache_lock:
+                _ocr_cache[cache_key] = result
+            return JSONResponse(result, headers={"Cache-Control": "no-store", "X-CaptionReader-OCR-Cache": "miss"})
+        text, used_provider, attempts = await asyncio.to_thread(_recognize_word_crop, crop_png, request)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "message": str(exc),
+                "fallback": "tesseract",
+                "setup": "Run setup-nuqta-windows.bat, or enter a Gemini API key and select Smart/Gemini Vision.",
+            },
+        ) from exc
+
+    x0, y0, x1, y1 = box
+    result = {
+        "text": text,
+        "provider": used_provider,
+        "page": page_number,
+        "bboxRatio": {
+            "x0": x0 / page_width,
+            "y0": y0 / page_height,
+            "x1": x1 / page_width,
+            "y1": y1 / page_height,
+        },
+        "diagnostics": diagnostics,
+        "attempts": attempts,
+    }
+    with _ocr_cache_lock:
+        _ocr_cache[cache_key] = result
+    return JSONResponse(result, headers={"Cache-Control": "no-store", "X-CaptionReader-OCR-Cache": "miss"})
+
+
+
+@app.post("/api/ocr/page-image")
+async def page_image_word_map(
+    image: UploadFile = File(...),
+    pdf_hash: str = Form(...),
+    page_number: int = Form(...),
+    provider: str = Form("auto"),
+    language_hints: str = Form('["ar","en"]'),
+    render_scale: float = Form(3.0),
+    force: bool = Form(False),
+    merge_arabic_fragments: bool = Form(True),
+    reuse_existing: bool = Form(False),
+) -> JSONResponse:
+    """OCR a rendered page image without uploading the original PDF.
+
+    This endpoint is the mobile-safe path: PDF.js renders the page on-device and sends only
+    the current page image to the configured OCR provider. Results use the same normalized
+    polygons and persistent cache as desktop page OCR.
+    """
+
+    image_bytes = await image.read()
+    await image.close()
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="The page image was empty.")
+    if len(image_bytes) > 30 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="The rendered page image exceeds 30 MB.")
+
+    encoded = np.frombuffer(image_bytes, dtype=np.uint8)
+    decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+    if decoded is None:
+        raise HTTPException(status_code=400, detail="The uploaded page image could not be decoded.")
+    image_height, image_width = decoded.shape[:2]
+
+    try:
+        parsed_hints = json.loads(language_hints)
+        if not isinstance(parsed_hints, list):
+            raise ValueError
+        hints = [str(value).strip() for value in parsed_hints if str(value).strip()]
+    except Exception:
+        hints = [value.strip() for value in language_hints.split(",") if value.strip()]
+    if not hints:
+        hints = ["ar", "en"]
+
+    safe_hash = re.sub(r"[^a-fA-F0-9_-]", "", str(pdf_hash))[:128]
+    if not safe_hash:
+        raise HTTPException(status_code=400, detail="A stable PDF hash is required.")
+
+    try:
+        result = await asyncio.to_thread(
+            page_ocr_service.map_page,
+            pdf_hash=safe_hash,
+            page_number=max(1, int(page_number)),
+            image_bytes=image_bytes,
+            image_width=image_width,
+            image_height=image_height,
+            provider=provider,
+            language_hints=hints,
+            render_scale=min(MAX_RENDER_SCALE, max(1.5, float(render_scale))),
+            force=bool(force),
+            merge_arabic_fragments=bool(merge_arabic_fragments),
+            reuse_existing=bool(reuse_existing),
+        )
+    except PageOcrMonthlyLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except PageOcrProviderUnavailable as exc:
+        raise HTTPException(status_code=503, detail={"message": str(exc), "kind": "provider-not-configured"}) from exc
+    except PageOcrError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/ocr/reread-image")
+async def reread_uploaded_word_image(
+    image: UploadFile = File(...),
+    provider: str = Form("smart"),
+    gemini_api_key: str | None = Form(None),
+    gemini_model: str = Form(DEFAULT_GEMINI_MODEL),
+    nuqta_model: str = Form(DEFAULT_NUQTA_MODEL),
+) -> JSONResponse:
+    """Reread an exact word crop supplied by a mobile or browser client."""
+
+    image_bytes = await image.read()
+    await image.close()
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="The word image was empty.")
+    if len(image_bytes) > 6 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="The word image exceeds 6 MB.")
+    request = OcrWordRequest(
+        x_ratio=0.5,
+        y_ratio=0.5,
+        provider=provider,
+        gemini_api_key=gemini_api_key,
+        gemini_model=gemini_model,
+        nuqta_model=nuqta_model,
+    )
+    try:
+        text, used_provider, attempts = await asyncio.to_thread(_recognize_word_crop, image_bytes, request)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return JSONResponse(
+        {"text": text, "provider": used_provider, "attempts": attempts},
+        headers={"Cache-Control": "no-store"},
+    )
+
+@app.delete("/api/pdf/{session_id}")
+async def close_pdf(session_id: str) -> dict[str, bool]:
+    with _sessions_lock:
+        session = _sessions.pop(session_id, None)
+    if session:
+        shutil.rmtree(session.pdf_path.parent, ignore_errors=True)
+    with _ocr_cache_lock:
+        stale = [key for key in _ocr_cache if key.startswith(f"{session_id}:")]
+        for key in stale:
+            _ocr_cache.pop(key, None)
+    return {"ok": True}
+
+
+# Static files are optional. Tauri and Capacitor normally serve the frontend themselves.
+FRONTEND_DIR = Path(os.environ.get("MUTALAAH_FRONTEND_DIR") or APP_DIR).expanduser().resolve()
+if os.environ.get("MUTALAAH_API_ONLY", "0") != "1" and (FRONTEND_DIR / "index.html").is_file():
+    app.mount("/", SafeStaticFiles(directory=FRONTEND_DIR, html=True), name="mutalaah")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    parser = argparse.ArgumentParser(description="Mutalaah local OCR and PDF service")
+    parser.add_argument("--host", default=os.environ.get("MUTALAAH_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("CAPTIONREADER_PORT", "9000")))
+    parser.add_argument("--api-only", action="store_true")
+    args = parser.parse_args()
+    if args.api_only:
+        os.environ["MUTALAAH_API_ONLY"] = "1"
+    uvicorn.run(app, host=args.host or "127.0.0.1", port=args.port, log_level="info")

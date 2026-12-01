@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import {applyPreparedCorrections} from '../web/book-pack.js';
+const js=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
+const start=js.indexOf('async function ensurePageWordMap('),end=js.indexOf('\nasync function rereadPageOcrWordWithTesseract',start);
+assert.ok(start>=0&&end>start);
+let rendered=0,calls=0;
+const map={page:1,prepared:true,words:[{id:'worm',text:'دُودَةٌ'}],wordCount:1};
+const state={preparedBook:{pages:{1:map},corrections:[{page:1,wordId:'worm',originalText:'دُودَةٌ',text:'دُودَة'}]},pageWordMaps:new Map(),extractionMode:'text'};
+const ctx=vm.createContext({state,applyPreparedCorrections,getPageWrapper:()=>({}),renderPageWordMapLayer:()=>rendered++,setPageWordMapStatus:()=>{},requestPageWordMap:()=>{calls++;throw Error('Cloud request forbidden');}});
+vm.runInContext(js.slice(start,end),ctx);
+let result=await ctx.ensurePageWordMap(1,{}, {force:true});
+assert.equal(result.words[0].text,'دُودَة');assert.equal(rendered,1);assert.equal(calls,0);
+await assert.rejects(ctx.ensurePageWordMap(2,{}),/Prepared map missing/);assert.equal(calls,0);
+const transfer=await readFile(new URL('../web/public/study-transfer.html',import.meta.url),'utf8');
+const script=transfer.match(/<script type="module">([\s\S]*?)<\/script>/)[1];new vm.Script(script);
+console.log('Actual prepared-reader function bypasses OCR even on force request; missing maps fail closed. Study-transfer script syntax passed.');

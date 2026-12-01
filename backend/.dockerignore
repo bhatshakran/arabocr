@@ -1,0 +1,11 @@
+.env
+*.env
+*.json
+*.pem
+*.key
+captionreader_data/
+*.sqlite*
+.venv/
+__pycache__/
+build/
+dist/

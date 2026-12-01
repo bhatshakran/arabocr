@@ -1,0 +1,1525 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#245341" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta
+      name="description"
+      content="A thoughtful reading space for Arabic PDFs, synchronized lessons, and personal vocabulary learning."
+    />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23113B2E%27/%3E%3Ctext x=%2732%27 y=%2742%27 text-anchor=%27middle%27 fill=%27%23FBF0D2%27 font-family=%27serif%27 font-size=%2734%27 font-weight=%27700%27%3E%D9%85%3C/text%3E%3C/svg%3E" />
+    <title>Mutalaah | مطالعة — المكتبة والدروس الصوتية والمفردات</title>
+    <link rel="stylesheet" href="/vendor/fonts/fonts.css" />
+    <link rel="stylesheet" href="./styles.css?v=20261201-mutalaah-v2" />
+    <link rel="stylesheet" href="./home-dashboard.css" />
+    <link rel="stylesheet" href="./theme.css" />
+  </head>
+  <body>
+    <div id="app">
+      <main id="setupScreen" class="setup-screen">
+        <div class="dash-shell">
+          <aside class="dash-sidebar" aria-label="Study workspace">
+            <div class="dash-brand"><span class="dash-mark" aria-hidden="true">م</span><div><h1 id="appTitle">مطالعة</h1><span id="appSubtitle">Your study workspace</span></div><button id="dashMobileMenu" class="dash-icon dash-mobile-menu" type="button" aria-label="More study tools" aria-expanded="false" aria-controls="dashMobileTools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
+            <div class="dash-nav-group"><p data-home-i18n="workspace">Workspace</p>
+<button type="button" class="dash-nav"  data-home-view="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span data-home-i18n="overview">Overview</span></button>
+<button type="button" class="dash-nav"  data-home-view="personal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM8 4h4v16H8zM15 4l5-1 3 16-5 1z"/></svg><span data-home-i18n="personal">My library</span></button>
+<button type="button" class="dash-nav"  data-home-view="catalogue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M6 3h12M3 10h18v11H3zM9 14h6"/></svg><span data-home-i18n="catalogue">Book catalogue</span></button>
+            </div><div id="dashMobileTools" class="dash-mobile-tools"><div class="dash-nav-group"><p data-home-i18n="study">Study</p><button type="button" class="dash-nav"  data-home-view="dictionary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h14a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2zM4 17a2 2 0 0 1 2-2h14M8 8h7M8 11h5"/></svg><span data-home-i18n="dictionary">Dictionary</span></button>
+<button type="button" class="dash-nav"  data-home-view="notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l4 4v14H5zM15 3v5h5M8 12h9M8 16h7"/></svg><span data-home-i18n="notes">Fawaid</span></button>
+<button type="button" class="dash-nav"  data-home-view="bookmarks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span data-home-i18n="bookmarks">Bookmarks</span></button>
+<button type="button" class="dash-nav"  data-home-view="revision"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 1 1 0 6M4 4v5h5M12 8v4l3 2"/></svg><span data-home-i18n="revision">Revision</span></button>
+<button type="button" class="dash-nav"  data-home-view="roots"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M5 17v-5h14v5"/></svg><span data-home-i18n="roots">Root explorer</span></button>
+            <button id="openQuranSpaceBtn" type="button" class="dash-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2zM12 7v14"/></svg><span data-home-i18n="quran">Quran space</span></button>
+            </div>
+            <div class="dash-sidebar-bottom"><button type="button" class="dash-nav" data-home-view="storage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18M7 17h1"/></svg><span data-home-i18n="storage">Local storage</span></button><div class="dash-local"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 12 3 3 6-6"/></svg><span data-home-i18n="local">Study data stays on this device</span></div><a class="dash-nav" href="./study-transfer.html" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg><span data-home-i18n="transfer">Transfer study data</span></a><a id="publicWebsiteLink" class="dash-nav" href="../" hidden data-home-i18n="website">Website</a></div></div>
+          </aside>
+          <div class="dash-main">
+            <header class="dash-topbar">
+              <div class="dash-breadcrumb"><span data-home-i18n="workspace">Workspace</span><span aria-hidden="true">/</span><strong id="dashCurrentView">Overview</strong></div>
+              <div class="dash-top-actions"><button type="button" class="dash-btn dash-secondary" id="cloudHomeAccount" hidden>Sign in</button><button type="button" class="dash-search-launch" id="dashSearchButton"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><span data-home-i18n="search">Search your study space</span><kbd>Ctrl K</kbd></button>
+              <select id="uiLangSelect" class="dash-language" aria-label="App language"><option value="ar">العربية</option><option value="en">English</option><option value="ur">اردو</option></select>
+              <button id="homeDarkModeButton" class="dash-icon" type="button" aria-label="Themes" title="Themes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg></button></div>
+            </header>
+            <div class="dash-content">
+              <div id="publicWebNotice" class="public-web-notice" hidden></div>
+              <div id="setupMessage" class="setup-message is-hidden" role="status" aria-live="polite"></div>
+              <input id="pdfInput" type="file" class="is-hidden" accept="application/pdf,.pdf" />
+              <div class="dash-heading"><div><p class="dash-eyebrow" id="dashEyebrow" data-home-i18n="yourWorkspace">YOUR WORKSPACE</p><h2 id="dashHeading" data-home-i18n="welcome">Your study space.</h2><p id="dashSubheading" data-home-i18n="welcomeSub">Pick up where you left off, or make time for something new.</p></div>
+              <nav id="homeFabDock" class="dash-actions" aria-label="Quick actions"><button id="newNotebookButton" type="button" class="dash-btn dash-secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 5-1L20 8l-4-4L5 15zM14 6l4 4"/></svg><span data-home-i18n="newNotebook">New notebook</span></button><button id="addBookButton" type="button" class="dash-btn dash-primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-home-i18n="addPdf">Add PDF</span></button></nav></div>
+              <section id="dashOverview" aria-label="Study overview">
+                <div class="dash-overview-grid"><section class="dash-resume"><div class="dash-section-label"><span data-home-i18n="continue">CONTINUE READING</span><span id="dashResumeType"></span></div><div id="dashResumeContent" class="dash-resume-content"><div class="dash-resume-cover dash-fallback-cover">م</div><div class="dash-resume-info"><h3 data-home-i18n="startReading">Begin with a book.</h3><p data-home-i18n="startReadingSub">Import a PDF or open a prepared book to start studying.</p><button id="dashResumeButton" class="dash-btn dash-primary" type="button" data-home-i18n="openPdf">Open a PDF</button></div></div></section>
+                <section class="dash-review"><div class="dash-section-label" data-home-i18n="revisionToday">REVISION</div><div class="dash-review-num" id="dashDueCount">—</div><h3 data-home-i18n="dueWords">Words due for review</h3><p data-home-i18n="reviewSub">Return to words from your personal dictionary.</p><button id="dashReviewButton" type="button" class="dash-btn dash-secondary" data-home-i18n="startReview">Start review</button></section></div>
+                <div class="dash-metrics"><button type="button" data-home-view="personal" class="dash-metric"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM8 4h4v16H8zM15 4l5-1 3 16-5 1z"/></svg><div><span data-home-i18n="savedBooks">Books on device</span><strong id="dashBookCount">—</strong></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><button type="button" data-home-view="dictionary" class="dash-metric"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h14a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2zM4 17a2 2 0 0 1 2-2h14M8 8h7M8 11h5"/></svg><div><span data-home-i18n="savedWords">Saved words</span><strong id="dashWordCount">—</strong></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><button type="button" data-home-view="notes" class="dash-metric"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l4 4v14H5zM15 3v5h5M8 12h9M8 16h7"/></svg><div><span data-home-i18n="savedNotes">Saved Fawaid</span><strong id="dashNoteCount">—</strong></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><button type="button" data-home-view="bookmarks" class="dash-metric"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><div><span data-home-i18n="savedBookmarks">Bookmarks</span><strong id="dashBookmarkCount">—</strong></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div>
+              </section>
+              <section id="dashPersonal" class="dash-section" aria-labelledby="personalLibraryTitle">
+                <div class="dash-section-head"><div><h2 id="personalLibraryTitle">My library</h2><p data-home-i18n="personalSub">Your PDFs, notebooks and attached lessons.</p></div><div class="dash-library-tools"><button id="dashViewAllBooks" class="dash-btn dash-secondary" type="button" data-home-view="personal" data-home-i18n="viewAll">View library</button><label class="dash-filter"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" id="dashBookFilter" data-home-placeholder="filterBooks" placeholder="Find a book" aria-label="Find a book" /></label></div></div>
+                <section id="librarySection" class="bookshelf-section" aria-label="My books"><div id="shelfMetaRow" class="shelf-meta-row is-hidden"><span id="libraryCount" class="shelf-count-quiet">0</span></div><div id="libraryList" class="bookshelf-grid"></div><div id="dashNoMatchingBooks" class="dash-empty" hidden data-home-i18n="noMatchingBooks">No books match your search.</div>
+                  <div id="libraryEmpty" class="bookshelf-empty"><div class="dash-empty-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM8 4h4v16H8zM15 4l5-1 3 16-5 1z"/></svg></div><h3 data-home-i18n="emptyLibrary">Your library is ready for you.</h3><p data-home-i18n="emptyLibrarySub">Add a PDF or make a notebook. Your study data is saved on this device.</p><div class="dash-empty-actions"><button id="emptyAddBookButton" class="dash-btn dash-primary" type="button" data-home-i18n="addPdf">Add PDF</button><button id="emptyNewNotebookButton" class="dash-btn dash-secondary" type="button" data-home-i18n="newNotebook">New notebook</button><button id="emptyOpenQuranBtn" class="dash-btn dash-secondary" type="button" data-home-i18n="quran">Quran space</button></div></div>
+                </section>
+              </section>
+              <section id="dashCatalogue" class="dash-section" aria-labelledby="preparedLibraryTitle">
+                <section id="preparedLibrarySection" class="prepared-library is-hidden" aria-labelledby="preparedLibraryTitle"><header class="prepared-library-header"><div><h2 id="preparedLibraryTitle">Mutalaah Library</h2><p id="preparedLibrarySubtitle">Prepared books with selectable words.</p></div><div class="prepared-library-tools"><input type="file" id="preparedBookInput" class="is-hidden" accept=".mutalaah,application/zip,application/octet-stream"/><button type="button" id="importPreparedBookButton" class="prepared-book-link">Import book pack</button><button type="button" id="refreshPreparedLibraryButton" class="prepared-book-link">Refresh catalogue</button><a id="studyTransferLink" class="prepared-book-link" href="./study-transfer.html" target="_blank" rel="noopener">Transfer study data</a></div></header><div id="preparedLibraryGrid" class="prepared-library-grid"></div><p id="preparedLibraryStatus" class="prepared-library-status" role="status" aria-live="polite"></p></section>
+              </section>
+              <section id="dashStudyPanel" class="dash-section dash-study-panel" hidden aria-label="Saved study material"><div id="dashStudyContent"></div></section>
+              <footer class="dash-footer"><span>Mutalaah · مطالعة</span><span data-home-i18n="local">Study data stays on this device</span></footer>
+            </div>
+          </div>
+        </div>
+
+        <div id="newNotebookBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="newNotebookPanel" class="lookup-panel notebook-modal" role="dialog" aria-modal="true" aria-labelledby="newNotebookHeading">
+            <div class="lookup-header">
+              <div class="lookup-title" style="grid-column: 1 / span 3;">
+                <p class="eyebrow" data-i18n="nbEyebrow">CREATE STUDIO</p>
+                <h2 id="newNotebookHeading" data-i18n="nbHeading">New Blank PDF / Notebook</h2>
+              </div>
+              <button id="closeNewNotebookButton" class="icon-button" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+
+            <form id="newNotebookForm" class="notebook-form">
+              <label class="fawaid-edit-field">
+                <span data-i18n="nbTitleLabel">Title</span>
+                <input id="notebookTitleInput" type="text" placeholder="e.g. Arabic Grammar Notes, Doodles, Study Journal" data-i18n-placeholder="nbTitlePlaceholder" required />
+              </label>
+
+              <div class="notebook-field-group">
+                <span class="notebook-field-label" data-i18n="nbPageStyle">Page style</span>
+                <div class="notebook-template-grid" role="radiogroup" aria-label="Page style">
+                  <button type="button" class="template-card is-active" data-template="blank">
+                    <span class="template-preview template-preview-blank"></span>
+                    <strong data-i18n="tplBlank">Blank</strong>
+                    <small data-i18n="tplBlankDesc">Doodles &amp; shapes</small>
+                  </button>
+                  <button type="button" class="template-card" data-template="lined">
+                    <span class="template-preview template-preview-lined"></span>
+                    <strong data-i18n="tplLined">Lined</strong>
+                    <small data-i18n="tplLinedDesc">Writing &amp; notes</small>
+                  </button>
+                  <button type="button" class="template-card" data-template="dotted">
+                    <span class="template-preview template-preview-dotted"></span>
+                    <strong data-i18n="tplGrid">Dot Grid</strong>
+                    <small data-i18n="tplGridDesc">Diagrams &amp; trees</small>
+                  </button>
+                </div>
+              </div>
+
+              
+              <div class="notebook-field-group">
+                <span class="notebook-field-label" data-i18n="nbCoverLabel">Cover / Gilaf</span>
+                <div id="notebookCoverGrid" class="cover-picker-grid" role="radiogroup" aria-label="Choose notebook cover"></div>
+              </div>
+
+              <div class="notebook-row-split">
+                <label class="fawaid-edit-field">
+                  <span data-i18n="nbStartingPages">Starting pages</span>
+                  <select id="notebookPagesSelect">
+                    <option value="1" data-i18n="pages1">1 page</option>
+                    <option value="3" selected data-i18n="pages3">3 pages</option>
+                    <option value="5" data-i18n="pages5">5 pages</option>
+                    <option value="10" data-i18n="pages10">10 pages</option>
+                  </select>
+                </label>
+                <label class="fawaid-edit-field">
+                  <span data-i18n="nbStartIn">Start in</span>
+                  <select id="notebookStartModeSelect">
+                    <option value="draw" selected data-i18n="nbStartDraw">Draw &amp; Doodle mode</option>
+                    <option value="read" data-i18n="nbStartRead">Standard view</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="lookup-actions notebook-modal-actions">
+                <button type="submit" class="primary-button compact-primary" style="grid-column: 1 / -1;">
+                  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  <span data-i18n="nbCreateOpen">Create &amp; Open</span>
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        <div id="coverPickerBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="coverPickerPanel" class="lookup-panel notebook-modal cover-picker-modal" role="dialog" aria-modal="true" aria-labelledby="coverPickerHeading">
+            <div class="lookup-header">
+              <div class="lookup-title" style="grid-column: 1 / span 3;">
+                <p class="eyebrow" data-i18n="coverEyebrow">BOOKBINDING STUDIO</p>
+                <h2 id="coverPickerHeading" data-i18n="coverHeading">Choose Cover / Gilaf</h2>
+              </div>
+              <button id="closeCoverPickerButton" class="icon-button" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <div class="cover-picker-body">
+              <p id="coverPickerBookTitle" class="cover-picker-book-title"></p>
+              <div id="existingCoverGrid" class="cover-picker-grid" role="radiogroup" aria-label="Select book cover"></div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <main id="readerScreen" class="reader-screen is-hidden" aria-label="PDF subtitle and vocabulary reader">
+        <header class="reader-toolbar">
+          <button id="backButton" class="icon-button toolbar-back-btn" type="button" aria-label="Return to library" title="المكتبة / Library">
+            <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
+          </button>
+
+          <div class="document-title-bar">
+            <strong id="documentName" class="document-name-text">Document.pdf</strong>
+            <button id="outlineToggleButton" class="page-pill-btn" type="button" aria-pressed="false" title="الانتقال إلى صفحة / Jump to page (G)">
+              <span id="pageIndicator" dir="ltr">1 / 1</span>
+            </button>
+          </div>
+
+          <div class="toolbar-primary-group">
+            <div class="toolbar-dropdown-wrap">
+              <button id="lookupMenuTrigger" class="toolbar-pill-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Lookup modes: Word (L) / Sentence (Q) / Box (B)">
+                <svg viewBox="0 0 24 24"><path d="M5 4h11a2 2 0 0 1 2 2v11H7a2 2 0 0 0-2 2z"/><path d="M5 4v15M9 8h5M9 11h4"/></svg>
+                <span id="lookupModeActiveLabel" class="toolbar-pill-label" data-i18n="wordLookup">معجم</span>
+                <svg class="caret-svg" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
+              </button>
+              <div id="lookupMenuPopover" class="toolbar-popover is-hidden" role="menu">
+                <button id="lookupModeButton" class="popover-menu-item" type="button" role="menuitem" aria-pressed="false">
+                  <svg viewBox="0 0 24 24"><path d="M5 4h11a2 2 0 0 1 2 2v11H7a2 2 0 0 0-2 2z"/><path d="M9 8h5M9 11h4"/></svg>
+                  <span data-i18n="wordLookupMenu">بحث كلمة (Word)</span>
+                  <kbd>L</kbd>
+                </button>
+                <button id="sentenceModeButton" class="popover-menu-item" type="button" role="menuitem" aria-pressed="false">
+                  <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2.5"/></svg>
+                  <span data-i18n="sentenceLookupMenu">تحليل جملة (Sentence)</span>
+                  <kbd>Q</kbd>
+                </button>
+                <button id="boxModeButton" class="popover-menu-item" type="button" role="menuitem" aria-pressed="false">
+                  <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="4 2"/><path d="M9 12h6M12 9v6"/></svg>
+                  <span data-i18n="boxExplainMenu">شرح مربع (Box)</span>
+                  <kbd>B</kbd>
+                </button>
+              </div>
+            </div>
+
+            <button id="drawModeButton" class="toolbar-pill-btn" type="button" aria-pressed="false" title="Highlight & draw (P)">
+              <svg viewBox="0 0 24 24"><path d="m12 20 7-7-4-4-7 7v4h4z"/><path d="m14 6 4 4"/></svg>
+              <span class="toolbar-pill-label" data-i18n="draw">رسم</span>
+            </button>
+
+            <div class="toolbar-dropdown-wrap">
+              <button id="viewMenuTrigger" class="toolbar-pill-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Page View & Flow modes">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/></svg>
+                <span class="toolbar-pill-label" data-i18n="viewLabel">العرض</span>
+                <svg class="caret-svg" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
+              </button>
+              <div id="viewMenuPopover" class="toolbar-popover is-hidden" role="menu">
+                <button class="popover-menu-item" type="button" data-view-mode="single">
+                  <svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2"/></svg>
+                  <span data-i18n="viewSingle">صفحة مفردة</span>
+                </button>
+                <button id="spreadModeButton" class="popover-menu-item" type="button" data-view-mode="spread" aria-pressed="false">
+                  <svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/></svg>
+                  <span data-i18n="viewSpread">صفحتان متقابلتان</span>
+                  <kbd>S</kbd>
+                </button>
+                <button class="popover-menu-item" type="button" data-view-mode="flow-vertical">
+                  <svg viewBox="0 0 24 24"><path d="M7 3h10v18H7z"/><path d="M7 12h10" stroke-dasharray="2 2"/></svg>
+                  <span data-i18n="viewFlowV">ورقة متصلة عمودياً</span>
+                  <kbd>V</kbd>
+                </button>
+                <button class="popover-menu-item" type="button" data-view-mode="flow-horizontal">
+                  <svg viewBox="0 0 24 24"><path d="M3 7h18v10H3z"/><path d="M12 7v10" stroke-dasharray="2 2"/></svg>
+                  <span data-i18n="viewFlowH">ورقة متصلة أفقياً</span>
+                  <kbd>H</kbd>
+                </button>
+                <div class="popover-divider"></div>
+                <button id="annotationsToggleButton" class="popover-menu-item" type="button" aria-pressed="false">
+                  <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m17 15 2 2 4-4"/></svg>
+                  <span data-i18n="meanings">إظهار المعاني</span>
+                  <kbd>M</kbd>
+                </button>
+                <div class="popover-zoom-row">
+                  <button id="popoverZoomOutBtn" class="popover-zoom-btn" type="button" aria-label="Zoom out">−</button>
+                  <span id="popoverZoomValue" class="popover-zoom-val">100%</span>
+                  <button id="popoverZoomInBtn" class="popover-zoom-btn" type="button" aria-label="Zoom in">+</button>
+                </div>
+              </div>
+            </div>
+
+            <button id="transcriptButton" class="icon-button toolbar-quick-btn" type="button" aria-label="Subtitle transcript" title="النص الصوتي / Transcript (T)">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 11h4M13 11h4M7 15h6M15 15h2"/></svg>
+            </button>
+
+            <button id="darkModeButton" class="icon-button toolbar-quick-btn toolbar-desktop-only" type="button" aria-pressed="false" aria-label="Themes" title="السمات / Themes">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17v-17z" fill="currentColor" stroke="none"/></svg>
+            </button>
+
+            <button id="settingsButton" class="icon-button toolbar-quick-btn" type="button" aria-label="Reader settings" title="الإعدادات / Settings">
+              <svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h3M11 12h9M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>
+            </button>
+
+            <div class="toolbar-dropdown-wrap toolbar-mobile-only">
+              <button id="moreMenuTrigger" class="icon-button toolbar-more-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More tools" title="المزيد / More tools">
+                <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/></svg>
+              </button>
+              <div id="moreMenuPopover" class="toolbar-popover toolbar-popover-wide is-hidden" role="menu">
+                <div class="popover-grid-actions">
+                  <button class="popover-tile-btn" type="button" data-proxy-click="#addBlankPageButton">
+                    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 11v6M9 14h6"/></svg>
+                    <span data-i18n="addPageShort">+ صفحة</span>
+                  </button>
+                  <button class="popover-tile-btn" type="button" data-proxy-click="#dictionaryButton">
+                    <svg viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2H11v17H7.5A3.5 3.5 0 0 0 4 22z"/><path d="M20 5.5A3.5 3.5 0 0 0 16.5 2H13v17h3.5A3.5 3.5 0 0 1 20 22z"/></svg>
+                    <span data-i18n="myDictionary">معجمي</span>
+                  </button>
+                  <button class="popover-tile-btn" type="button" data-proxy-click="#fawaidButton">
+                    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+                    <span data-i18n="fawaid">الفوائد</span>
+                  </button>
+                  <button class="popover-tile-btn" type="button" data-proxy-click="#bookmarksButton">
+                    <svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
+                    <span data-i18n="bookmarks">العلامات</span>
+                  </button>
+                  <button class="popover-tile-btn" type="button" data-proxy-click="#darkModeButton">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17v-17z" fill="currentColor" stroke="none"/></svg>
+                    <span data-i18n="themesTitle">السمات</span>
+                  </button>
+                  <button class="popover-tile-btn" type="button" data-proxy-click="#fullscreenButton">
+                    <svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+                    <span data-i18n="fullscreenShort">ملء الشاشة</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <!-- Outer Margin Floating Rail: consumes dark outer space beside PDF on desktop -->
+        <nav id="outerMarginRail" class="outer-margin-rail" aria-label="Study tools rail">
+          <div class="rail-group">
+            <button id="dictionaryButton" class="rail-btn badge-button" type="button" aria-label="My dictionary" title="معجمي / My Dictionary (D)">
+              <svg viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2H11v17H7.5A3.5 3.5 0 0 0 4 22z"/><path d="M20 5.5A3.5 3.5 0 0 0 16.5 2H13v17h3.5A3.5 3.5 0 0 1 20 22z"/></svg>
+              <span id="dictionaryCountBadge" class="count-badge is-hidden">0</span>
+            </button>
+            <button id="fawaidButton" class="rail-btn badge-button" type="button" aria-label="Fawaid notes" title="الفوائد / Fawaid (F)">
+              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+              <span id="fawaidCountBadge" class="count-badge is-hidden">0</span>
+            </button>
+            <button id="bookmarksButton" class="rail-btn badge-button" type="button" aria-label="Bookmarks" title="العلامات / Bookmarks">
+              <svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
+              <span id="bookmarksCountBadge" class="count-badge is-hidden">0</span>
+            </button>
+            <button id="railMeaningsBtn" class="rail-btn" type="button" aria-label="Show saved meanings" title="إظهار المعاني / Meanings (M)">
+              <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m17 15 2 2 4-4"/></svg>
+            </button>
+            <button id="addBlankPageButton" class="rail-btn" type="button" aria-label="Insert blank page" title="إضافة صفحة فارغة / Insert blank page">
+              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 11v6M9 14h6"/></svg>
+            </button>
+          </div>
+          <div class="rail-divider"></div>
+          <div class="rail-group">
+            <button id="zoomInButton" class="rail-btn" type="button" aria-label="Zoom in" title="Zoom in">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M10.5 7.5v6M7.5 10.5h6"/></svg>
+            </button>
+            <span id="zoomValue" class="rail-zoom-value">100%</span>
+            <button id="zoomOutButton" class="rail-btn" type="button" aria-label="Zoom out" title="Zoom out">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M7.5 10.5h6"/></svg>
+            </button>
+            <button id="fullscreenButton" class="rail-btn" type="button" aria-label="Fullscreen" title="ملء الشاشة / Fullscreen">
+              <svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+            </button>
+          </div>
+        </nav>
+
+        <div id="drawToolbar" class="draw-toolbar is-hidden" role="toolbar" aria-label="Drawing, Arabic calligraphy, and typography studio">
+          <div class="draw-toolbar-row draw-toolbar-row-primary">
+            <div id="drawNavGroup" class="draw-nav-group" role="group" aria-label="Interact or scroll mode">
+              <button id="drawInteractBtn" class="draw-tool-btn is-active" type="button" data-draw-nav="interact" title="Interact mode: draw & write (scroll locked)" data-i18n="dtDraw">Draw</button>
+              <button id="drawScrollBtn" class="draw-tool-btn" type="button" data-draw-nav="scroll" title="Scroll mode: scroll pages freely" data-i18n="dtScroll">Scroll</button>
+            </div>
+            <span class="draw-divider" aria-hidden="true"></span>
+            <div class="draw-tool-group" role="group" aria-label="Core tools">
+              <button id="drawToolPen" class="draw-tool-btn" type="button" data-tool="pen" title="Smooth Pen" data-i18n="dtPen">Pen</button>
+              <button id="drawToolQalam" class="draw-tool-btn" type="button" data-tool="qalam" title="Arabic Qalam calligraphy nib" data-i18n="dtQalam">Qalam</button>
+              <button id="drawToolHighlight" class="draw-tool-btn is-active" type="button" data-tool="highlight" title="Highlighter" data-i18n="dtHighlight">Hi-Lite</button>
+              <button id="drawToolText" class="draw-tool-btn" type="button" data-tool="text" title="Click anywhere to add a text box" data-i18n="dtText">Text</button>
+              <button id="drawToolEraser" class="draw-tool-btn" type="button" data-tool="eraser" title="Eraser" data-i18n="dtEraser">Eraser</button>
+              <button id="drawToolLasso" class="draw-tool-btn draw-ai-btn" type="button" data-tool="lasso" title="Lasso handwriting to text" data-i18n="dtLasso">Lasso</button>
+            </div>
+          </div>
+          <div class="draw-toolbar-row draw-toolbar-row-actions">
+            <div class="draw-color-group" role="group" aria-label="Ink color">
+              <button class="draw-color-swatch is-active" type="button" data-color="#facc15" style="--swatch:#facc15" title="Yellow" aria-label="Yellow"></button>
+              <button class="draw-color-swatch" type="button" data-color="#4ade80" style="--swatch:#4ade80" title="Green" aria-label="Green"></button>
+              <button class="draw-color-swatch" type="button" data-color="#38bdf8" style="--swatch:#38bdf8" title="Sky Blue" aria-label="Sky Blue"></button>
+              <button class="draw-color-swatch" type="button" data-color="#a78bfa" style="--swatch:#a78bfa" title="Violet" aria-label="Violet"></button>
+              <button class="draw-color-swatch" type="button" data-color="#fb7185" style="--swatch:#fb7185" title="Rose" aria-label="Rose"></button>
+              <button class="draw-color-swatch" type="button" data-color="#1e293b" style="--swatch:#1e293b" title="Ink Black" aria-label="Ink Black"></button>
+              <div class="color-wheel-wrap">
+                <button id="colorWheelTriggerBtn" class="color-ball-trigger" type="button" title="Color wheel / Gradient ball" aria-label="Open Photoshop color wheel">
+                  <span id="colorBallDot" class="color-ball-dot"></span>
+                </button>
+              </div>
+            </div>
+            <span class="draw-divider" aria-hidden="true"></span>
+            <div class="draw-action-group">
+              <button id="drawStudioToggle" aria-controls="drawStudioRow" aria-expanded="false" class="draw-tool-btn" type="button" aria-pressed="false" title="Shapes, sizes, fonts & calligraphy options" data-i18n="dtStudioClosed">Studio ▾</button>
+              <button id="tashkeelBarToggle" aria-controls="tashkeelRow" aria-expanded="false" class="draw-tool-btn" type="button" aria-pressed="false" title="Arabic Harakat, Kashida & Stamps">تشكيل</button>
+              <button id="drawUndoButton" class="draw-tool-btn draw-icon-pill" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+              <button id="drawRedoButton" class="draw-tool-btn draw-icon-pill" type="button" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+              <button id="drawInsertPageButton" class="draw-tool-btn" type="button" title="Insert a new page" data-i18n="dtAddPage">+Page</button>
+              <button id="drawExportPdfButton" class="draw-tool-btn" type="button" title="Export notebook as PDF">PDF</button>
+              <button id="closeDrawToolbarButton" class="icon-button" type="button" aria-label="Exit draw mode" title="Done (Esc)">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="drawStudioRow" hidden class="draw-toolbar-row draw-toolbar-row-secondary is-hidden">
+            <div class="draw-tool-group" role="group" aria-label="Shapes and vectors">
+              <button class="draw-tool-btn" type="button" data-tool="line" title="Straight line" data-i18n="dtLine">Line</button>
+              <button class="draw-tool-btn" type="button" data-tool="arrow" title="Vector arrow" data-i18n="dtArrow">Arrow</button>
+              <button class="draw-tool-btn" type="button" data-tool="rect" title="Rectangle" data-i18n="dtRect">Rect</button>
+              <button class="draw-tool-btn" type="button" data-tool="ellipse" title="Circle / Ellipse" data-i18n="dtCircle">Circle</button>
+              <button class="draw-tool-btn" type="button" data-tool="triangle" title="Triangle" data-i18n="dtTri">Tri</button>
+              <button class="draw-tool-btn" type="button" data-tool="diamond" title="Diamond" data-i18n="dtDia">Dia</button>
+              <button class="draw-tool-btn" type="button" data-tool="star" title="Star" data-i18n="dtStar">Star</button>
+              <button id="drawStraightToggle" class="draw-tool-btn" type="button" aria-pressed="false" title="Snap pen/highlight to straight lines" data-i18n="dtStraight">Straight</button>
+              <button id="drawFillToggle" class="draw-tool-btn" type="button" aria-pressed="false" title="Toggle solid fill on shapes" data-i18n="dtFill">Fill</button>
+              <button id="drawDashedToggle" class="draw-tool-btn" type="button" aria-pressed="false" title="Toggle dashed stroke" data-i18n="dtDash">Dash</button>
+            </div>
+            <span class="draw-divider" aria-hidden="true"></span>
+            <div id="drawSizeGroup" class="draw-size-group" role="group" aria-label="Tool size">
+              <button class="draw-size-btn" type="button" data-size-preset="sm" title="Small" aria-label="Small"><span class="size-dot" style="--dot:4px"></span></button>
+              <button class="draw-size-btn is-active" type="button" data-size-preset="md" title="Medium" aria-label="Medium"><span class="size-dot" style="--dot:7px"></span></button>
+              <button class="draw-size-btn" type="button" data-size-preset="lg" title="Large" aria-label="Large"><span class="size-dot" style="--dot:10px"></span></button>
+              <button class="draw-size-btn" type="button" data-size-preset="xl" title="Extra large" aria-label="Extra large"><span class="size-dot" style="--dot:13px"></span></button>
+            </div>
+            <span class="draw-divider" aria-hidden="true"></span>
+            <div class="draw-font-group" role="group" aria-label="Calligraphy and Arabic fonts">
+              <select id="qalamAngleSelect" class="draw-select draw-select-compact" title="Qalam nib angle" aria-label="Qalam nib angle">
+                <option value="30">30° Ruq'ah</option>
+                <option value="38" selected>38° Naskh</option>
+                <option value="45">45° Diwani</option>
+                <option value="60">60° Nastaliq</option>
+              </select>
+              <button id="calligraphyGuidesToggle" class="draw-tool-btn" type="button" aria-pressed="false" title="Toggle Arabic calligraphy baseline guides" data-i18n="dtGuides">Guides</button>
+              <select id="drawFontFamilySelect" class="draw-select" title="Font family" aria-label="Font family">
+                <option value="Amiri">Amiri (Naskh)</option>
+                <option value="Scheherazade New">Scheherazade</option>
+                <option value="Katibeh">Katibeh (Thuluth)</option>
+                <option value="Rakkas">Rakkas (Ruq'ah)</option>
+                <option value="Noto Kufi Arabic">Noto Kufi</option>
+                <option value="Marhey">Marhey</option>
+                <option value="Noto Naskh Arabic" selected>Noto Naskh</option>
+                <option value="Aref Ruqaa">Aref Ruqaa</option>
+                <option value="Reem Kufi">Reem Kufi</option>
+                <option value="Cairo">Cairo</option>
+                <option value="Tajawal">Tajawal</option>
+                <option value="Noto Nastaliq Urdu">Nastaliq</option>
+                <option value="Inter">Inter</option>
+              </select>
+              <select id="drawFontSizeSelect" class="draw-select draw-select-compact" title="Font size" aria-label="Font size">
+                <option value="14">14px</option>
+                <option value="16">16px</option>
+                <option value="18" selected>18px</option>
+                <option value="22">22px</option>
+                <option value="26">26px</option>
+                <option value="32">32px</option>
+                <option value="40">40px</option>
+              </select>
+              <select id="drawFontWeightSelect" class="draw-select draw-select-compact" title="Font weight" aria-label="Font weight">
+                <option value="400" data-i18n="fwRegular">Regular</option>
+                <option value="500" data-i18n="fwMedium">Medium</option>
+                <option value="600" selected data-i18n="fwSemiBold">SemiBold</option>
+                <option value="700" data-i18n="fwBold">Bold</option>
+              </select>
+              <button id="drawClearPageButton" class="draw-tool-btn draw-danger-btn" type="button" title="Clear all drawings on page" data-i18n="dtClear">Clear</button>
+            </div>
+          </div>
+
+          <div id="tashkeelRow" hidden class="draw-toolbar-row draw-toolbar-row-secondary tashkeel-row is-hidden" role="group" aria-label="Arabic Harakat, Kashida, and Calligraphic Stamps">
+            <span class="tashkeel-label" data-i18n="dtHarakat">Harakat:</span>
+            <button type="button" class="tashkeel-btn" data-insert-char="َ" title="Fatha">ـَ</button>
+            <button type="button" class="tashkeel-btn" data-insert-char="ِ" title="Kasra">ـِ</button>
+            <button type="button" class="tashkeel-btn" data-insert-char="ُ" title="Damma">ـُ</button>
+            <button type="button" class="tashkeel-btn" data-insert-char="ْ" title="Sukun">ـْ</button>
+            <button type="button" class="tashkeel-btn" data-insert-char="ّ" title="Shadda">ـّ</button>
+            <button type="button" class="tashkeel-btn" data-insert-char="ً" title="Tanween Fath">ـً</button>
+            <button type="button" class="tashkeel-btn" data-insert-char="ٍ" title="Tanween Kasr">ـٍ</button>
+            <button type="button" class="tashkeel-btn" data-insert-char="ٌ" title="Tanween Damm">ـٌ</button>
+            <button type="button" class="tashkeel-btn" data-insert-char="ٰ" title="Dagger Alif">ـٰ</button>
+            <button type="button" class="tashkeel-btn" data-insert-char="ـ" title="Kashida / Tatweel">ـ</button>
+            <span class="draw-divider" aria-hidden="true"></span>
+            <span class="tashkeel-label" data-i18n="dtStamps">Stamps:</span>
+            <button type="button" class="tashkeel-btn tashkeel-stamp" data-insert-stamp="﷽" title="Basmalah">﷽</button>
+            <button type="button" class="tashkeel-btn tashkeel-stamp" data-insert-stamp="ﷺ" title="Sallallahu Alayhi Wasallam">ﷺ</button>
+            <button type="button" class="tashkeel-btn tashkeel-stamp" data-insert-stamp="ﷻ" title="Jalla Jalaluhu">ﷻ</button>
+            <button type="button" class="tashkeel-btn tashkeel-stamp" data-insert-stamp="۞" title="Rub el Hizb">۞</button>
+            <button type="button" class="tashkeel-btn tashkeel-stamp" data-insert-stamp="۝" title="Ayah Mark">۝</button>
+          </div>
+        </div>
+
+                <div id="colorWheelPopover" class="color-wheel-popover is-hidden" role="dialog" aria-label="Color wheel">
+                  <div class="color-wheel-stage">
+                    <canvas id="colorWheelCanvas" width="320" height="320"></canvas>
+                    <span id="colorWheelCursor" class="color-wheel-cursor"></span>
+                  </div>
+                  <div class="color-wheel-controls">
+                    <div class="color-wheel-slider-row">
+                      <span>☀</span>
+                      <input id="colorWheelValueSlider" type="range" min="8" max="100" value="95" aria-label="Brightness" />
+                    </div>
+                    <div class="color-wheel-hex-row">
+                      <span id="colorWheelPreview" class="color-wheel-preview"></span>
+                      <input id="colorWheelHexInput" type="text" value="#facc15" maxlength="7" spellcheck="false" aria-label="Hex color" />
+                    </div>
+                  </div>
+                </div>
+
+        <aside id="outlineSidebar" class="outline-sidebar jump-popover is-hidden" aria-label="Jump to page">
+          <div class="outline-header">
+            <div>
+              <p class="eyebrow" data-i18n="navEyebrow">NAVIGATION</p>
+              <h2 data-i18n="jumpToPage">Jump to page</h2>
+            </div>
+            <button id="closeOutlineButton" class="icon-button" type="button" aria-label="Close jump to page">
+              <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <form id="jumpPageForm" class="jump-page-form" autocomplete="off">
+            <div class="jump-page-controls">
+              <input id="jumpPageInput" type="number" min="1" placeholder="Page #" data-i18n-placeholder="pageNumPlaceholder" inputmode="numeric" />
+              <button id="jumpPageButton" class="mini-button" type="submit" data-i18n="goBtn">Go</button>
+            </div>
+          </form>
+        </aside>
+
+        <section id="pdfScroll" class="pdf-scroll" aria-label="Scrollable PDF document">
+          <div id="pdfStatus" class="pdf-status">
+            <span class="spinner" aria-hidden="true"></span>
+            <span data-i18n="loadingDoc">Loading document…</span>
+          </div>
+          <div id="pdfPages" class="pdf-pages"></div>
+        </section>
+
+        <aside id="settingsPanel" class="settings-panel is-hidden" aria-label="Reader settings">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow" data-i18n="settingsEyebrow">READER PREFERENCES</p>
+              <h2 data-i18n="settingsHeading">Settings</h2>
+            </div>
+            <button id="closeSettingsButton" class="icon-button" type="button" aria-label="Close settings">
+              <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+
+          <p id="preparedReaderNotice" class="prepared-reader-notice is-hidden" role="status"></p>
+
+          <h3 class="settings-section-title" data-i18n="setMediaSection">Book media &amp; subtitles</h3>
+          <div class="book-resource-row">
+            <div class="book-resource-meta">
+              <strong data-i18n="setVideoAudio">Video / Audio</strong>
+              <small id="attachedMediaName" data-i18n="noneAttached">None attached</small>
+            </div>
+            <div class="book-resource-actions">
+              <input id="attachMediaInput" type="file" class="is-hidden" accept="video/*,audio/*,.mp4,.mkv,.webm,.mov,.m4v,.mp3,.m4a,.wav,.ogg" />
+              <button id="attachMediaButton" class="mini-button" type="button" data-i18n="attachBtn">Attach</button>
+              <button id="removeMediaButton" class="mini-button mini-danger-button is-hidden" type="button" data-i18n="removeBtn">Remove</button>
+            </div>
+          </div>
+          <div class="book-resource-row">
+            <div class="book-resource-meta">
+              <strong data-i18n="setSrtSubtitles">SRT subtitles</strong>
+              <small id="attachedSrtName" data-i18n="noneAttached">None attached</small>
+            </div>
+            <div class="book-resource-actions">
+              <input id="attachSrtInput" type="file" class="is-hidden" accept=".srt,application/x-subrip,text/plain" />
+              <button id="attachSrtButton" class="mini-button" type="button" data-i18n="attachBtn">Attach</button>
+              <button id="removeSrtButton" class="mini-button mini-danger-button is-hidden" type="button" data-i18n="removeBtn">Remove</button>
+            </div>
+          </div>
+
+          <section id="nativeOverlaySection" class="native-overlay-card is-hidden" aria-label="Android floating subtitle overlay">
+            <div class="native-overlay-copy">
+              <strong>Android floating overlay</strong>
+              <small>Play the lesson in the background and display synchronized subtitles above another PDF app.</small>
+            </div>
+            <div class="native-overlay-actions">
+              <button id="nativeOverlayPermissionBtn" class="mini-button" type="button">Grant permission</button>
+              <button id="nativeOverlayMediaBtn" class="mini-button" type="button">Choose native media</button>
+              <button id="nativeOverlayStartBtn" class="mini-button" type="button" disabled>Start overlay</button>
+              <button id="nativeOverlayStopBtn" class="mini-button mini-danger-button" type="button">Stop</button>
+            </div>
+            <span id="nativeOverlayStatus" class="inline-status" role="status"></span>
+          </section>
+
+          <h3 class="settings-section-title" data-i18n="setCaptionsSection">Captions and playback</h3>
+          <div class="setting-block">
+            <span><strong data-i18n="setSubDelay">Subtitle delay</strong><small data-i18n="setSubDelayDesc">Positive values show captions later</small></span>
+            <div class="stepper-row">
+              <button id="offsetMinusButton" class="secondary-button" type="button">− 0.25 s</button>
+              <output id="offsetOutput">0.00 s</output>
+              <button id="offsetPlusButton" class="secondary-button" type="button">+ 0.25 s</button>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <span><strong data-i18n="setAutoPause">Auto-pause after each subtitle</strong><small data-i18n="setAutoPauseDesc">Pause playback at the end of every cue; press Space to continue</small></span>
+            <input id="autoPauseCueToggle" type="checkbox" />
+          </label>
+
+          <h3 class="settings-section-title" data-i18n="settingsAppearance">اللغة والمظهر</h3>
+          <label class="select-setting">
+            <span><strong data-i18n="uiLanguageLabel">لغة الواجهة</strong><small data-i18n="uiLanguageDesc">تغيير لغة القوائم واتجاه التطبيق</small></span>
+            <select id="settingsUiLangSelect">
+              <option value="ar">العربية (افتراضي)</option>
+              <option value="en">English</option>
+              <option value="ur">اردو</option>
+            </select>
+          </label>
+          <div class="book-resource-row">
+            <div class="book-resource-meta">
+              <strong data-i18n="themesTitle">سمات التطبيق</strong>
+              <small id="settingsThemeName">ورق دافئ</small>
+            </div>
+            <div class="book-resource-actions">
+              <button id="settingsOpenThemesButton" class="mini-button" type="button" data-i18n="chooseTheme">اختيار سمة</button>
+            </div>
+          </div>
+
+          <h3 class="settings-section-title" data-i18n="settingsVocab">البحث اللغوي</h3>
+          <label class="select-setting">
+            <span><strong data-i18n="setLookupProvider">Lookup provider</strong><small data-i18n="setLookupProviderDesc">Use local entries, a free dictionary, or Mutalaah AI</small></span>
+            <select id="lookupProviderSelect">
+              <option value="smart" data-i18n="optSmartFallback">Smart fallback</option>
+              <option value="local" data-i18n="optLocalOnly">Local only</option>
+              <option value="gemini" data-i18n="optGeminiOnly">Mutalaah AI only</option>
+            </select>
+          </label>
+
+          <label class="select-setting">
+            <span><strong data-i18n="setDocLang">Document language</strong><small data-i18n="setDocLangDesc">Guides AI analysis, pronunciation, and Arabic-first defaults</small></span>
+            <select id="sourceLanguageSelect"></select>
+          </label>
+
+          <label class="select-setting">
+            <span><strong data-i18n="setTextDir">Text direction</strong><small data-i18n="setTextDirDesc">Auto detects Arabic and applies right-to-left layout</small></span>
+            <select id="textDirectionSelect">
+              <option value="auto" data-i18n="optAuto">Automatic</option>
+              <option value="rtl" data-i18n="optRtl">Right to left</option>
+              <option value="ltr" data-i18n="optLtr">Left to right</option>
+            </select>
+          </label>
+
+          <p id="publicWebSettingsNotice" class="public-web-notice" hidden></p>
+          <div class="cloud-account"><button type="button" class="secondary-button" id="cloudReaderAccount" hidden>Sign in</button><button type="button" class="secondary-button" id="cloudEraseCache" hidden>Clear my server cache</button></div>
+
+          <label class="select-setting">
+            <span><strong data-i18n="setWordMethod">Word-selection method</strong><small data-i18n="setWordMethodDesc">Page OCR maps every word once; taps then use cached polygons instead of rerunning OCR</small></span>
+            <select id="extractionModeSelect">
+              <option value="page_ocr" data-i18n="optPageOcr">Page word map (recommended for scanned Arabic)</option>
+              <option value="auto" data-i18n="optAutoOcr">Automatic: page map → PDF text → tap OCR</option>
+              <option value="pdf_text" data-i18n="optNativeOcr">Embedded PDF text only</option>
+              <option value="tap_ocr" data-i18n="optTapOcr">Legacy OCR on every tap</option>
+            </select>
+          </label>
+
+          <label class="select-setting">
+            <span><strong data-i18n="setPageOcrProv">Page OCR provider</strong><small data-i18n="setPageOcrProvDesc">Runs once per visible page and returns text, confidence, and normalized word polygons</small></span>
+            <select id="pageOcrProviderSelect">
+              <option value="auto" data-i18n="optAutoGoogle">Automatic recognition</option>
+              <option value="google_vision">Cloud text recognition</option>
+              <option value="google_document_ai">Enhanced document recognition</option>
+            </select>
+          </label>
+
+          <div class="gemini-actions">
+            <button id="testPageOcrButton" class="secondary-button" type="button" data-i18n="btnCheckPageOcr">Check page OCR</button>
+            <button id="rescanCurrentPageButton" class="secondary-button" type="button" data-i18n="btnRescanPage">Rescan current page</button>
+            <span id="pageOcrStatus" class="inline-status" role="status"></span>
+          </div>
+
+          <label class="select-setting">
+            <span><strong data-i18n="setTransLang">Translation language</strong><small data-i18n="setTransLangDesc">Language saved with each vocabulary entry</small></span>
+            <select id="translationLanguageSelect"></select>
+          </label>
+
+          <label class="select-setting">
+            <span><strong data-i18n="setLowConf">Low-confidence rereader</strong><small data-i18n="setLowConfDesc">Used only after page OCR has already located the exact word polygon</small></span>
+            <select id="ocrEngineSelect">
+              <option value="none" data-i18n="optNoReread">Do not reread low-confidence words (fastest)</option>
+              <option value="smart" data-i18n="optSmartReread">Smart: Nuqta → Mutalaah AI → original page result</option>
+              <option value="nuqta" data-i18n="optNuqtaOnly">Nuqta local only</option>
+              <option value="gemini" data-i18n="optGeminiVision">Mutalaah AI only</option>
+              <option value="tesseract" data-i18n="optLegacyOcr">Legacy browser OCR fallback</option>
+            </select>
+          </label>
+
+          <label class="text-setting">
+            <span><strong data-i18n="setNuqtaModel">Nuqta local model</strong><small data-i18n="setNuqtaModelDesc">Runs privately through Ollama after the one-time model download</small></span>
+            <input id="nuqtaModelInput" type="text" spellcheck="false" />
+          </label>
+
+          <div class="gemini-actions">
+            <button id="testNuqtaButton" class="secondary-button" type="button" data-i18n="btnCheckNuqta">Check Nuqta</button>
+            <span id="nuqtaStatus" class="inline-status" role="status"></span>
+          </div>
+
+          <label class="select-setting">
+            <span><strong data-i18n="setLegacyOcrLang">Legacy OCR language</strong><small data-i18n="setLegacyOcrLangDesc">Used only when Smart falls back to Tesseract.js</small></span>
+            <select id="ocrLanguageSelect"></select>
+          </label>
+
+          <label class="text-setting">
+            <span><strong data-i18n="setGeminiKey">Cloud AI access key</strong><small data-i18n="setGeminiKeyDesc">Optional advanced setup; kept only for this session</small></span>
+            <div class="secret-input-row">
+              <input id="geminiApiKeyInput" type="password" autocomplete="off" placeholder="Paste API key" data-i18n-placeholder="pasteApiKey" />
+              <button id="toggleApiKeyButton" class="mini-button" type="button" data-i18n="showBtn">Show</button>
+            </div>
+          </label>
+
+          <input id="geminiModelInput" type="hidden" />
+
+          <div class="gemini-actions">
+            <button id="testGeminiButton" class="secondary-button" type="button" data-i18n="btnTestGemini">Test Mutalaah AI connection</button>
+            <span id="geminiStatus" class="inline-status" role="status"></span>
+          </div>
+
+          <label class="toggle-row">
+            <span><strong data-i18n="setPauseLookup">Pause during lookup</strong><small data-i18n="setPauseLookupDesc">Resume manually after saving or closing a word</small></span>
+            <input id="pauseOnLookupToggle" type="checkbox" checked />
+          </label>
+
+          <p class="arabic-ready-note" data-i18n="arabicReadyNote">For scanned Arabic, page OCR is the primary word locator. It maps all recognized words and polygons once, caches the page, and makes later taps instant.</p>
+
+          <h3 class="settings-section-title" data-i18n="setExportsSection">Study exports &amp; backup</h3>
+          <div class="book-resource-row">
+            <div class="book-resource-meta">
+              <strong data-i18n="setExportPdf">Export Notebook / PDF</strong>
+              <small data-i18n="setExportPdfDesc">Save PDF with all drawings, text notes &amp; added pages</small>
+            </div>
+            <div class="book-resource-actions">
+              <button id="exportPdfButton" class="mini-button" type="button" data-i18n="btnExportPdf">Export .pdf</button>
+            </div>
+          </div>
+          <div class="book-resource-row">
+            <div class="book-resource-meta">
+              <strong data-i18n="setObsidian">Obsidian Markdown</strong>
+              <small data-i18n="setObsidianDesc">Fawaid, dictionary, notebook pages &amp; bookmarks</small>
+            </div>
+            <div class="book-resource-actions">
+              <button id="exportObsidianButton" class="mini-button" type="button" data-i18n="btnExportMd">Export .md</button>
+            </div>
+          </div>
+          <div class="book-resource-row">
+            <div class="book-resource-meta">
+              <strong data-i18n="setBackupRestore">Full backup &amp; restore</strong>
+              <small data-i18n="setBackupRestoreDesc">All notes, words, drawings, pages &amp; timestamps</small>
+            </div>
+            <div class="book-resource-actions">
+              <input id="restoreBackupInput" type="file" class="is-hidden" accept=".json,application/json" />
+              <button id="exportBackupButton" class="mini-button" type="button" data-i18n="btnBackup">Backup</button>
+              <button id="restoreBackupButton" class="mini-button" type="button" data-i18n="btnRestore">Restore</button>
+            </div>
+          </div>
+
+          <p class="security-note" data-i18n="securityNote">AI and cloud recognition may send selected text or page images to external processing services. Server credentials are never displayed in the reader.</p>
+        </aside>
+
+
+
+        <aside id="bookmarksPanel" class="dictionary-panel is-hidden" aria-label="Bookmarks">
+          <div class="dictionary-header">
+            <div>
+              <p class="eyebrow" data-i18n="bmEyebrow">SYNCED POSITIONS</p>
+              <h2 data-i18n="bmHeading">Bookmarks</h2>
+              <span id="bookmarksSummary">0 bookmarks</span>
+            </div>
+            <button id="closeBookmarksButton" class="icon-button" type="button" aria-label="Close bookmarks">
+              <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <form id="addBookmarkForm" class="bookmark-add-form" autocomplete="off">
+            <input id="bookmarkTitleInput" type="text" placeholder="Bookmark note (optional)" data-i18n-placeholder="bmNotePlaceholder" />
+            <button type="submit" class="primary-button compact-add-button" data-i18n="bmSaveSpot">Save current spot</button>
+          </form>
+          <div id="bookmarksEmpty" class="dictionary-empty">
+            <strong data-i18n="bmEmptyTitle">No bookmarks yet</strong>
+            <p data-i18n="bmEmptyDesc">Save your current PDF page and video timestamp together so you can jump back in one click.</p>
+          </div>
+          <div id="bookmarksList" class="dictionary-list"></div>
+        </aside>
+
+        <aside id="transcriptPanel" class="transcript-floating-panel is-hidden" aria-label="Subtitle transcript">
+          <div class="transcript-float-header">
+            <div class="transcript-float-title">
+              <span class="transcript-float-dot" aria-hidden="true"></span>
+              <strong data-i18n="trHeading">Transcript</strong>
+              <span id="transcriptSummary" class="transcript-float-count">0 lines</span>
+            </div>
+            <div class="transcript-float-actions">
+              <button id="toggleTranscriptSearchBtn" class="transcript-mini-btn" type="button" aria-label="Search transcript" title="بحث / Search">
+                <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+              </button>
+              <button id="toggleTranscriptExpandBtn" class="transcript-mini-btn" type="button" aria-pressed="false" aria-label="Expand or compact transcript" title="توسيع / تصغير (Expand / Compact)">
+                <svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+              </button>
+              <button id="closeTranscriptButton" class="transcript-mini-btn" type="button" aria-label="Close transcript" title="إغلاق / Close">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="transcriptSearchRow" class="transcript-float-search is-hidden">
+            <label class="search-box">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+              <input id="transcriptSearchInput" type="search" placeholder="Search subtitles…" data-i18n-placeholder="trSearchPlaceholder" />
+            </label>
+            <div id="transcriptFlowHint" class="transcript-flow-hint" data-i18n="trFlowHint">Hover text to pause scrolling · Click any phrase to jump</div>
+          </div>
+          <div id="transcriptEmpty" class="transcript-float-empty is-hidden">
+            <strong data-i18n="trEmptyTitle">No subtitles loaded</strong>
+            <p data-i18n="trEmptyDesc">Attach an SRT file in Settings to browse, search, and click any line to jump the video.</p>
+          </div>
+          <div id="transcriptList" class="transcript-float-list transcript-list"></div>
+        </aside>
+
+        <aside id="fawaidPanel" class="dictionary-panel is-hidden" aria-label="Fawaid notes">
+          <div class="dictionary-header">
+            <div>
+              <p class="eyebrow" data-i18n="fwEyebrow">SAVED EXCERPTS &amp; BENEFITS</p>
+              <h2 data-i18n="fwHeading">Fawaid (Notes)</h2>
+              <span id="fawaidSummary">0 notes</span>
+            </div>
+            <button id="closeFawaidButton" class="icon-button" type="button" aria-label="Close Fawaid">
+              <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="dictionary-tools">
+            <label class="search-box">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+              <input id="fawaidSearchInput" type="search" placeholder="Search Fawaid…" data-i18n-placeholder="fwSearchPlaceholder" />
+            </label>
+            <select id="fawaidFilterSelect" aria-label="Filter Fawaid">
+              <option value="current-book" data-i18n="optCurrentBook">Current book</option>
+              <option value="all" data-i18n="optAllBooks">All books</option>
+            </select>
+          </div>
+          <div id="fawaidEmpty" class="dictionary-empty">
+            <strong data-i18n="fwEmptyTitle">No Fawaid saved yet</strong>
+            <p data-i18n="fwEmptyDesc">Turn on Box (B) in the toolbar and drag around any passage on the PDF to get a Mutalaah AI explanation and save it here.</p>
+          </div>
+          <div id="fawaidList" class="dictionary-list"></div>
+          <div class="dictionary-footer">
+            <button id="exportFawaidMdButton" class="secondary-button" type="button" data-i18n="btnObsidianMd">Obsidian MD</button>
+            <button id="exportFawaidJsonButton" class="secondary-button" type="button" data-i18n="btnExportJson">Export JSON</button>
+            <button id="clearFawaidButton" class="danger-button" type="button" data-i18n="dtClear">Clear</button>
+          </div>
+        </aside>
+
+        <div id="boxLookupBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="boxLookupPanel" class="lookup-panel" role="dialog" aria-modal="true" aria-labelledby="boxModalHeading">
+            <div class="lookup-header">
+              <div class="lookup-title" style="grid-column: 1 / span 3;">
+                <p class="eyebrow" data-i18n="boxEyebrow">BOX EXPLANATION</p>
+                <h2 id="boxModalHeading" data-i18n="boxAnalyzing">Analyzing selection…</h2>
+              </div>
+              <button id="closeBoxLookupButton" class="icon-button" type="button" aria-label="Close box explanation">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+
+            <div id="boxLookupLoading" class="lookup-loading">
+              <span class="spinner dark-spinner" aria-hidden="true"></span>
+              <strong data-i18n="boxLoadingTitle">Reading &amp; explaining the selected box…</strong>
+              <span data-i18n="boxLoadingSub">Asking Mutalaah AI to explain this passage…</span>
+            </div>
+
+            <div id="boxLookupError" class="lookup-error is-hidden" role="alert"></div>
+
+            <div id="boxLookupContent" class="lookup-content is-hidden">
+              <section class="definition-block">
+                <h3 data-i18n="boxExtracted">Extracted text</h3>
+                <p id="boxExtractedText"></p>
+              </section>
+              <section class="definition-block highlighted-block">
+                <h3 data-i18n="boxMeaning">Meaning &amp; Explanation</h3>
+                <p id="boxMeaningText"></p>
+              </section>
+              <section class="definition-block">
+                <h3 data-i18n="lblTranslation">Translation</h3>
+                <p id="boxTranslationText"></p>
+              </section>
+              <section id="boxNotesSection" class="definition-block is-hidden">
+                <h3 data-i18n="boxGrammar">Grammar &amp; Key Points</h3>
+                <p id="boxNotesText"></p>
+              </section>
+              <section class="definition-block">
+                <label class="fawaid-edit-field">
+                  <span data-i18n="boxTitleLabel">Fawaid title</span>
+                  <input id="fawaidTitleInput" type="text" placeholder="Title for this note" data-i18n-placeholder="boxTitlePlaceholder" />
+                </label>
+                <label class="fawaid-edit-field">
+                  <span data-i18n="boxPersonalNote">Personal note (optional)</span>
+                  <textarea id="fawaidPersonalNoteInput" rows="2" placeholder="Add your own reflection or takeaway…" data-i18n-placeholder="boxNotePlaceholder"></textarea>
+                </label>
+              </section>
+            </div>
+
+            <div class="lookup-actions">
+              <button id="boxSaveFawaidButton" class="primary-button compact-primary" type="button" style="grid-column: 1 / -1;" disabled>
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                <span data-i18n="btnSaveFawaid">Save to Fawaid</span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+
+
+        <div id="addPageBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="addPagePanel" class="lookup-panel notebook-modal" role="dialog" aria-modal="true" aria-labelledby="addPageHeading">
+            <div class="lookup-header">
+              <div class="lookup-title" style="grid-column: 1 / span 3;">
+                <p class="eyebrow" data-i18n="addPageEyebrow">INSERT PAGE</p>
+                <h2 id="addPageHeading" data-i18n="addPageHeading">Add New Page</h2>
+              </div>
+              <button id="closeAddPageButton" class="icon-button" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+
+            <form id="addPageForm" class="notebook-form">
+              <label class="fawaid-edit-field">
+                <span data-i18n="addPageTitleLabel">Page title (optional)</span>
+                <input id="addPageTitleInput" type="text" placeholder="e.g. Grammar Diagram, Notes" data-i18n-placeholder="addPagePlaceholder" />
+              </label>
+
+              <div class="notebook-field-group">
+                <span class="notebook-field-label" data-i18n="nbPageStyle">Page style</span>
+                <div class="notebook-template-grid" role="radiogroup" aria-label="Insert page style">
+                  <button type="button" class="template-card is-active" data-insert-template="blank">
+                    <span class="template-preview template-preview-blank"></span>
+                    <strong data-i18n="tplBlank">Blank</strong>
+                    <small data-i18n="tplBlankDesc">Doodles &amp; shapes</small>
+                  </button>
+                  <button type="button" class="template-card" data-insert-template="lined">
+                    <span class="template-preview template-preview-lined"></span>
+                    <strong data-i18n="tplLined">Lined</strong>
+                    <small data-i18n="tplLinedDesc">Writing &amp; notes</small>
+                  </button>
+                  <button type="button" class="template-card" data-insert-template="dotted">
+                    <span class="template-preview template-preview-dotted"></span>
+                    <strong data-i18n="tplGrid">Dot Grid</strong>
+                    <small data-i18n="tplGridDesc">Diagrams &amp; trees</small>
+                  </button>
+                </div>
+              </div>
+
+              <div class="lookup-actions notebook-modal-actions">
+                <button type="submit" class="primary-button compact-primary" style="grid-column: 1 / -1;">
+                  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  <span data-i18n="btnInsertPage">Insert Page</span>
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        <div id="sentenceLookupBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="sentenceLookupPanel" class="lookup-panel sentence-modal" role="dialog" aria-modal="true" aria-labelledby="sentenceModalHeading">
+            <div class="lookup-header">
+              <div class="lookup-title" style="grid-column: 1 / span 3;">
+                <p class="eyebrow" data-i18n="sentEyebrow">SENTENCE ANALYSIS</p>
+                <h2 id="sentenceModalHeading" data-i18n="sentHeading">Sentence Lookup</h2>
+              </div>
+              <button id="closeSentenceLookupButton" class="icon-button" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <div id="sentenceLookupLoading" class="lookup-loading">
+              <span class="spinner dark-spinner" aria-hidden="true"></span>
+              <strong data-i18n="sentLoadingTitle">Analyzing sentence structure &amp; meaning…</strong>
+              <span data-i18n="sentLoadingSub">Asking Mutalaah AI for vocalization, translation, and grammar…</span>
+            </div>
+            <div id="sentenceLookupError" class="lookup-error is-hidden" role="alert"></div>
+            <div id="sentenceLookupContent" class="lookup-content is-hidden">
+              <section class="definition-block sentence-quote-block">
+                <h3 data-i18n="sentLblSentence">Sentence</h3>
+                <p id="sentenceOriginalText" class="sentence-arabic-display"></p>
+              </section>
+              <section class="definition-block highlighted-block">
+                <h3 data-i18n="lblTranslation">Translation</h3>
+                <p id="sentenceTranslationText"></p>
+              </section>
+              <section class="definition-block">
+                <h3 data-i18n="sentLblMeaning">Meaning &amp; Nuance</h3>
+                <p id="sentenceMeaningText"></p>
+              </section>
+              <section id="sentenceGrammarSection" class="definition-block">
+                <h3 data-i18n="sentLblGrammar">Grammar &amp; Syntax</h3>
+                <p id="sentenceGrammarText"></p>
+              </section>
+              <section id="sentenceKeywordsSection" class="definition-block">
+                <h3 data-i18n="sentLblVocab">Key Vocabulary</h3>
+                <div id="sentenceKeywordsList" class="sentence-keywords-grid"></div>
+              </section>
+            </div>
+            <div class="lookup-actions">
+              <button id="sentenceSaveFawaidButton" class="primary-button compact-primary" type="button" style="grid-column: 1 / -1;" disabled>
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                <span data-i18n="btnSaveFawaid">Save to Fawaid</span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+
+
+                <div id="reconnectMediaBanner" class="reconnect-media-banner is-hidden" role="region" aria-label="Reconnect media">
+          <span id="reconnectMediaLabel" data-i18n="btnReconnectVideo">Reconnect video</span>
+          <button id="reconnectMediaBtn" class="mini-button" type="button" data-i18n="btnResume">Resume</button>
+          <button id="dismissReconnectBtn" class="icon-button" type="button" aria-label="Dismiss">
+            <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+
+        <section id="playbackDock" class="playback-dock" aria-label="Media playback controls">
+          <div class="timeline-row">
+            <span id="currentTimeLabel">00:00</span>
+            <input id="seekInput" class="seek-input" type="range" min="0" max="100" step="0.01" value="0" aria-label="Seek media" />
+            <span id="durationLabel">00:00</span>
+          </div>
+          <div class="control-row">
+            <div class="control-group control-group-left">
+              <button id="previousCueButton" class="round-control compact-control" type="button" aria-label="Previous subtitle" title="Previous subtitle">
+                <svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg>
+              </button>
+              <button id="backTenButton" class="round-control" type="button" aria-label="Rewind 10 seconds" title="Rewind 10 seconds">
+                <svg viewBox="0 0 24 24"><path d="M5 9V4l-3 3 3 3V9a8 8 0 1 1-1 7"/><text x="8" y="15">10</text></svg>
+              </button>
+            </div>
+
+            <button id="playPauseButton" class="play-button" type="button" aria-label="Play">
+              <svg id="playIcon" viewBox="0 0 24 24"><path d="m9 7 8 5-8 5V7Z"/></svg>
+              <svg id="pauseIcon" class="is-hidden" viewBox="0 0 24 24"><path d="M8 6h3v12H8zM13 6h3v12h-3z"/></svg>
+            </button>
+
+            <div class="control-group control-group-right">
+              <button id="forwardTenButton" class="round-control" type="button" aria-label="Forward 10 seconds" title="Forward 10 seconds">
+                <svg viewBox="0 0 24 24"><path d="M19 9V4l3 3-3 3V9a8 8 0 1 0 1 7"/><text x="8" y="15">10</text></svg>
+              </button>
+              <button id="nextCueButton" class="round-control compact-control" type="button" aria-label="Next subtitle" title="Next subtitle">
+                <svg viewBox="0 0 24 24"><path d="M18 5v14M6 6l9 6-9 6z"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="ab-loop-bar" aria-label="A-B loop">
+            <button id="loopAButton" class="ab-btn" type="button" title="Set loop start (A)">A</button>
+            <button id="loopBButton" class="ab-btn" type="button" title="Set loop end (B)">B</button>
+            <span id="loopRangeLabel" class="ab-range is-hidden"></span>
+            <button id="loopClearButton" class="ab-clear is-hidden" type="button" title="Clear A-B loop" aria-label="Clear A-B loop">×</button>
+          </div>
+          <div class="dock-footer">
+            <span id="mediaName">Media file</span>
+            <label class="speed-control"><span data-i18n="lblSpeed">Speed</span>
+              <select id="speedSelect" aria-label="Playback speed">
+                <option value="0.75">0.75×</option>
+                <option value="0.85">0.85×</option>
+                <option value="0.9">0.9×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <video id="mediaElement" class="hidden-media" playsinline preload="metadata"></video>
+      </main>
+
+
+      <main id="quranScreen" class="quran-screen is-hidden" aria-label="Al-Quran Space">
+        <header class="quran-topbar">
+          <div class="quran-topbar-start">
+            <button id="quranBackBtn" class="quran-icon-btn" type="button" title="العودة للمكتبة / Back to Library">
+              <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
+            </button>
+            <button id="quranSidebarToggleBtn" class="quran-icon-btn quran-mobile-sidebar-btn" type="button" title="الفهرس / Index">
+              <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
+            <div class="quran-title-stack">
+              <strong id="quranHeaderTitle" class="quran-header-ar" dir="rtl" lang="ar">سُورَةُ ٱلْفَاتِحَةِ</strong>
+              <span id="quranHeaderMeta" class="quran-header-meta">1. Al-Fatihah</span>
+            </div>
+          </div>
+
+          <div class="quran-topbar-actions">
+            <div class="quran-seg-group" role="group" aria-label="Reading mode">
+              <button id="quranViewStudyBtn" class="quran-seg-btn is-active" type="button" data-qi18n="modeStudy">الآيات</button>
+              <button id="quranViewMushafBtn" class="quran-seg-btn" type="button" data-qi18n="modeMushaf">المصحف</button>
+            </div>
+            <button id="quranWbwBtn" class="quran-pill-btn" type="button" data-qi18n="wbwToggle">كلمة بكلمة</button>
+            <button id="quranLookupModeBtn" class="quran-pill-btn" type="button" aria-pressed="false" title="اضغط على أي كلمة للبحث في المعجم / Tap any word for dictionary lookup" data-qi18n="lookupToggle">معجم الكلمات</button>
+            <button id="quranDictBtn" class="quran-icon-btn badge-button" type="button" title="معجمي / My Dictionary">
+              <svg viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2H11v17H7.5A3.5 3.5 0 0 0 4 22z"/><path d="M20 5.5A3.5 3.5 0 0 0 16.5 2H13v17h3.5A3.5 3.5 0 0 1 20 22z"/></svg>
+              <span id="quranDictCountBadge" class="count-badge is-hidden">0</span>
+            </button>
+            <button id="quranSearchOpenBtn" class="quran-icon-btn" type="button" title="بحث في القرآن / Search">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+            </button>
+            <button id="quranThemeBtn" class="quran-icon-btn" type="button" title="السمات / Themes">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17v-17z" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <button id="quranSettingsBtn" class="quran-icon-btn" type="button" title="إعدادات المصحف / Settings">
+              <svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h3M11 12h9M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="quran-workspace">
+          <div id="quranSidebarOverlay" class="quran-sidebar-overlay is-hidden"></div>
+          <aside id="quranSidebar" class="quran-sidebar" aria-label="Surah and Juz Index">
+            <button id="quranContinueCard" class="quran-continue-card" type="button"></button>
+
+            <div class="quran-sidebar-tabs" role="tablist">
+              <button type="button" class="quran-sidebar-tab is-active" data-qtab="surahs" data-qi18n="tabSurahs">السور</button>
+              <button type="button" class="quran-sidebar-tab" data-qtab="juz" data-qi18n="tabJuz">الأجزاء</button>
+              <button type="button" class="quran-sidebar-tab" data-qtab="bookmarks" data-qi18n="tabBookmarks">العلامات</button>
+              <button type="button" class="quran-sidebar-tab" data-qtab="notes" data-qi18n="tabNotes">التدبرات</button>
+            </div>
+
+            <div class="quran-sidebar-search">
+              <input id="quranSurahSearch" type="search" data-qi18n-ph="searchSurahPh" placeholder="ابحث عن سورة بالاسم أو الرقم…" />
+            </div>
+
+            <button id="quranExportNotesBtn" type="button" class="secondary-button quran-export-notes-btn is-hidden" data-qi18n="exportNotesMd">تصدير التدبرات (.md)</button>
+            <div id="quranSidebarList" class="quran-sidebar-list"></div>
+          </aside>
+
+          <section id="quranContentScroll" class="quran-content-scroll">
+            <div id="quranStatusBox" class="quran-status-box is-hidden"></div>
+            <div id="quranVersesHost" class="quran-verses-host"></div>
+          </section>
+
+          <aside id="quranSettingsDrawer" class="settings-panel quran-settings-drawer is-hidden" aria-label="Quran settings">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow" data-qi18n="spaceTitle">القرآن الكريم</p>
+                <h2 data-qi18n="settingsTitle">إعدادات المصحف</h2>
+              </div>
+              <button id="quranCloseSettingsBtn" class="icon-button" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+
+            <label class="select-setting">
+              <span><strong data-qi18n="reciter">القارئ</strong></span>
+              <select id="quranReciterSelect"></select>
+            </label>
+            <label class="select-setting">
+              <span><strong data-qi18n="primaryTrans">الترجمة الأولى</strong></span>
+              <select id="quranPrimaryTransSelect"></select>
+            </label>
+            <label class="select-setting">
+              <span><strong data-qi18n="secondaryTrans">الترجمة الثانية (مزدوج)</strong></span>
+              <select id="quranSecondaryTransSelect"></select>
+            </label>
+            <label class="select-setting">
+              <span><strong data-qi18n="tafsirEdition">التفسير</strong></span>
+              <select id="quranTafsirSelect"></select>
+            </label>
+            <label class="select-setting">
+              <span><strong data-qi18n="scriptStyle">رسم المصحف</strong></span>
+              <select id="quranScriptSelect"></select>
+            </label>
+            <label class="select-setting">
+              <span><strong data-qi18n="fontFamily">خط القرآن</strong></span>
+              <select id="quranFontSelect">
+                <option value="Amiri">Amiri (النسخ الأميري)</option>
+                <option value="Scheherazade New">Scheherazade New (مصحف)</option>
+                <option value="Noto Naskh Arabic">Noto Naskh Arabic</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span><strong data-qi18n="fontSize">حجم خط القرآن</strong></span>
+              <output id="quranFontSizeOut">32px</output>
+              <input id="quranFontSizeRange" type="range" min="22" max="52" step="1" value="32" />
+            </label>
+            <label class="toggle-row">
+              <span><strong data-qi18n="autoScroll">تمرير تلقائي مع التلاوة</strong></span>
+              <input id="quranAutoScrollToggle" type="checkbox" checked />
+            </label>
+            <label class="toggle-row">
+              <span><strong data-qi18n="autoNextSurah">الانتقال التلقائي للسورة التالية</strong></span>
+              <input id="quranAutoNextToggle" type="checkbox" checked />
+            </label>
+
+            <h3 class="settings-section-title" data-qi18n="hifzTitle">الحفظ والتكرار</h3>
+            <label class="select-setting">
+              <span><strong data-qi18n="repeatAyah">تكرار الآية</strong></span>
+              <select id="quranRepeatSelect">
+                <option value="1">1×</option>
+                <option value="2">2×</option>
+                <option value="3">3×</option>
+                <option value="5">5×</option>
+                <option value="10">10×</option>
+                <option value="0">∞</option>
+              </select>
+            </label>
+            <div class="quran-loop-grid">
+              <label class="fawaid-edit-field">
+                <span data-qi18n="rangeFrom">من آية</span>
+                <input id="quranLoopFromInput" type="number" min="1" value="1" />
+              </label>
+              <label class="fawaid-edit-field">
+                <span data-qi18n="rangeTo">إلى آية</span>
+                <input id="quranLoopToInput" type="number" min="1" value="7" />
+              </label>
+            </div>
+            <div class="quran-loop-actions">
+              <button id="quranApplyLoopBtn" type="button" class="secondary-button" data-qi18n="applyRange">تفعيل التكرار</button>
+              <button id="quranClearLoopBtn" type="button" class="danger-button" data-qi18n="clearRange">إلغاء</button>
+            </div>
+          </aside>
+        </div>
+
+        <div id="quranMushafQuickBar" class="quran-mushaf-quickbar is-hidden">
+          <div class="quran-mushaf-quickhead">
+            <strong id="quranMushafQuickInfo"></strong>
+            <div class="quran-mushaf-quickbtns">
+              <button id="quranMushafQuickPlay" type="button" class="quran-act-btn">▶</button>
+              <button id="quranMushafQuickTafsir" type="button" class="quran-act-btn" data-qi18n="tafsirBtn">التفسير</button>
+              <button id="quranMushafQuickBookmark" type="button" class="quran-act-btn">★</button>
+              <button id="quranMushafQuickClose" type="button" class="quran-act-btn">×</button>
+            </div>
+          </div>
+          <p id="quranMushafQuickTrans"></p>
+        </div>
+
+        <footer class="quran-player-dock" aria-label="Quran recitation player">
+          <div class="quran-player-info">
+            <strong id="quranPlayerTitle" dir="rtl" lang="ar">سُورَةُ ٱلْفَاتِحَةِ · 1:1</strong>
+            <small id="quranPlayerSub"></small>
+          </div>
+          <div class="quran-player-center">
+            <div class="quran-player-controls">
+              <button id="quranPrevAyahBtn" class="round-control compact-control" type="button" aria-label="Previous Ayah">
+                <svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg>
+              </button>
+              <button id="quranPlayPauseBtn" class="play-button" type="button" aria-label="Play / Pause">
+                <svg id="quranPlayIcon" viewBox="0 0 24 24"><path d="m9 7 8 5-8 5V7Z"/></svg>
+                <svg id="quranPauseIcon" class="is-hidden" viewBox="0 0 24 24"><path d="M8 6h3v12H8zM13 6h3v12h-3z"/></svg>
+              </button>
+              <button id="quranNextAyahBtn" class="round-control compact-control" type="button" aria-label="Next Ayah">
+                <svg viewBox="0 0 24 24"><path d="M18 5v14M6 6l9 6-9 6z"/></svg>
+              </button>
+            </div>
+            <div class="quran-player-timeline">
+              <span id="quranCurrTime">0:00</span>
+              <input id="quranSeekBar" class="seek-input" type="range" min="0" max="100" step="0.05" value="0" />
+              <span id="quranDurTime">0:00</span>
+            </div>
+          </div>
+          <div class="quran-player-extras">
+            <span id="quranLoopBadge" class="quran-loop-badge is-hidden"></span>
+            <button id="quranHifzToggleBtn" class="ab-btn" type="button" title="الحفظ والتكرار / Hifz loop">⟳</button>
+            <select id="quranQuickReciterSelect" class="quran-mini-select" aria-label="Reciter"></select>
+            <select id="quranSpeedSelect" class="quran-mini-select quran-speed-mini" aria-label="Speed">
+              <option value="0.75">0.75×</option>
+              <option value="0.85">0.85×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+            </select>
+          </div>
+          <audio id="quranAudioEl" preload="auto"></audio>
+        </footer>
+
+        <div id="quranSearchBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="quranSearchModal" class="lookup-panel" role="dialog" aria-modal="true">
+            <div class="lookup-header">
+              <div class="lookup-title" style="grid-column: 1 / span 3;">
+                <p class="eyebrow" data-qi18n="spaceTitle">القرآن الكريم</p>
+                <h2 data-qi18n="searchModalTitle">البحث في القرآن الكريم</h2>
+              </div>
+              <button id="quranCloseSearchBtn" class="icon-button" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <form id="quranSearchForm" class="quran-search-form">
+              <input id="quranSearchInput" type="search" data-qi18n-ph="searchInputPh" placeholder="اكتب كلمة أو عبارة للبحث…" required />
+              <div class="quran-search-filters">
+                <select id="quranSearchLangSelect">
+                  <option value="quran-simple-clean">العربية (النص القرآني)</option>
+                  <option value="en.sahih">English (Saheeh International)</option>
+                  <option value="ur.jalandhry">اردو (جالندھری)</option>
+                </select>
+                <select id="quranSearchScopeSelect">
+                  <option value="all" data-qi18n="searchScopeAll">القرآن كاملاً</option>
+                  <option value="current" data-qi18n="searchScopeCurrent">السورة الحالية فقط</option>
+                </select>
+                <button type="submit" class="primary-button quran-search-go" data-qi18n="searchBtn">بحث</button>
+              </div>
+            </form>
+            <div id="quranSearchResults" class="quran-search-results"></div>
+          </section>
+        </div>
+
+        <div id="quranNoteBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="quranNoteModal" class="lookup-panel" role="dialog" aria-modal="true">
+            <div class="lookup-header">
+              <div class="lookup-title" style="grid-column: 1 / span 3;">
+                <p class="eyebrow" data-qi18n="tabNotes">التدبرات</p>
+                <h2 data-qi18n="noteModalTitle">تدبر وملاحظة على الآية</h2>
+              </div>
+              <button id="quranCloseNoteBtn" class="icon-button" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <div class="lookup-content">
+              <div id="quranNoteVersePreview" class="fawaid-excerpt" dir="rtl" lang="ar"></div>
+              <textarea id="quranNoteTextarea" class="quran-note-textarea" rows="5" dir="auto" data-qi18n-ph="notePlaceholder" placeholder="اكتب تأملك أو فائدتك حول هذه الآية…"></textarea>
+            </div>
+            <div class="lookup-actions">
+              <button id="quranDeleteNoteBtn" type="button" class="danger-button is-hidden" data-qi18n="deleteNote">حذف</button>
+              <button id="quranSaveNoteBtn" type="button" class="primary-button compact-primary" data-qi18n="saveNote">حفظ التدبر</button>
+            </div>
+          </section>
+        </div>
+
+        <div id="quranAiBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="quranAiModal" class="lookup-panel" role="dialog" aria-modal="true">
+            <div class="lookup-header">
+              <div class="lookup-title" style="grid-column: 1 / span 3;">
+                <p class="eyebrow" data-qi18n="spaceTitle">القرآن الكريم</p>
+                <h2 data-qi18n="aiModalTitle">التحليل اللغوي والتدبر (Mutalaah AI)</h2>
+              </div>
+              <button id="quranCloseAiBtn" class="icon-button" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <div id="quranAiLoading" class="lookup-loading">
+              <span class="spinner dark-spinner"></span>
+              <strong data-qi18n="aiLoading">جارٍ تحليل الآية لغوياً وتفسيرياً…</strong>
+            </div>
+            <div id="quranAiError" class="lookup-error is-hidden"></div>
+            <div id="quranAiContent" class="lookup-content is-hidden"></div>
+            <div class="lookup-actions">
+              <button id="quranAiSaveNoteBtn" type="button" class="primary-button compact-primary" style="grid-column:1/-1;" disabled data-qi18n="saveAiToNote">حفظ في التدبرات</button>
+            </div>
+          </section>
+        </div>
+      </main>
+
+        <aside id="dictionaryPanel" class="dictionary-panel is-hidden" aria-label="My dictionary">
+          <div class="dictionary-header">
+            <div>
+              <p class="eyebrow" data-i18n="dictEyebrow">PERSONAL VOCABULARY</p>
+              <h2 data-i18n="dictHeading">My Dictionary</h2>
+              <span id="dictionarySummary">0 saved words</span>
+            </div>
+            <button id="closeDictionaryButton" class="icon-button" type="button" aria-label="Close dictionary">
+              <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+
+          <div class="dictionary-tools">
+            <label class="search-box">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+              <input id="dictionarySearchInput" type="search" placeholder="Search saved words" data-i18n-placeholder="dictSearchPlaceholder" />
+            </label>
+            <select id="dictionaryFilterSelect" aria-label="Filter dictionary">
+              <option value="current-book" data-i18n="optCurrentBook">Current book</option>
+              <option value="all" data-i18n="optAllBooks">All books</option>
+              <option value="starred" data-i18n="optStarred">Starred</option>
+              <option value="verbs" data-i18n="optVerbs">Verbs</option>
+              <option value="quran" data-i18n="optQuranWords">القرآن الكريم</option>
+              <option value="arabic" data-i18n="optArabicWords">Arabic words</option>
+            </select>
+          </div>
+
+          <div id="dictionaryEmpty" class="dictionary-empty">
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2H11v17H7.5A3.5 3.5 0 0 0 4 22z"/><path d="M20 5.5A3.5 3.5 0 0 0 16.5 2H13v17h3.5A3.5 3.5 0 0 1 20 22z"/></svg>
+            </div>
+            <strong data-i18n="dictEmptyTitle">No saved words yet</strong>
+            <p data-i18n="dictEmptyDesc">Turn on Word lookup (L), tap a word in the PDF, and add it to your dictionary.</p>
+          </div>
+          <div id="dictionaryList" class="dictionary-list"></div>
+
+          <div class="dictionary-footer dictionary-footer-review">
+            <button id="reviewDictionaryButton" class="primary-button dictionary-review-button" type="button">Review due words</button>
+            <button id="exportJsonButton" class="secondary-button" type="button" data-i18n="btnExportJson">Export JSON</button>
+            <button id="exportCsvButton" class="secondary-button" type="button" data-i18n="btnExportCsv">Export CSV</button>
+            <button id="clearDictionaryButton" class="danger-button" type="button" data-i18n="btnClearAll">Clear all</button>
+          </div>
+        </aside>
+
+
+
+        <div id="reviewBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section class="lookup-panel review-panel is-open" role="dialog" aria-modal="true" aria-labelledby="reviewWord">
+            <div class="lookup-header">
+              <button id="reviewSpeakButton" class="sound-button" type="button" aria-label="Pronounce review word">
+                <svg viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+              </button>
+              <div class="lookup-title">
+                <small id="reviewProgress" class="review-progress">1 / 1</small>
+                <h2 id="reviewWord">Word</h2>
+              </div>
+              <span></span>
+              <button id="reviewCloseButton" class="icon-button" type="button" aria-label="Close review">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <div class="review-body">
+              <blockquote id="reviewContext" class="review-context"></blockquote>
+              <button id="reviewRevealButton" class="primary-button" type="button">Show answer</button>
+              <div id="reviewAnswer" class="review-answer is-hidden">
+                <div><small>Meaning</small><p id="reviewMeaning"></p></div>
+                <div><small>Translation</small><p id="reviewTranslation"></p></div>
+              </div>
+            </div>
+            <div id="reviewGradeButtons" class="review-grade-grid is-hidden">
+              <button type="button" data-review-grade="again" class="review-grade review-again">Again · 10m</button>
+              <button type="button" data-review-grade="hard" class="review-grade">Hard · 1d</button>
+              <button type="button" data-review-grade="good" class="review-grade review-good">Good</button>
+              <button type="button" data-review-grade="easy" class="review-grade review-easy">Easy</button>
+            </div>
+          </section>
+        </div>
+
+        <div id="lookupBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="lookupPanel" class="lookup-panel" role="dialog" aria-modal="true" aria-labelledby="lookupWord">
+            <div class="lookup-header">
+              <button id="speakLookupButton" class="sound-button" type="button" aria-label="Pronounce word">
+                <svg viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+              </button>
+              <div class="lookup-title">
+                <h2 id="lookupWord">Word</h2>
+                <div class="lookup-meta">
+                  <span id="lookupVocalized" class="lookup-vocalized"></span>
+                  <span id="lookupPronunciation"></span>
+                  <span id="lookupLemma"></span>
+                  <span id="lookupPartOfSpeech" class="part-badge"></span>
+                  <span id="lookupGrammarLabel" class="grammar-badge"></span>
+                </div>
+              </div>
+              <button id="lookupStarButton" class="star-button" type="button" aria-label="Star word" title="Star word">
+                <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></svg>
+              </button>
+              <button id="closeLookupButton" class="icon-button" type="button" aria-label="Close word details">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+
+            <div id="lookupLoading" class="lookup-loading">
+              <span class="spinner dark-spinner" aria-hidden="true"></span>
+              <strong id="lookupLoadingTitle" data-i18n="wordLoadingTitle">Looking up this word…</strong>
+              <span id="lookupLoadingDetail" data-i18n="wordLoadingSub">Checking the local dictionary.</span>
+            </div>
+
+            <div id="lookupError" class="lookup-error is-hidden" role="alert"></div>
+
+            <div id="lookupContent" class="lookup-content is-hidden">
+              <section id="lookupRecognitionSection" class="definition-block recognition-block">
+                <div class="recognition-summary">
+                  <span id="lookupRecognitionProvider" data-i18n="lblWordSource">Word source</span>
+                  <strong id="lookupRecognitionConfidence"></strong>
+                </div>
+                <label class="correction-field">
+                  <span data-i18n="lblRecognizedWord">Recognized word</span>
+                  <div>
+                    <input id="lookupCorrectionInput" type="text" dir="auto" autocomplete="off" spellcheck="false" />
+                    <button id="applyCorrectionButton" class="secondary-button" type="button" data-i18n="btnUseCorrected">Use corrected word</button>
+                  </div>
+                </label>
+              </section>
+
+              <section class="definition-block highlighted-block">
+                <h3 data-i18n="lblMeaning">Meaning</h3>
+                <p id="lookupMeaning"></p>
+              </section>
+
+              <section id="translationBlock" class="definition-block">
+                <div class="definition-heading-row">
+                  <h3 data-i18n="lblTranslation">Translation</h3>
+                  <span id="lookupTargetLanguage" class="language-badge"></span>
+                </div>
+                <p id="lookupTranslation"></p>
+              </section>
+
+              <section id="lookupExamplesSection" class="definition-block">
+                <h3 data-i18n="lblExamples">Examples</h3>
+                <ul id="lookupExamples"></ul>
+              </section>
+
+              <section id="lookupArabicMorphologySection" class="definition-block is-hidden">
+                <h3><span data-i18n="lblArabicMorph">Arabic morphology</span> <span class="arabic-section-label" lang="ar" dir="rtl">الصرف</span></h3>
+                <dl id="arabicMorphologyGrid" class="verb-form-grid arabic-morphology-grid"></dl>
+              </section>
+
+              <section id="lookupVerbFormsSection" class="definition-block">
+                <h3 data-i18n="lblEnglishVerbs">English verb forms</h3>
+                <dl class="verb-form-grid">
+                  <div><dt data-i18n="vfBase">Base verb</dt><dd id="verbBase"></dd></div>
+                  <div><dt data-i18n="vfPast">Past tense</dt><dd id="verbPast"></dd></div>
+                  <div><dt data-i18n="vfParticiple">Past participle</dt><dd id="verbPastParticiple"></dd></div>
+                  <div><dt data-i18n="vfPresentPart">Present participle</dt><dd id="verbPresentParticiple"></dd></div>
+                  <div><dt data-i18n="vfThird">Third person</dt><dd id="verbThirdPerson"></dd></div>
+                </dl>
+              </section>
+
+              <section id="lookupSynonymsSection" class="definition-block">
+                <h3 data-i18n="lblSynonyms">Synonyms</h3>
+                <div id="lookupSynonyms" class="chip-list"></div>
+              </section>
+
+              <section id="lookupContextSection" class="definition-block context-block">
+                <h3 data-i18n="lblFromPdf">From this PDF</h3>
+                <blockquote id="lookupContext"></blockquote>
+                <small id="lookupLocation"></small>
+              </section>
+
+              <div class="lookup-source-row">
+                <span data-i18n="lblSource">Source</span>
+                <strong id="lookupSource"></strong>
+              </div>
+            </div>
+
+            <div class="lookup-actions">
+              <button id="lookupRetryButton" class="secondary-button is-hidden" type="button" data-i18n="btnTryAgain">Try again</button>
+              <button id="lookupSaveButton" class="primary-button compact-primary" type="button" disabled>
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                <span data-i18n="btnAddDict">Add to Dictionary</span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
+
+        <div id="themePickerBackdrop" class="modal-backdrop is-hidden" aria-hidden="true">
+          <section id="themePickerPanel" class="lookup-panel notebook-modal theme-picker-modal" role="dialog" aria-modal="true" aria-labelledby="themePickerHeading">
+            <div class="lookup-header">
+              <div class="lookup-title" style="grid-column: 1 / span 3;">
+                <p class="eyebrow" data-i18n="appearanceEyebrow">المظهر والسمات</p>
+                <h2 id="themePickerHeading" data-i18n="themesTitle">سمات التطبيق</h2>
+              </div>
+              <button id="closeThemePickerButton" class="icon-button" type="button" aria-label="إغلاق">
+                <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <div class="theme-picker-body">
+              <div id="themePickerGrid" class="theme-picker-grid" role="radiogroup" aria-label="App themes"></div>
+            </div>
+          </section>
+        </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

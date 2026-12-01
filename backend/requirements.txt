@@ -1,0 +1,9 @@
+fastapi==0.128.2
+uvicorn==0.48.0
+PyMuPDF==1.26.7
+python-multipart==0.0.29
+numpy>=2.0,<3
+opencv-python-headless>=4.10,<5
+python-dotenv>=1.0,<2
+google-cloud-vision>=3.7,<4
+google-cloud-documentai>=3.0,<4
