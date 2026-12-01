@@ -9703,3 +9703,157 @@ body.dark-mode .prepared-book-state.is-downloaded,body.dim-mode .prepared-book-s
 [hidden]{display:none!important}
 .public-web-notice{color:var(--text-secondary,#53695c);border:1px solid rgba(83,116,94,.23);background:rgba(88,133,100,.07);padding:10px 14px;border-radius:8px;margin:12px 0;font-size:.83rem;line-height:1.6}
 .public-website-link{display:inline-block;color:inherit;font-size:.8rem;text-decoration:underline;text-underline-offset:3px;margin:0 0 8px}
+
+
+/* ==========================================================================
+   Unify Dictionary, Fawaid, Bookmarks, Lookup & Review with Workspace Theme
+   ========================================================================== */
+
+:root,
+body[data-theme="light"] {
+  --ink: #1b2420;
+  --muted: #5d6963;
+  --surface: #ffffff;
+  --surface-soft: #f3f5f2;
+  --line: #dde3de;
+  --accent: #26594c;
+  --accent-deep: #1b4137;
+  --accent-soft: #e6f0ec;
+}
+
+/* Primary action buttons ("Review due words", Save word, Save Fawaid, etc.) */
+.primary-button {
+  background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.primary-button:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+/* Drawer & modal surfaces (remove lilac tint & purple borders) */
+.dictionary-panel {
+  background: color-mix(in srgb, var(--surface) 97%, var(--surface-soft));
+  border-color: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.settings-panel,
+.lookup-panel {
+  border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* Search inputs, selects, and textareas */
+.select-setting select:focus,
+.text-setting input:focus,
+.dictionary-tools select:focus,
+.search-box:focus-within,
+.bookmark-add-form input:focus,
+.fawaid-edit-field input:focus,
+.fawaid-edit-field textarea:focus {
+  border-color: color-mix(in srgb, var(--accent) 72%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Dictionary, Fawaid & Bookmark cards */
+.dictionary-card {
+  box-shadow: 0 6px 18px rgba(24, 42, 35, 0.05);
+}
+
+.dictionary-card:hover,
+.dictionary-card:focus-visible,
+.transcript-item:hover {
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.compact-forms span {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+/* Lookup modal, morphology table, badges & Fawaid excerpts */
+.highlighted-block,
+.recognition-block,
+.arabic-ready-note {
+  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
+  color: var(--ink);
+}
+
+.verb-form-grid dt {
+  background: var(--surface-soft);
+  color: var(--accent-deep);
+}
+
+.arabic-morphology-grid dt small,
+.settings-section-title {
+  color: var(--accent-deep);
+}
+
+.grammar-badge,
+.word-chip {
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-deep);
+}
+
+.context-block blockquote,
+.context-block blockquote[dir="rtl"],
+.fawaid-excerpt,
+.review-context {
+  border-color: var(--accent);
+}
+
+.dark-spinner {
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-top-color: var(--accent);
+}
+
+/* Dark & Dim modes: replace remaining purple accents with soft emerald */
+body.dark-mode,
+body.dim-mode {
+  --accent: #52a68a;
+  --accent-deep: #9fe0c9;
+  --accent-soft: rgba(82, 166, 138, 0.18);
+}
+
+body.dark-mode .lookup-panel .primary-button,
+body.dim-mode .lookup-panel .primary-button,
+body.dark-mode .primary-button,
+body.dim-mode .primary-button {
+  background: linear-gradient(135deg, #2b6b59, #1b493c);
+  color: #ffffff;
+}
+
+body.dark-mode .highlighted-block,
+body.dim-mode .highlighted-block,
+body.dark-mode .recognition-block,
+body.dim-mode .recognition-block,
+body.dark-mode .arabic-ready-note,
+body.dim-mode .arabic-ready-note {
+  background: rgba(82, 166, 138, 0.14) !important;
+  border-color: rgba(159, 224, 201, 0.28) !important;
+}
+
+body.dark-mode .dictionary-card-header span,
+body.dim-mode .dictionary-card-header span,
+body.dark-mode .dictionary-translation,
+body.dim-mode .dictionary-translation,
+body.dark-mode .settings-section-title,
+body.dim-mode .settings-section-title {
+  color: var(--accent-deep) !important;
+}
+
+body.dark-mode .compact-forms span,
+body.dim-mode .compact-forms span,
+body.dark-mode .part-badge,
+body.dim-mode .part-badge,
+body.dark-mode .language-badge,
+body.dim-mode .language-badge,
+body.dark-mode .sound-button,
+body.dim-mode .sound-button,
+body.dark-mode .word-chip,
+body.dim-mode .word-chip {
+  background: var(--accent-soft) !important;
+  color: var(--accent-deep) !important;
+  border-color: rgba(159, 224, 201, 0.28) !important;
+}

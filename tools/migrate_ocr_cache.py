@@ -69,7 +69,7 @@ def merge(source: Path, target: Path, apply=False):
             PageOcrService(dst_copy)
         with closing(readonly(src_copy)) as src, closing(sqlite3.connect(dst_copy)) as dst:
             before, incoming = stats(dst), stats(src)
-            dst.execute('ATTACH DATABASE ? AS incoming', (src_copy.as_uri()+'?mode=ro',))
+            dst.execute('ATTACH DATABASE ? AS incoming', (str(src_copy),))
             cols = ','.join(TABLES['page_ocr_cache'])
             join = ' AND '.join(f'a.{c}=b.{c}' for c in KEY)
             collisions = dst.execute(f'SELECT COUNT(*) FROM main.page_ocr_cache a JOIN incoming.page_ocr_cache b ON {join} WHERE a.payload_json<>b.payload_json').fetchone()[0]
@@ -101,7 +101,7 @@ def merge(source: Path, target: Path, apply=False):
             PageOcrService(target)
         with closing(sqlite3.connect(target, timeout=30)) as dst:
             verify(dst)
-            dst.execute('ATTACH DATABASE ? AS incoming', (src_copy.as_uri()+'?mode=ro',))
+            dst.execute('ATTACH DATABASE ? AS incoming', (str(src_copy),))
             dst.execute('BEGIN IMMEDIATE')
             # Abort rather than applying a plan to a destination changed since inspection.
             if stats(dst) != before:
