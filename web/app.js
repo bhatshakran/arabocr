@@ -9866,10 +9866,68 @@ const v36Popovers = [
   document.querySelector("#colorWheelPopover"),
 ];
 
+let activeToolbarPopoverContext = null;
+
+function clearToolbarPopoverInlinePosition(popover) {
+  if (!popover) return;
+  for (const property of ["position", "top", "left", "right", "width", "minWidth", "maxWidth", "maxHeight", "overflowY"]) {
+    popover.style[property] = "";
+  }
+}
+
+function positionToolbarPopover(trigger, popover) {
+  if (!trigger || !popover || !popover.classList.contains("toolbar-popover")) return;
+
+  // On phones/tablets, position the menu against the reader viewport, not the
+  // tiny RTL/LTR trigger wrapper. This prevents the menu being clipped off-screen.
+  if (!window.matchMedia("(max-width: 980px)").matches) {
+    clearToolbarPopoverInlinePosition(popover);
+    return;
+  }
+
+  const reader = document.querySelector("#readerScreen");
+  const bounds = reader?.getBoundingClientRect();
+  const triggerRect = trigger.getBoundingClientRect();
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
+
+  const horizontalGutter = Math.min(8, Math.max(4, bounds.width / 30));
+  const availableWidth = Math.max(160, bounds.width - horizontalGutter * 2);
+  const preferredWidth = popover.classList.contains("toolbar-popover-wide") ? 320 : 300;
+  const width = Math.min(preferredWidth, availableWidth);
+  const centeredLeft = triggerRect.left + triggerRect.width / 2 - width / 2;
+  const left = Math.max(
+    bounds.left + horizontalGutter,
+    Math.min(centeredLeft, bounds.right - width - horizontalGutter),
+  );
+
+  let top = triggerRect.bottom + 8;
+  const availableHeight = Math.max(150, bounds.bottom - top - 8);
+  const maxHeight = Math.min(480, availableHeight);
+  if (top + Math.min(maxHeight, 180) > bounds.bottom - 8) {
+    top = Math.max(bounds.top + 8, bounds.bottom - maxHeight - 8);
+  }
+
+  Object.assign(popover.style, {
+    position: "fixed",
+    top: `${Math.round(top)}px`,
+    left: `${Math.round(left)}px`,
+    right: "auto",
+    width: `${Math.round(width)}px`,
+    minWidth: "0",
+    maxWidth: `${Math.round(availableWidth)}px`,
+    maxHeight: `${Math.round(maxHeight)}px`,
+    overflowY: "auto",
+  });
+}
+
 function closeAllToolbarPopovers(except = null) {
   for (const pop of v36Popovers) {
-    if (pop && pop !== except) pop.classList.add("is-hidden");
+    if (pop && pop !== except) {
+      pop.classList.add("is-hidden");
+      if (pop.classList.contains("toolbar-popover")) clearToolbarPopoverInlinePosition(pop);
+    }
   }
+  if (activeToolbarPopoverContext?.popover !== except) activeToolbarPopoverContext = null;
 }
 
 function wireToolbarPopover(triggerId, popoverId) {
@@ -9883,9 +9941,22 @@ function wireToolbarPopover(triggerId, popoverId) {
     popover.classList.toggle("is-hidden", !opening);
     trigger.setAttribute("aria-expanded", String(opening));
     if (opening && popoverId === "#colorWheelPopover") drawHsvColorWheel();
+    if (opening && popover.classList.contains("toolbar-popover")) {
+      activeToolbarPopoverContext = { trigger, popover };
+      positionToolbarPopover(trigger, popover);
+    } else if (!opening && activeToolbarPopoverContext?.popover === popover) {
+      activeToolbarPopoverContext = null;
+      clearToolbarPopoverInlinePosition(popover);
+    }
   });
   popover.addEventListener("click", (event) => event.stopPropagation());
 }
+
+window.addEventListener("resize", () => {
+  if (activeToolbarPopoverContext) {
+    positionToolbarPopover(activeToolbarPopoverContext.trigger, activeToolbarPopoverContext.popover);
+  }
+});
 
 wireToolbarPopover("#lookupMenuTrigger", "#lookupMenuPopover");
 wireToolbarPopover("#viewMenuTrigger", "#viewMenuPopover");
