@@ -1796,7 +1796,7 @@ async function openAiAyahStudy(meta, ayah) {
   qEls.quranAiBackdrop?.setAttribute("aria-hidden", "false");
   requestAnimationFrame(() => qEls.quranAiModal?.classList.add("is-open"));
 
-  const cfg = window.__mutalaahBridge?.getGeminiConfig?.() || { apiKey: "", model: "gemini-3.5-flash-lite", configured: false };
+  const cfg = window.__mutalaahBridge?.getGeminiConfig?.() || { apiKey: "", model: "gpt-4.1-mini", configured: false };
   const lang = getLang();
   const outLang = lang === "ur" ? "Urdu (اردو) with Arabic grammatical terms" : lang === "ar" ? "Arabic (العربية الفصحى)" : "English with Arabic grammatical terms";
 
@@ -1810,20 +1810,23 @@ Respond in ${outLang} using clean structured sections:
 3. **الإعراب والتركيب / Key I'rab & Syntax**: Concise grammatical analysis of the main clauses.
 4. **لمسة بلاغية وتدبر / Rhetorical Gem & Reflection**: One concise Balaghah insight or practical reflection.`;
 
-  const model = cfg.model || "gemini-3.5-flash-lite";
+  const rawModel = String(cfg.model || "").trim();
+  const model = !rawModel || /^(?:gemini|gemma)/i.test(rawModel) ? "gpt-4.1-mini" : rawModel;
   const hasBrowserKey = Boolean(String(cfg.apiKey || "").trim());
   const endpoint = hasBrowserKey
-    ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
-    : "/api/gemini/generate";
+    ? "https://api.openai.com/v1/chat/completions"
+    : "/api/openai/generate";
   const contents = [{ role: "user", parts: [{ text: prompt }] }];
-  const generationConfig = { temperature: 0.2, maxOutputTokens: 1400 };
-  const body = hasBrowserKey ? { contents, generationConfig } : { model, contents, generation_config: generationConfig };
+  const generationConfig = { maxOutputTokens: 1400 };
+  const body = hasBrowserKey
+    ? { model, messages: [{ role: "user", content: prompt }], max_completion_tokens: 1400 }
+    : { model, contents, generation_config: generationConfig };
 
   try {
     const res = await apiFetch(endpoint, {
       method: "POST",
       headers: hasBrowserKey
-        ? { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey.trim() }
+        ? { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey.trim()}` }
         : { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
@@ -1831,7 +1834,11 @@ Respond in ${outLang} using clean structured sections:
     if (!res.ok) {
       throw new Error(aiRequestError(res.status));
     }
-    const raw = payload?.candidates?.[0]?.content?.parts?.map((p) => p?.text || "").join("").trim() || "";
+    const choiceText = typeof payload?.choices?.[0]?.message?.content === "string"
+      ? payload.choices[0].message.content.trim()
+      : "";
+    const candText = payload?.candidates?.[0]?.content?.parts?.map((p) => p?.text || "").join("").trim() || "";
+    const raw = choiceText || candText || String(payload?.text || "").trim();
     if (!raw) throw new Error("Empty response from Mutalaah AI.");
     qState.currentAiMarkdown = raw;
 

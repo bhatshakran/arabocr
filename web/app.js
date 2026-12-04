@@ -30,7 +30,19 @@ import {
 import { parseSrt } from "./srt.js";
 import { applyPreparedCorrections, MAX_PACK_BYTES } from "./book-pack.js";
 import { renderPreparedLibrary } from "./book-catalogue.js";
-import { getDueEntries, gradeReview } from "./review.js";
+import {
+  getDueEntries,
+  getPracticeEntries,
+  getReviewStats,
+  filterReviewEntries,
+  shuffleEntries,
+  gradeReview,
+  previewIntervals,
+  checkTypedRecall,
+  buildQuizChoices,
+  getDailyReviewStats,
+  recordReviewActivity,
+} from "./review.js";
 import { createHomeDashboard } from "./home-dashboard.js";
 import {
   DEFAULT_GEMINI_MODEL,
@@ -46,7 +58,7 @@ import {
   isArabicText,
   lookupFreeDictionary,
   lookupLocalEntry,
-  lookupWithGemini,
+  lookupWithAI,
   lookupSentenceWithGemini,
   recognizeArabicWordWithGemini,
   explainBoxWithGemini,
@@ -713,6 +725,31 @@ function getPdfPageCount() {
   return 0;
 }
 
+function getTotalStudyPageCount() {
+  const baseCount = getPdfPageCount();
+  if (baseCount <= 0) return 0;
+  return baseCount + getBookBlankPages().length;
+}
+
+function updatePageIndicatorDisplay(pageNumber = state.currentPage || 1, activeEl = null) {
+  if (!els.pageIndicator) return;
+  const totalSheets = getTotalStudyPageCount();
+  if (totalSheets <= 0) return;
+
+  let currentSheet = clampNumber(Number(pageNumber || 1), 1, totalSheets);
+  const allSheets = els.pdfPages ? [...els.pdfPages.querySelectorAll(".pdf-page")] : [];
+  if (allSheets.length) {
+    const targetEl = activeEl && allSheets.includes(activeEl)
+      ? activeEl
+      : getPageWrapper(pageNumber);
+    const idx = targetEl ? allSheets.indexOf(targetEl) : -1;
+    if (idx >= 0) {
+      currentSheet = idx + 1;
+    }
+  }
+  els.pageIndicator.textContent = `${currentSheet} / ${totalSheets}`;
+}
+
 function getPdfPageSize(pageNumber) {
   if (state.pdfBackend === "server") {
     return state.serverPageSizes[pageNumber - 1] || null;
@@ -816,7 +853,7 @@ async function saveCurrentReadingProgress() {
   const scrollRatio = clampNumber(els.pdfScroll.scrollTop / maxScroll, 0, 1);
   const patch = {
     lastPage: state.currentPage || 1,
-    pageCount: getPdfPageCount() || 0,
+    pageCount: getTotalStudyPageCount() || 0,
     lastScrollRatio: scrollRatio,
   };
   if (state.mediaFile) {
@@ -856,8 +893,13 @@ async function loadServerConfig() {
       return;
     }
     const config = await response.json().catch(() => ({}));
-    state.geminiConfigured = config.geminiConfigured === true;
+    state.geminiConfigured = config.openaiConfigured === true || config.aiConfigured === true || config.geminiConfigured === true;
     state.geminiConfigLoaded = true;
+    const serverModel = String(config.openaiModel || config.aiModel || config.geminiModel || "").trim();
+    if (serverModel && !/^(?:gemini|gemma)/i.test(serverModel)) {
+      state.geminiModel = serverModel;
+      storageSet("captionReader.geminiModel", state.geminiModel);
+    }
     if (config.geminiModel && !storageGet("captionReader.geminiModel", "")) {
       state.geminiModel = String(config.geminiModel).trim();
       if (els.geminiModelInput) els.geminiModelInput.value = state.geminiModel;
@@ -1118,7 +1160,7 @@ function restoreLastReadingPosition() {
       void renderPdfPage(targetPage, targetWrapper);
     }
     state.currentPage = targetPage;
-    if (pageCount > 0) els.pageIndicator.textContent = `${targetPage} / ${pageCount}`;
+    updatePageIndicatorDisplay(targetPage, targetWrapper);
     state.pendingRestorePage = 1;
     state.pendingRestoreScrollRatio = 0;
   });
@@ -1368,7 +1410,7 @@ function goToPdfPage(pageNumber) {
     void renderPdfPage(target, wrapper);
   }
   state.currentPage = target;
-  if (pageCount > 0) els.pageIndicator.textContent = `${target} / ${pageCount}`;
+  updatePageIndicatorDisplay(target, wrapper);
   highlightActiveOutlineItem();
   scheduleProgressSave();
 }
@@ -1489,8 +1531,8 @@ async function loadPdfDocument() {
   }
   if (state.pdfBackend && pageCount > 0) {
     els.pdfStatus.classList.add("is-hidden");
-    els.pageIndicator.textContent = `1 / ${pageCount}`;
     buildPagePlaceholders();
+    updatePageIndicatorDisplay(1);
     void loadPdfOutline();
     restoreLastReadingPosition();
     scheduleProgressSave();
@@ -1617,7 +1659,11 @@ function buildPagePlaceholders() {
           .filter((entry) => entry.isIntersecting)
           .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
         if (!visible.length) return;
-        let page = Number(visible[0].target.dataset.pageNumber);
+        const topTarget = visible[0].target;
+        const isBlank = topTarget.classList.contains("blank-note-page");
+        let page = isBlank
+          ? Number(topTarget.dataset.afterPage)
+          : Number(topTarget.dataset.pageNumber);
         if (!Number.isFinite(page)) return;
         if (state.zoomAnchorPage) {
           const anchorWrapper = getPageWrapper(state.zoomAnchorPage);
@@ -1630,7 +1676,7 @@ function buildPagePlaceholders() {
           else state.zoomAnchorPage = null;
         }
         state.currentPage = page;
-        els.pageIndicator.textContent = `${page} / ${pageCount}`;
+        updatePageIndicatorDisplay(page, isBlank ? topTarget : null);
         highlightActiveOutlineItem();
         scheduleProgressSave();
         if ((state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) void prefetchPageWordMaps(page);
@@ -3261,8 +3307,7 @@ function rerenderPdfAtZoom(anchor = null) {
     els.pdfScroll.scrollTop = Math.max(0, pointY - viewportAnchor.localY);
 
     state.currentPage = viewportAnchor.page;
-    const pageCount = getPdfPageCount();
-    els.pageIndicator.textContent = `${state.currentPage} / ${pageCount}`;
+    updatePageIndicatorDisplay(state.currentPage, target);
     void renderPdfPage(viewportAnchor.page, target);
   });
 }
@@ -3322,6 +3367,9 @@ function setShowSavedAnnotations(enabled) {
   storageSet("captionReader.showSavedAnnotations", String(state.showSavedAnnotations));
   els.annotationsToggleButton?.classList.toggle("is-active", state.showSavedAnnotations);
   els.annotationsToggleButton?.setAttribute("aria-pressed", String(state.showSavedAnnotations));
+  const railBtn = document.querySelector("#railMeaningsBtn");
+  railBtn?.classList.toggle("is-active", state.showSavedAnnotations);
+  railBtn?.setAttribute("aria-pressed", String(state.showSavedAnnotations));
   els.readerScreen.classList.toggle("showing-meanings", state.showSavedAnnotations);
   if (changed && state.pdfBackend) {
     requestAnimationFrame(() => rerenderPdfAtZoom());
@@ -4283,7 +4331,9 @@ function applySettingsFromStorage() {
   state.ocrLanguage = storageGet("captionReader.ocrLanguage", "ara+eng");
   state.nuqtaModel = storageGet("captionReader.nuqtaModel", DEFAULT_NUQTA_MODEL);
   state.pauseOnLookup = storageGet("captionReader.pauseOnLookup", "true") !== "false";
-  state.geminiModel = storageGet("captionReader.geminiModel", DEFAULT_GEMINI_MODEL);
+  const storedModel = storageGet("captionReader.geminiModel", DEFAULT_GEMINI_MODEL);
+  state.geminiModel = (!storedModel || /^(?:gemini|gemma)/i.test(storedModel)) ? DEFAULT_GEMINI_MODEL : storedModel;
+  if (state.geminiModel !== storedModel) storageSet("captionReader.geminiModel", state.geminiModel);
   state.geminiApiKey = sessionGet("captionReader.geminiApiKey", "");
   if (isPublicWeb()) {
     if (!["pdf_text", "tap_ocr"].includes(state.extractionMode)) state.extractionMode = "pdf_text";
@@ -4469,7 +4519,7 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true }
     if (!hasGemini) {
       return localEntry || createFallbackEntry(word, state.translationLanguage);
     }
-    const result = await lookupWithGemini({
+    const result = await lookupWithAI({
       word,
       context,
       sourceLanguage: state.documentLanguage,
@@ -4489,7 +4539,7 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true }
       els.lookupLoadingDetail.textContent = arabicWord
         ? "Asking Mutalaah AI for the Arabic lemma, root, contextual meaning, and morphology."
         : "Asking Mutalaah AI for a contextual definition and translation.";
-      const result = await lookupWithGemini({
+      const result = await lookupWithAI({
         word,
         context,
         sourceLanguage: state.documentLanguage,
@@ -4876,6 +4926,7 @@ function isQuranEntry(entry) {
 }
 
 function renderDictionary() {
+  if (typeof updateDictionaryReviewBadge === "function") updateDictionaryReviewBadge();
   const count = state.dictionary.length;
   const badgeText = count > 99 ? "99+" : String(count);
   els.dictionaryCountBadge.textContent = badgeText;
@@ -5037,7 +5088,7 @@ async function testGeminiConnection() {
   els.geminiStatus.dataset.kind = "info";
   try {
     const useArabicTest = state.documentLanguage === "Arabic";
-    const result = await lookupWithGemini({
+    const result = await lookupWithAI({
       word: useArabicTest ? "يَتَعَلَّمُ" : "learn",
       context: useArabicTest ? "يَتَعَلَّمُ الطَّالِبُ كَلِمَاتٍ جَدِيدَةً مِنَ الْكِتَابِ." : "People learn new words while reading.",
       sourceLanguage: state.documentLanguage,
@@ -5218,10 +5269,7 @@ els.zoomOutButton.addEventListener("click", () => changePdfZoom(-0.1));
 els.zoomInButton.addEventListener("click", () => changePdfZoom(0.1));
 
 els.pdfScroll.addEventListener("wheel", (event) => {
-  if (state.drawMode && state.drawInteractMode && !event.ctrlKey) {
-    event.preventDefault();
-    return;
-  }
+  // Always allow mouse-wheel & trackpad scrolling even while Draw/Interact mode is active.
   if (!event.ctrlKey || !state.pdfBackend) return;
   event.preventDefault();
   changePdfZoom(event.deltaY < 0 ? 0.1 : -0.1, event.clientX, event.clientY);
@@ -6516,6 +6564,7 @@ function setDrawMode(enabled) {
     document.querySelectorAll(".eraser-cursor-ring").forEach((el) => el.remove());
   }
   syncDrawModeUi();
+  requestAnimationFrame(() => syncDrawDockLayout());
 }
 
 function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
@@ -6635,8 +6684,93 @@ els.pdfPages.addEventListener("pointerleave", () => {
   document.querySelectorAll(".eraser-cursor-ring").forEach((el) => el.remove());
 });
 
+let drawMultiTouchActive = false;
+let drawTwoFingerLast = null;
+
+function cancelActiveDrawStroke() {
+  const active = state.activeDrawStroke;
+  if (!active) return;
+  state.activeDrawStroke = null;
+  if (active.pathEl) active.pathEl.remove();
+  if (active.shapeEl) active.shapeEl.remove();
+  if (active.polyEl) active.polyEl.remove();
+}
+
+// Smooth 2-finger touch scrolling on mobile/tablet even while in Draw (Interact) mode
+els.pdfScroll?.addEventListener("touchstart", (event) => {
+  if (!state.drawMode || !state.drawInteractMode) return;
+  if (event.touches.length >= 2) {
+    drawMultiTouchActive = true;
+    cancelActiveDrawStroke();
+    const t0 = event.touches[0];
+    const t1 = event.touches[1];
+    drawTwoFingerLast = {
+      x: (t0.clientX + t1.clientX) / 2,
+      y: (t0.clientY + t1.clientY) / 2,
+    };
+  }
+}, { passive: true });
+
+els.pdfScroll?.addEventListener("touchmove", (event) => {
+  if (!state.drawMode || !state.drawInteractMode) return;
+  if (event.touches.length >= 2) {
+    drawMultiTouchActive = true;
+    cancelActiveDrawStroke();
+    const t0 = event.touches[0];
+    const t1 = event.touches[1];
+    const cx = (t0.clientX + t1.clientX) / 2;
+    const cy = (t0.clientY + t1.clientY) / 2;
+    if (drawTwoFingerLast) {
+      const dx = cx - drawTwoFingerLast.x;
+      const dy = cy - drawTwoFingerLast.y;
+      els.pdfScroll.scrollLeft -= dx;
+      els.pdfScroll.scrollTop -= dy;
+    }
+    drawTwoFingerLast = { x: cx, y: cy };
+    event.preventDefault();
+  }
+}, { passive: false });
+
+const resetDrawTwoFinger = (event) => {
+  if (!event.touches || event.touches.length < 2) {
+    drawTwoFingerLast = null;
+  }
+  if (!event.touches || event.touches.length === 0) {
+    drawMultiTouchActive = false;
+  }
+};
+els.pdfScroll?.addEventListener("touchend", resetDrawTwoFinger, { passive: true });
+els.pdfScroll?.addEventListener("touchcancel", resetDrawTwoFinger, { passive: true });
+
+// Mouse click-drag panning in Draw Scroll mode (touch uses native 60fps scrolling)
+let drawMousePan = null;
+els.pdfScroll?.addEventListener("pointerdown", (event) => {
+  if (!state.drawMode || state.drawInteractMode) return;
+  if (event.pointerType !== "mouse" || event.button !== 0) return;
+  if (event.target instanceof Element && event.target.closest("button, input, textarea, select, .pdf-text-note.is-editing")) return;
+  drawMousePan = {
+    x: event.clientX,
+    y: event.clientY,
+    scrollLeft: els.pdfScroll.scrollLeft,
+    scrollTop: els.pdfScroll.scrollTop,
+  };
+  els.pdfScroll.classList.add("is-panning");
+});
+window.addEventListener("pointermove", (event) => {
+  if (!drawMousePan) return;
+  els.pdfScroll.scrollLeft = drawMousePan.scrollLeft - (event.clientX - drawMousePan.x);
+  els.pdfScroll.scrollTop = drawMousePan.scrollTop - (event.clientY - drawMousePan.y);
+});
+const stopDrawMousePan = () => {
+  if (!drawMousePan) return;
+  drawMousePan = null;
+  els.pdfScroll?.classList.remove("is-panning");
+};
+window.addEventListener("pointerup", stopDrawMousePan);
+window.addEventListener("pointercancel", stopDrawMousePan);
+
 els.pdfPages.addEventListener("pointerdown", (event) => {
-  if (!state.drawMode || !state.drawInteractMode || event.button !== 0) return;
+  if (!state.drawMode || !state.drawInteractMode || drawMultiTouchActive || !event.isPrimary || event.button !== 0) return;
   const svg = event.target instanceof Element ? event.target.closest(".draw-layer") : null;
   if (!svg) return;
   if (state.drawTool !== "text") event.preventDefault();
@@ -6671,6 +6805,7 @@ els.pdfPages.addEventListener("pointerdown", (event) => {
     const responsiveW = clampNumber(Math.ceil((minEditPx / pageW) * 100), 34, 94);
     const safeX = clampNumber(nx / 10, 2, Math.max(2, 98 - responsiveW));
     const safeY = clampNumber(ny / 10, 2, 84);
+    const noteColor = state.drawColor || "#1c1826";
     const note = {
       id: `tn-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
       x: safeX,
@@ -6679,6 +6814,7 @@ els.pdfPages.addEventListener("pointerdown", (event) => {
       fontFamily: state.drawFontFamily,
       fontSize: state.drawFontSize,
       fontWeight: state.drawFontWeight,
+      color: noteColor,
       text: "",
     };
     state.editingTextNoteId = note.id;
@@ -6943,6 +7079,13 @@ function renderTextNotesForPage(pageId, wrapper) {
       content.style.fontSize = `${safeSize}px`;
       content.style.fontFamily = `"${fam}", "Noto Naskh Arabic", Inter, sans-serif`;
       content.style.fontWeight = String(wt);
+      if (note.color) {
+        content.style.setProperty("color", note.color, "important");
+        content.style.caretColor = note.color;
+      } else {
+        content.style.removeProperty("color");
+        content.style.caretColor = "";
+      }
     };
     const applyFontSizePx = (px) => {
       note.fontSize = px;
@@ -7023,12 +7166,29 @@ function renderTextNotesForPage(pageId, wrapper) {
       persistTextNotes();
     });
 
-    controls.append(fontSelect, boldBtn, smallerBtn, largerBtn, del);
+    const colorInput = document.createElement("input");
+    colorInput.type = "color";
+    colorInput.className = "pdf-text-note-color-input";
+    colorInput.value = /^#[0-9a-f]{6}$/i.test(String(note.color || "")) ? note.color : "#1c1826";
+    colorInput.title = "Text color";
+    colorInput.setAttribute("aria-label", "Text color");
+    colorInput.addEventListener("pointerdown", (e) => e.stopPropagation());
+    colorInput.addEventListener("click", (e) => e.stopPropagation());
+    colorInput.addEventListener("input", (e) => {
+      e.stopPropagation();
+      note.color = colorInput.value || "#1c1826";
+      state.drawColor = note.color;
+      applyNoteTypography();
+      persistTextNotes();
+      syncDrawModeUi();
+    });
+
+    controls.append(colorInput, fontSelect, boldBtn, smallerBtn, largerBtn, del);
     bar.append(grip, controls);
 
     // Drag to move via header bar
     bar.addEventListener("pointerdown", (event) => {
-      if (event.target instanceof Element && event.target.closest("button")) return;
+      if (event.target instanceof Element && event.target.closest("button, input, select")) return;
       event.preventDefault();
       event.stopPropagation();
       const wRect = wrapper.getBoundingClientRect();
@@ -7219,6 +7379,7 @@ async function convertLassoHandwritingToText(targetPageId, lassoPoints) {
       fontFamily: state.drawFontFamily,
       fontSize: state.drawFontSize,
       fontWeight: state.drawFontWeight,
+      color: state.drawColor || "#1c1826",
       text: result.text,
     };
     setPageTextNotes(targetPageId, [...getPageTextNotes(targetPageId), note]);
@@ -7255,6 +7416,43 @@ function getBlankPageTemplate(blankPage) {
   return blankPage.ruled === false ? "blank" : "lined";
 }
 
+function renderBlankTemplateToCanvas(canvas, template = "blank", pageWidthPt = 595.28, pageHeightPt = 841.89) {
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+
+  // Match buildBlankPdfBytes() geometry & RGB colors pixel-for-pixel
+  const sx = w / Math.max(1, pageWidthPt);
+  const sy = h / Math.max(1, pageHeightPt);
+
+  if (template === "lined") {
+    ctx.strokeStyle = "rgb(214, 209, 227)"; // matches PDF 0.84 0.82 0.89 RG
+    ctx.lineWidth = Math.max(1, 0.6 * ((sx + sy) / 2));
+    const marginX = 42 * sx;
+    ctx.beginPath();
+    for (let yPt = 72; yPt <= pageHeightPt - 56; yPt += 28) {
+      const yPx = Math.round(yPt * sy) + 0.5;
+      ctx.moveTo(marginX, yPx);
+      ctx.lineTo(w - marginX, yPx);
+    }
+    ctx.stroke();
+  } else if (template === "dotted") {
+    ctx.fillStyle = "rgb(191, 186, 209)"; // matches PDF 0.75 0.73 0.82 RG
+    const radius = Math.max(1, 0.7 * ((sx + sy) / 2));
+    for (let yPt = 56; yPt <= pageHeightPt - 48; yPt += 24) {
+      const yPx = yPt * sy;
+      for (let xPt = 44; xPt <= pageWidthPt - 44; xPt += 24) {
+        ctx.beginPath();
+        ctx.arc(xPt * sx, yPx, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
 function createBlankPageElement(blankPage, refPageNumber) {
   const tpl = getBlankPageTemplate(blankPage);
   blankPage.template = tpl;
@@ -7263,16 +7461,32 @@ function createBlankPageElement(blankPage, refPageNumber) {
   wrapper.dataset.template = tpl;
   wrapper.dataset.blankId = blankPage.id;
   wrapper.dataset.afterPage = String(blankPage.afterPage);
-  wrapper.dataset.pageLabel = blankPage.title || `Notes (p. ${blankPage.afterPage})`;
+  wrapper.dataset.pageLabel = blankPage.title || `Page ${blankPage.afterPage}+`;
 
-  const size = getPdfPageSize(refPageNumber) || { width: 612, height: 792 };
+  const size = getPdfPageSize(refPageNumber) || { width: 595.28, height: 841.89 };
   const availableWidth = getPageAvailableWidth();
   const cssScale = (availableWidth / size.width) * state.zoom;
-  wrapper.style.width = `${size.width * cssScale}px`;
-  wrapper.style.height = `${Math.max(460, size.height * cssScale)}px`;
+  const viewportWidth = size.width * cssScale;
+  const viewportHeight = size.height * cssScale;
+  const outputScale = Math.min(window.devicePixelRatio || 1, 1.75);
+
+  wrapper.style.width = `${viewportWidth}px`;
+  wrapper.style.height = `${viewportHeight}px`;
+  wrapper.style.aspectRatio = "auto";
   wrapper.style.minHeight = "0";
   wrapper.style.marginInline = "auto";
 
+  // Render an identical crisp PDF-style canvas sheet so inserted blank/lined/dotted
+  // pages match existing notebook pages 1:1 across Light, Dark, Dim, Sepia & Navy modes
+  const paperCanvas = document.createElement("canvas");
+  paperCanvas.className = "pdf-canvas blank-page-canvas";
+  paperCanvas.width = Math.max(1, Math.floor(viewportWidth * outputScale));
+  paperCanvas.height = Math.max(1, Math.floor(viewportHeight * outputScale));
+  paperCanvas.style.width = `${viewportWidth}px`;
+  paperCanvas.style.height = `${viewportHeight}px`;
+  renderBlankTemplateToCanvas(paperCanvas, tpl, size.width, size.height);
+
+  // Floating hover-only controls (invisible unless hovered/focused)
   const header = document.createElement("div");
   header.className = "blank-page-header";
 
@@ -7283,7 +7497,7 @@ function createBlankPageElement(blankPage, refPageNumber) {
   titleInput.placeholder = "Page title…";
   titleInput.addEventListener("input", () => {
     blankPage.title = titleInput.value;
-    wrapper.dataset.pageLabel = blankPage.title || `Notes (p. ${blankPage.afterPage})`;
+    wrapper.dataset.pageLabel = blankPage.title || `Page ${blankPage.afterPage}+`;
     persistBlankPages();
   });
 
@@ -7304,6 +7518,7 @@ function createBlankPageElement(blankPage, refPageNumber) {
     blankPage.ruled = nextTpl === "lined";
     wrapper.dataset.template = nextTpl;
     ruleBtn.textContent = tplLabels[nextTpl];
+    renderBlankTemplateToCanvas(paperCanvas, nextTpl, size.width, size.height);
     persistBlankPages();
   });
 
@@ -7318,7 +7533,10 @@ function createBlankPageElement(blankPage, refPageNumber) {
     persistBlankPages();
     setPageStrokes(`b-${blankPage.id}`, []);
     setPageTextNotes(`b-${blankPage.id}`, []);
+    state.pageObserver?.unobserve(wrapper);
     wrapper.remove();
+    updatePageIndicatorDisplay(state.currentPage);
+    scheduleProgressSave();
     showToast("Removed blank page.");
   });
 
@@ -7331,7 +7549,7 @@ function createBlankPageElement(blankPage, refPageNumber) {
   const textarea = document.createElement("textarea");
   textarea.className = "blank-page-textarea";
   textarea.dir = "auto";
-  textarea.placeholder = "Write your notes, reflections, or translations here… (Switch to Draw mode to sketch)";
+  textarea.placeholder = "";
   textarea.value = blankPage.content || "";
   textarea.addEventListener("input", () => {
     blankPage.content = textarea.value;
@@ -7339,7 +7557,7 @@ function createBlankPageElement(blankPage, refPageNumber) {
   });
 
   body.appendChild(textarea);
-  wrapper.append(header, body);
+  wrapper.append(paperCanvas, body, header);
   renderDrawLayerForPage(`b-${blankPage.id}`, wrapper);
   renderTextNotesForPage(`b-${blankPage.id}`, wrapper);
   return wrapper;
@@ -7374,11 +7592,14 @@ function insertBlankPageAfterCurrent({ template = "blank", title = "" } = {}) {
   } else {
     els.pdfPages.appendChild(el);
   }
+  state.pageObserver?.observe(el);
+  updatePageIndicatorDisplay(afterPage, el);
+  scheduleProgressSave();
   el.scrollIntoView({ behavior: "smooth", block: "start" });
   window.setTimeout(() => {
     if (!state.drawMode) el.querySelector(".blank-page-textarea")?.focus();
   }, 260);
-  showToast(`Inserted blank notebook page after page ${afterPage}.`, { kind: "success" });
+  showToast(`Inserted blank notebook page after page ${afterPage} (${getTotalStudyPageCount()} pages total).`, { kind: "success" });
 }
 
 // --- 3. Two-Page Spread & Continuous Flow Paper Modes ---
@@ -7602,10 +7823,40 @@ els.drawToolbar?.querySelectorAll("[data-tool]").forEach((btn) => {
   });
 });
 
+function applyColorToActiveTextNote(hexColor) {
+  const color = String(hexColor || "").trim();
+  if (!color || !state.editingTextNoteId) return;
+  const activeBox = document.querySelector(`.pdf-text-note[data-note-id="${state.editingTextNoteId}"]`);
+  if (!activeBox) return;
+  const contentEl = activeBox.querySelector(".pdf-text-note-content");
+  const colorInput = activeBox.querySelector(".pdf-text-note-color-input");
+  const pageEl = activeBox.closest(".pdf-page");
+  const pageId = pageEl?.querySelector(":scope > .draw-layer")?.dataset.drawPageId;
+  if (contentEl) {
+    contentEl.style.setProperty("color", color, "important");
+    contentEl.style.caretColor = color;
+  }
+  if (colorInput && /^#[0-9a-f]{6}$/i.test(color)) {
+    colorInput.value = color;
+  }
+  if (pageId) {
+    const notes = getPageTextNotes(pageId);
+    const target = notes.find((n) => n.id === state.editingTextNoteId);
+    if (target) {
+      target.color = color;
+      persistTextNotes();
+    }
+  }
+}
+
 els.drawToolbar?.querySelectorAll("[data-color]").forEach((btn) => {
+  btn.addEventListener("pointerdown", (e) => {
+    if (state.editingTextNoteId) e.preventDefault();
+  });
   btn.addEventListener("click", () => {
     state.drawColor = btn.dataset.color || "#facc15";
     if (state.drawTool === "eraser") state.drawTool = "highlight";
+    applyColorToActiveTextNote(state.drawColor);
     syncDrawModeUi();
   });
 });
@@ -7844,6 +8095,10 @@ newNotebookEls.form?.addEventListener("submit", async (event) => {
 
   const pdfBytes = buildBlankPdfBytes({ pageCount, template: selectedNotebookTemplate });
   const file = new File([pdfBytes], safeName, { type: "application/pdf" });
+  selectedInsertTemplate = selectedNotebookTemplate || "blank";
+  addPageEls.form?.querySelectorAll("[data-insert-template]").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.insertTemplate === selectedInsertTemplate);
+  });
 
   closeNewNotebookModal();
   if (newNotebookEls.titleInput) newNotebookEls.titleInput.value = "";
@@ -7913,7 +8168,7 @@ els.drawNavGroup?.querySelectorAll("[data-draw-nav]").forEach((btn) => {
     state.drawInteractMode = btn.dataset.drawNav === "interact";
     syncDrawModeUi();
     showToast(
-      state.drawInteractMode ? "Interact mode: draw & write (scroll locked)" : "Scroll mode: scroll pages freely",
+      state.drawInteractMode ? "Interact mode: draw & write (wheel/trackpad still scrolls)" : "Scroll mode: touch & scroll pages freely",
       { duration: 1400 },
     );
   });
@@ -7983,14 +8238,14 @@ function drawSvgItemsToCanvas(ctx, items, width, height) {
     ctx.lineJoin = "round";
 
     if (item.tool === "line") {
-      ctx.globalAlpha = 0.92;
+      ctx.globalAlpha = 1.0;
       ctx.lineWidth = Number(item.width || 2.8) * strokeScale;
       ctx.beginPath();
       ctx.moveTo(item.x1 * sx, item.y1 * sy);
       ctx.lineTo(item.x2 * sx, item.y2 * sy);
       ctx.stroke();
     } else if (item.tool === "arrow") {
-      ctx.globalAlpha = 0.92;
+      ctx.globalAlpha = 1.0;
       ctx.lineWidth = Number(item.width || 2.8) * strokeScale;
       const x1 = item.x1 * sx, y1 = item.y1 * sy, x2 = item.x2 * sx, y2 = item.y2 * sy;
       ctx.beginPath();
@@ -8058,12 +8313,12 @@ function drawSvgItemsToCanvas(ctx, items, width, height) {
       ctx.lineWidth = Number(item.width || 2.6) * strokeScale;
       ctx.stroke();
     } else if (item.tool === "qalam" && Array.isArray(item.points) && item.points.length) {
-      ctx.globalAlpha = 0.94;
+      ctx.globalAlpha = 1.0;
       const path2d = new Path2D(buildQalamRibbonD(item.points, item.width || 9.5, item.nibAngle || 38));
       ctx.scale(sx, sy);
       ctx.fill(path2d);
     } else if (Array.isArray(item.points) && item.points.length) {
-      ctx.globalAlpha = item.tool === "highlight" ? 0.36 : 0.92;
+      ctx.globalAlpha = item.tool === "highlight" ? 0.42 : 1.0;
       ctx.lineWidth = Number(item.width || (item.tool === "highlight" ? 18 : 2.8)) * strokeScale;
       ctx.beginPath();
       item.points.forEach(([px, py], idx) => {
@@ -8114,8 +8369,7 @@ function drawTextNotesToCanvas(ctx, notes, width, height) {
     }
 
     // Merged seamlessly onto the page without box border or background fill
-
-    ctx.fillStyle = "#1c1826";
+    ctx.fillStyle = note.color || "#1c1826";
     ctx.textBaseline = "top";
     ctx.direction = isRtl ? "rtl" : "ltr";
     ctx.textAlign = isRtl ? "right" : "left";
@@ -8203,6 +8457,189 @@ function buildJpegPagesPdfBytes(jpegPages) {
   return out;
 }
 
+function getSavedMeaningsForExportPage(pageNumber) {
+  const docName = state.pdfFile?.name || "";
+  return state.dictionary
+    .filter((entry) =>
+      Number(entry.pageNumber) === Number(pageNumber)
+      && (entry.translation || entry.meaning)
+      && (!entry.documentName || !docName || entry.documentName === docName),
+    )
+    .sort((a, b) => Number(a.bboxRatio?.y0 || 0) - Number(b.bboxRatio?.y0 || 0));
+}
+
+function wrapCanvasLines(ctx, text, maxWidth) {
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+  const lines = [];
+  let current = "";
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function drawSavedMeaningsToCanvas(ctx, meanings, pageOffsetX, pageW, pageH, marginW) {
+  if (!meanings.length) return;
+  const scale = pageW / 800;
+
+  // 1. Subtle margin gutter background + divider
+  ctx.save();
+  ctx.fillStyle = "#f7f5f0";
+  ctx.fillRect(0, 0, marginW, pageH);
+  ctx.strokeStyle = "#dfd9cc";
+  ctx.lineWidth = Math.max(1, 1.5 * scale);
+  ctx.beginPath();
+  ctx.moveTo(marginW - 0.5, 0);
+  ctx.lineTo(marginW - 0.5, pageH);
+  ctx.stroke();
+
+  const cardPad = Math.round(10 * scale);
+  const cardMarginX = Math.round(12 * scale);
+  const cardW = Math.max(120, marginW - cardMarginX * 2);
+  const wordFontPx = Math.max(12, Math.round(15 * scale));
+  const meaningFontPx = Math.max(11, Math.round(12.5 * scale));
+  const lineGap = Math.round(meaningFontPx * 1.38);
+  let lastBottomY = Math.round(14 * scale);
+
+  for (const entry of meanings) {
+    const label = String(entry.translation || entry.meaning || "").trim();
+    if (!label) continue;
+    const wordText = String(entry.vocalizedForm || entry.word || "").trim();
+    const box = entry.bboxRatio;
+
+    // Draw word underline directly on the PDF page
+    let anchorY = lastBottomY;
+    if (box) {
+      const ux0 = pageOffsetX + Number(box.x0) * pageW;
+      const uy0 = Number(box.y0) * pageH;
+      const uw = Math.max(4, (Number(box.x1) - Number(box.x0)) * pageW);
+      const uh = Math.max(4, (Number(box.y1) - Number(box.y0)) * pageH);
+      anchorY = uy0;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(45, 138, 92, 0.14)";
+      ctx.fillRect(ux0, uy0, uw, uh);
+      ctx.strokeStyle = "rgba(33, 118, 76, 0.85)";
+      ctx.lineWidth = Math.max(1.5, 2.2 * scale);
+      ctx.beginPath();
+      ctx.moveTo(ux0, uy0 + uh);
+      ctx.lineTo(ux0 + uw, uy0 + uh);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Measure wrapped meaning lines for margin card
+    ctx.font = `500 ${meaningFontPx}px "Noto Naskh Arabic", Inter, sans-serif`;
+    const meaningLines = wrapCanvasLines(ctx, label, cardW - cardPad * 2).slice(0, 4);
+    const cardH = cardPad * 2 + Math.round(wordFontPx * 1.45) + meaningLines.length * lineGap + Math.round(4 * scale);
+    const placedY = Math.min(Math.max(anchorY, lastBottomY + Math.round(8 * scale)), Math.max(lastBottomY, pageH - cardH - Math.round(10 * scale)));
+    lastBottomY = placedY + cardH;
+
+    // Draw subtle connector line from card to word
+    if (box) {
+      const targetX = pageOffsetX + Number(box.x0) * pageW;
+      const targetY = Number(box.y0) * pageH + ((Number(box.y1) - Number(box.y0)) * pageH) / 2;
+      ctx.save();
+      ctx.strokeStyle = "rgba(33, 118, 76, 0.32)";
+      ctx.lineWidth = Math.max(1, 1.2 * scale);
+      ctx.setLineDash([4 * scale, 4 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(cardMarginX + cardW, placedY + Math.min(cardH / 2, 22 * scale));
+      ctx.lineTo(targetX, targetY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Draw margin card
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#d9d2c4";
+    ctx.lineWidth = Math.max(1, 1.2 * scale);
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") {
+      ctx.roundRect(cardMarginX, placedY, cardW, cardH, Math.round(8 * scale));
+    } else {
+      ctx.rect(cardMarginX, placedY, cardW, cardH);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    const wordIsRtl = isArabicText(wordText);
+    ctx.fillStyle = "#184e35";
+    ctx.font = `700 ${wordFontPx}px "Noto Naskh Arabic", Amiri, Inter, sans-serif`;
+    ctx.direction = wordIsRtl ? "rtl" : "ltr";
+    ctx.textAlign = wordIsRtl ? "right" : "left";
+    ctx.textBaseline = "top";
+    const wordX = wordIsRtl ? cardMarginX + cardW - cardPad : cardMarginX + cardPad;
+    ctx.fillText(wordText, wordX, placedY + cardPad, cardW - cardPad * 2);
+
+    const meaningIsRtl = isArabicText(label);
+    ctx.fillStyle = "#26232f";
+    ctx.font = `500 ${meaningFontPx}px "Noto Naskh Arabic", Inter, sans-serif`;
+    ctx.direction = meaningIsRtl ? "rtl" : "ltr";
+    ctx.textAlign = meaningIsRtl ? "right" : "left";
+    const mX = meaningIsRtl ? cardMarginX + cardW - cardPad : cardMarginX + cardPad;
+    const mStartY = placedY + cardPad + Math.round(wordFontPx * 1.45);
+    meaningLines.forEach((line, idx) => {
+      ctx.fillText(line, mX, mStartY + idx * lineGap, cardW - cardPad * 2);
+    });
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+async function canvasToJpegUint8Array(canvas, quality = 0.96) {
+  if (typeof canvas.convertToBlob === "function") {
+    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  if (typeof canvas.toBlob === "function") {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (blob) return new Uint8Array(await blob.arrayBuffer());
+  }
+  return dataUrlToUint8Array(canvas.toDataURL("image/jpeg", quality));
+}
+
+async function fetchServerPageImageForExport(pageNumber, targetWidth = 2100) {
+  const pageSize = getPdfPageSize(pageNumber) || { width: 595.28, height: 841.89 };
+  const scale = clampNumber(targetWidth / Math.max(1, pageSize.width), 1.0, 3.6);
+  const url = `${PDF_SERVER_API}/${encodeURIComponent(state.serverPdfSession)}/page/${pageNumber}?scale=${encodeURIComponent(scale.toFixed(3))}`;
+  const resp = await apiFetch(url, { cache: "force-cache" });
+  if (!resp.ok) throw new Error(`Could not render page ${pageNumber} (${resp.status}).`);
+  const blob = await resp.blob();
+  if (typeof createImageBitmap === "function") {
+    return { bitmap: await createImageBitmap(blob), close: (b) => b.close?.() };
+  }
+  const decoded = await decodeImageBlob(blob);
+  return { bitmap: decoded.source, close: decoded.cleanup };
+}
+
+async function renderPdfJsPageOffscreenForExport(pageNumber, scratchCanvas, targetWidth = 2100) {
+  const page = await state.pdfDocument.getPage(pageNumber);
+  const unscaled = page.getViewport({ scale: 1 });
+  const scale = clampNumber(targetWidth / Math.max(1, unscaled.width), 1.0, 3.6);
+  const viewport = page.getViewport({ scale });
+  const w = Math.max(1, Math.round(viewport.width));
+  const h = Math.max(1, Math.round(viewport.height));
+  if (scratchCanvas.width !== w || scratchCanvas.height !== h) {
+    scratchCanvas.width = w;
+    scratchCanvas.height = h;
+  }
+  const ctx = scratchCanvas.getContext("2d", { alpha: false });
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+  await page.render({ canvas: null, canvasContext: ctx, viewport }).promise;
+  page.cleanup?.();
+  return { width: w, height: h };
+}
+
 async function exportAnnotatedPdf() {
   if (!state.pdfBackend) {
     showToast("Open a PDF or notebook first.", { kind: "warning" });
@@ -8211,96 +8648,163 @@ async function exportAnnotatedPdf() {
   const pageElements = [...els.pdfPages.querySelectorAll(".pdf-page")];
   if (!pageElements.length) return;
 
-  showToast(`Exporting ${pageElements.length} pages to PDF…`, { persistent: true });
-  const jpegPages = [];
+  const totalPages = pageElements.length;
+  const EXPORT_PAGE_W = 2100;
+  const jpegPages = new Array(totalPages);
+
+  // Reuse 2 offscreen canvases across the entire export (zero DOM mutation, zero GC thrash)
+  const workCanvas = document.createElement("canvas");
+  const scratchCanvas = document.createElement("canvas");
+
+  // 4-way parallel sliding prefetch for server-rendered PDFs (skips /text & DOM layers)
+  const serverPrefetchMap = new Map();
+  const SERVER_PREFETCH_WINDOW = 4;
+  const queueServerPrefetch = (startIdx) => {
+    if (state.pdfBackend !== "server" || !state.serverPdfSession) return;
+    let queued = 0;
+    for (let j = startIdx; j < totalPages && queued < SERVER_PREFETCH_WINDOW; j += 1) {
+      const el = pageElements[j];
+      if (el.classList.contains("blank-note-page")) continue;
+      if (el.dataset.rendered === "true" && el.querySelector("canvas")) continue;
+      const pNum = Number(el.dataset.pageNumber);
+      if (!Number.isFinite(pNum) || serverPrefetchMap.has(pNum)) continue;
+      serverPrefetchMap.set(pNum, fetchServerPageImageForExport(pNum, EXPORT_PAGE_W));
+      queued += 1;
+    }
+  };
+
+  showToast(`Exporting 0 / ${totalPages} (0%)…`, { persistent: true });
+  let lastProgressAt = performance.now();
 
   try {
-    for (let idx = 0; idx < pageElements.length; idx += 1) {
+    queueServerPrefetch(0);
+
+    for (let idx = 0; idx < totalPages; idx += 1) {
+      queueServerPrefetch(idx + 1);
+      const now = performance.now();
+      if (idx === 0 || idx === totalPages - 1 || now - lastProgressAt > 180) {
+        const pct = Math.round(((idx + 1) / totalPages) * 100);
+        showToast(`Exporting ${idx + 1} / ${totalPages} (${pct}%)…`, { persistent: true });
+        lastProgressAt = now;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+
       const el = pageElements[idx];
       const isBlank = el.classList.contains("blank-note-page");
-      let canvas;
-      let pageId;
+      let hasAnnotations = false;
 
       if (isBlank) {
         const blankId = el.dataset.blankId;
-        pageId = `b-${blankId}`;
+        const pageId = `b-${blankId}`;
         const blankPage = getBookBlankPages().find((p) => p.id === blankId) || { template: el.dataset.template || "blank", content: "" };
         const tpl = getBlankPageTemplate(blankPage);
+        const refSize = getPdfPageSize(Number(blankPage.afterPage || 1)) || { width: 595.28, height: 841.89 };
+        const blankH = Math.max(400, Math.round((refSize.height / Math.max(1, refSize.width)) * EXPORT_PAGE_W));
 
-        canvas = document.createElement("canvas");
-        canvas.width = 1240;
-        canvas.height = 1754;
-        const ctx = canvas.getContext("2d", { alpha: false });
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        if (tpl === "lined") {
-          ctx.strokeStyle = "rgba(109, 67, 192, 0.22)";
-          ctx.lineWidth = 1.5;
-          for (let y = 120; y < canvas.height - 80; y += 54) {
-            ctx.beginPath();
-            ctx.moveTo(72, y);
-            ctx.lineTo(canvas.width - 72, y);
-            ctx.stroke();
-          }
-        } else if (tpl === "dotted") {
-          ctx.fillStyle = "rgba(109, 67, 192, 0.34)";
-          for (let y = 96; y < canvas.height - 72; y += 44) {
-            for (let x = 72; x < canvas.width - 72; x += 44) {
-              ctx.beginPath();
-              ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
+        if (workCanvas.width !== EXPORT_PAGE_W || workCanvas.height !== blankH) {
+          workCanvas.width = EXPORT_PAGE_W;
+          workCanvas.height = blankH;
         }
+        renderBlankTemplateToCanvas(workCanvas, tpl, refSize.width, refSize.height);
+        const ctx = workCanvas.getContext("2d", { alpha: false });
 
         const typedText = String(blankPage.content || "").trim();
         if (typedText) {
+          hasAnnotations = true;
+          ctx.save();
           ctx.fillStyle = "#1f1c26";
           ctx.font = '500 28px "Noto Naskh Arabic", "Noto Sans Arabic", Inter, sans-serif';
           const isRtl = isArabicText(typedText);
           ctx.direction = isRtl ? "rtl" : "ltr";
           ctx.textAlign = isRtl ? "right" : "left";
           ctx.textBaseline = "top";
-          const tx = isRtl ? canvas.width - 84 : 84;
+          const tx = isRtl ? workCanvas.width - 84 : 84;
           typedText.split(/\r?\n/).forEach((line, li) => {
-            ctx.fillText(line, tx, 92 + li * 54, canvas.width - 168);
+            ctx.fillText(line, tx, 92 + li * 54, workCanvas.width - 168);
           });
+          ctx.restore();
         }
 
-        drawSvgItemsToCanvas(ctx, getPageStrokes(pageId), canvas.width, canvas.height);
-        drawTextNotesToCanvas(ctx, getPageTextNotes(pageId), canvas.width, canvas.height);
+        const strokes = getPageStrokes(pageId);
+        const notes = getPageTextNotes(pageId);
+        if (strokes.length || notes.length) hasAnnotations = true;
+        drawSvgItemsToCanvas(ctx, strokes, workCanvas.width, workCanvas.height);
+        drawTextNotesToCanvas(ctx, notes, workCanvas.width, workCanvas.height);
       } else {
         const pageNumber = Number(el.dataset.pageNumber);
-        pageId = `p-${pageNumber}`;
-        if (el.dataset.rendered !== "true") {
-          await renderPdfPage(pageNumber, el);
+        const pageId = `p-${pageNumber}`;
+        const strokes = getPageStrokes(pageId);
+        const notes = getPageTextNotes(pageId);
+        const pageMeanings = getSavedMeaningsForExportPage(pageNumber);
+        hasAnnotations = Boolean(strokes.length || notes.length || pageMeanings.length);
+
+        const domCanvas = el.dataset.rendered === "true" ? el.querySelector("canvas") : null;
+        let srcDrawable = domCanvas && domCanvas.width >= EXPORT_PAGE_W * 0.9 ? domCanvas : null;
+        let cleanupSrc = null;
+
+        if (!srcDrawable) {
+          if (state.pdfBackend === "server" && state.serverPdfSession) {
+            const fetched = await (serverPrefetchMap.get(pageNumber) || fetchServerPageImageForExport(pageNumber, EXPORT_PAGE_W));
+            serverPrefetchMap.delete(pageNumber);
+            srcDrawable = fetched.bitmap;
+            cleanupSrc = () => fetched.close(fetched.bitmap);
+          } else if (state.pdfDocument) {
+            await renderPdfJsPageOffscreenForExport(pageNumber, scratchCanvas, EXPORT_PAGE_W);
+            srcDrawable = scratchCanvas;
+          } else {
+            await renderPdfPage(pageNumber, el);
+            srcDrawable = el.querySelector("canvas");
+          }
         }
-        const srcCanvas = el.querySelector("canvas");
-        if (!srcCanvas) continue;
 
-        canvas = document.createElement("canvas");
-        canvas.width = srcCanvas.width;
-        canvas.height = srcCanvas.height;
-        const ctx = canvas.getContext("2d", { alpha: false });
+        if (!srcDrawable) continue;
+
+        const srcW = srcDrawable.width || EXPORT_PAGE_W;
+        const srcH = srcDrawable.height || Math.round(EXPORT_PAGE_W * 1.414);
+        const scaleDown = srcW > EXPORT_PAGE_W ? EXPORT_PAGE_W / srcW : 1;
+        const pageW = Math.max(1, Math.round(srcW * scaleDown));
+        const pageH = Math.max(1, Math.round(srcH * scaleDown));
+        const marginW = pageMeanings.length ? Math.round(pageW * 0.3) : 0;
+
+        if (workCanvas.width !== pageW + marginW || workCanvas.height !== pageH) {
+          workCanvas.width = pageW + marginW;
+          workCanvas.height = pageH;
+        }
+        const ctx = workCanvas.getContext("2d", { alpha: false });
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(srcCanvas, 0, 0);
+        ctx.fillRect(0, 0, workCanvas.width, workCanvas.height);
+        ctx.drawImage(srcDrawable, marginW, 0, pageW, pageH);
+        if (cleanupSrc) cleanupSrc();
 
-        drawSvgItemsToCanvas(ctx, getPageStrokes(pageId), canvas.width, canvas.height);
-        drawTextNotesToCanvas(ctx, getPageTextNotes(pageId), canvas.width, canvas.height);
+        if (strokes.length || notes.length) {
+          ctx.save();
+          ctx.translate(marginW, 0);
+          if (strokes.length) drawSvgItemsToCanvas(ctx, strokes, pageW, pageH);
+          if (notes.length) drawTextNotesToCanvas(ctx, notes, pageW, pageH);
+          ctx.restore();
+        }
+        if (pageMeanings.length) {
+          drawSavedMeaningsToCanvas(ctx, pageMeanings, marginW, pageW, pageH, marginW);
+        }
       }
 
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-      jpegPages.push({
-        jpegBytes: dataUrlToUint8Array(dataUrl),
-        widthPx: canvas.width,
-        heightPx: canvas.height,
-      });
+      const jpegBytes = await canvasToJpegUint8Array(workCanvas, 0.96);
+      jpegPages[idx] = {
+        jpegBytes,
+        widthPx: workCanvas.width,
+        heightPx: workCanvas.height,
+      };
     }
 
-    if (!jpegPages.length) throw new Error("No pages were available to export.");
-    const pdfBytes = buildJpegPagesPdfBytes(jpegPages);
+    workCanvas.width = 1;
+    workCanvas.height = 1;
+    scratchCanvas.width = 1;
+    scratchCanvas.height = 1;
+    const finalJpegPages = jpegPages.filter(Boolean);
+    if (!finalJpegPages.length) throw new Error("No pages were available to export.");
+    const pdfBytes = buildJpegPagesPdfBytes(finalJpegPages);
     const baseName = (state.pdfFile?.name || "mutalaah-notebook").replace(/\.pdf$/i, "");
     const suggestedName = `${baseName}-exported.pdf`;
 
@@ -8361,6 +8865,7 @@ els.drawDashedToggle?.addEventListener("click", () => {
 els.drawCustomColorInput?.addEventListener("input", () => {
   state.drawColor = els.drawCustomColorInput.value || "#1e293b";
   if (state.drawTool === "eraser") state.drawTool = "pen";
+  applyColorToActiveTextNote(state.drawColor);
   syncDrawModeUi();
 });
 
@@ -9907,10 +10412,14 @@ function positionToolbarPopover(trigger, popover) {
     top = Math.max(bounds.top + 8, bounds.bottom - maxHeight - 8);
   }
 
+  const toolbarRect = trigger.closest(".reader-toolbar")?.getBoundingClientRect();
+  const offsetTop = toolbarRect ? toolbarRect.top : 0;
+  const offsetLeft = toolbarRect ? toolbarRect.left : 0;
+
   Object.assign(popover.style, {
     position: "fixed",
-    top: `${Math.round(top)}px`,
-    left: `${Math.round(left)}px`,
+    top: `${Math.round(top - offsetTop)}px`,
+    left: `${Math.round(left - offsetLeft)}px`,
     right: "auto",
     width: `${Math.round(width)}px`,
     minWidth: "0",
@@ -10308,6 +10817,7 @@ function applyWheelColorToDraw() {
   const [r, g, b] = hsvToRgb(wheelState.h, wheelState.s, wheelState.v);
   state.drawColor = rgbToHex(r, g, b);
   if (state.drawTool === "eraser") state.drawTool = "pen";
+  applyColorToActiveTextNote(state.drawColor);
   updateColorWheelCursorUi();
   syncDrawModeUi();
 }
@@ -10374,6 +10884,7 @@ function isAnyModalOpen() {
     document.querySelector("#coverPickerBackdrop"),
     document.querySelector("#addPageBackdrop"),
     document.querySelector("#themePickerBackdrop"),
+    document.querySelector("#reviewBackdrop"),
   ].some((el) => el && !el.classList.contains("is-hidden"));
 }
 
@@ -10412,6 +10923,11 @@ window.addEventListener("keydown", (event) => {
     }
     if (isTyping) {
       activeEl?.blur?.();
+      return;
+    }
+    const reviewBd = document.querySelector("#reviewBackdrop");
+    if (reviewBd && !reviewBd.classList.contains("is-hidden")) {
+      closeReviewSession();
       return;
     }
     if (sentenceEls.backdrop && !sentenceEls.backdrop.classList.contains("is-hidden")) {
@@ -10611,94 +11127,564 @@ document.querySelector("#emptyOpenQuranBtn")?.addEventListener("click", openQura
 
 
 
-// --- Lightweight spaced-repetition review for saved vocabulary ---
-let reviewQueue = [];
-let reviewCursor = 0;
-let reviewRevealed = false;
+// --- Full-Fledged Spaced-Repetition & Active Recall Review Studio ---
+const reviewStudio = {
+  queue: [],
+  cursor: 0,
+  mode: "flashcard", // "flashcard" | "quiz" | "type"
+  scope: "due",      // "due" | "all" | "current-book" | "quran" | "weak"
+  reverse: false,
+  revealed: false,
+  quizAnswered: false,
+  typeChecked: false,
+  isPracticeMode: false,
+  sessionCounts: { again: 0, hard: 0, good: 0, easy: 0 },
+  missedIds: new Set(),
+};
+
+function updateDictionaryReviewBadge() {
+  const btn = document.querySelector("#reviewDictionaryButton");
+  if (!btn) return;
+  const stats = getReviewStats(state.dictionary);
+  if (!stats.total) {
+    btn.textContent = "Review Vocabulary";
+  } else if (stats.due > 0) {
+    btn.textContent = `Review Vocabulary · ${stats.due} due`;
+  } else {
+    btn.textContent = `Practice Vocabulary · ${stats.total} saved`;
+  }
+}
+
+function formatEntryMorphologySummary(entry) {
+  const parts = [];
+  const m = entry?.arabicMorphology;
+  if (m && typeof m === "object") {
+    if (m.root) parts.push(`Root: ${m.root}`);
+    if (m.pattern) parts.push(`Pattern: ${m.pattern}`);
+    if (m.form) parts.push(`Form: ${m.form}`);
+    if (m.tense) parts.push(m.tense);
+    if (m.past || m.present) parts.push([m.past, m.present, m.imperative].filter(Boolean).join(" / "));
+    if (m.plural) parts.push(`Pl: ${m.plural}`);
+    if (m.singular && m.plural) parts.push(`Sg: ${m.singular}`);
+  }
+  if (entry?.partOfSpeech) parts.push(entry.partOfSpeech);
+  if (entry?.grammarLabel) parts.push(entry.grammarLabel);
+  if (entry?.pronunciation) parts.push(entry.pronunciation);
+  return parts.filter(Boolean).join(" · ");
+}
+
+function refreshReviewStatsBar() {
+  const stats = getReviewStats(state.dictionary);
+  const daily = getDailyReviewStats();
+  const setTxt = (id, val) => {
+    const el = document.querySelector(id);
+    if (el) el.textContent = String(val);
+  };
+  setTxt("#reviewStatDue", stats.due);
+  setTxt("#reviewStatMastered", stats.mastered);
+  setTxt("#reviewStatToday", daily.reviewedToday);
+  setTxt("#reviewStatStreak", daily.streak);
+  updateDictionaryReviewBadge();
+}
+
+function buildReviewQueueForScope(scope, { customEntries = null } = {}) {
+  if (Array.isArray(customEntries)) {
+    reviewStudio.queue = [...customEntries];
+    reviewStudio.isPracticeMode = true;
+    return;
+  }
+  const currentDocName = state.pdfFile?.name || "";
+  const list = filterReviewEntries(state.dictionary, {
+    scope,
+    currentDocName,
+    isQuranFn: (e) => (typeof isQuranEntry === "function" ? isQuranEntry(e) : e?.sourceKind === "quran"),
+  });
+  if (scope === "due" && !list.length && state.dictionary.length) {
+    reviewStudio.queue = getPracticeEntries(state.dictionary);
+    reviewStudio.isPracticeMode = true;
+    showToast("All caught up! Starting free practice across your saved words.", { duration: 2200 });
+  } else {
+    reviewStudio.queue = list;
+    reviewStudio.isPracticeMode = scope !== "due";
+  }
+}
+
+function syncReviewControlsUi() {
+  document.querySelectorAll("#reviewModeTabs [data-review-mode]").forEach((tab) => {
+    const active = tab.dataset.reviewMode === reviewStudio.mode;
+    tab.classList.toggle("is-active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+  const scopeSel = document.querySelector("#reviewScopeSelect");
+  if (scopeSel && scopeSel.value !== reviewStudio.scope) scopeSel.value = reviewStudio.scope;
+  const revBtn = document.querySelector("#reviewReverseToggle");
+  if (revBtn) {
+    revBtn.classList.toggle("is-active", reviewStudio.reverse);
+    revBtn.setAttribute("aria-pressed", String(reviewStudio.reverse));
+  }
+}
 
 function closeReviewSession() {
-  document.querySelector("#reviewBackdrop")?.classList.add("is-hidden");
-  reviewQueue = [];
-  reviewCursor = 0;
-  reviewRevealed = false;
+  const backdrop = document.querySelector("#reviewBackdrop");
+  backdrop?.classList.add("is-hidden");
+  backdrop?.setAttribute("aria-hidden", "true");
+  reviewStudio.queue = [];
+  reviewStudio.cursor = 0;
+  reviewStudio.revealed = false;
+  reviewStudio.quizAnswered = false;
+  reviewStudio.typeChecked = false;
+  updateDictionaryReviewBadge();
+}
+
+function populateAnswerDetails(entry) {
+  const meaningEl = document.querySelector("#reviewMeaning");
+  const transEl = document.querySelector("#reviewTranslation");
+  const morphBlock = document.querySelector("#reviewMorphBlock");
+  const morphEl = document.querySelector("#reviewMorph");
+  const exBlock = document.querySelector("#reviewExampleBlock");
+  const exEl = document.querySelector("#reviewExample");
+  const transBlock = document.querySelector("#reviewTranslationBlock");
+  const meaningBlock = document.querySelector("#reviewMeaningBlock");
+
+  const wordText = entry.vocalizedForm || entry.word || entry.lemma || "";
+  if (reviewStudio.reverse) {
+    if (transBlock?.querySelector("small")) transBlock.querySelector("small").textContent = "Target Word";
+    setDirectionalText(transEl, wordText);
+    if (meaningBlock?.querySelector("small")) meaningBlock.querySelector("small").textContent = "Meaning";
+    setDirectionalText(meaningEl, entry.meaning || entry.translation || "");
+  } else {
+    if (transBlock?.querySelector("small")) transBlock.querySelector("small").textContent = "Translation";
+    setDirectionalText(transEl, entry.translation || "—");
+    if (meaningBlock?.querySelector("small")) meaningBlock.querySelector("small").textContent = "Meaning";
+    setDirectionalText(meaningEl, entry.meaning || "—");
+  }
+
+  const morphText = formatEntryMorphologySummary(entry);
+  if (morphBlock && morphEl) {
+    morphBlock.classList.toggle("is-hidden", !morphText);
+    if (morphText) setDirectionalText(morphEl, morphText);
+  }
+  const exText = Array.isArray(entry.examples) && entry.examples.length ? String(entry.examples[0] || "").trim() : "";
+  if (exBlock && exEl) {
+    exBlock.classList.toggle("is-hidden", !exText);
+    if (exText) setDirectionalText(exEl, exText);
+  }
+
+  const previews = previewIntervals(entry);
+  for (const rating of ["again", "hard", "good", "easy"]) {
+    const el = document.querySelector(`[data-grade-interval="${rating}"]`);
+    if (el) el.textContent = previews[rating] || "";
+  }
+}
+
+function renderReviewSummary() {
+  renderDictionary();
+  refreshReviewStatsBar();
+
+  const bodyEl = document.querySelector("#reviewBody");
+  const headerEl = document.querySelector(".review-card-header");
+  const grades = document.querySelector("#reviewGradeButtons");
+  const completeEl = document.querySelector("#reviewComplete");
+  const completeHeading = document.querySelector("#reviewCompleteHeading");
+  const completeText = document.querySelector("#reviewCompleteText");
+  const summaryGrid = document.querySelector("#reviewSummaryGrid");
+  const missedBtn = document.querySelector("#reviewMissedButton");
+  const fill = document.querySelector("#reviewProgressFill");
+
+  bodyEl?.classList.add("is-hidden");
+  headerEl?.classList.add("is-hidden");
+  grades?.classList.add("is-hidden");
+  completeEl?.classList.remove("is-hidden");
+  if (fill) fill.style.width = "100%";
+
+  const { again, hard, good, easy } = reviewStudio.sessionCounts;
+  const total = again + hard + good + easy;
+  const correct = good + easy;
+  const accuracy = total ? Math.round((correct / total) * 100) : 100;
+  const daily = getDailyReviewStats();
+
+  if (completeHeading) {
+    completeHeading.textContent = total ? "Session Complete!" : "No cards in this deck";
+  }
+  if (completeText) {
+    completeText.textContent = total
+      ? `Reviewed ${total} ${total === 1 ? "card" : "cards"} · ${accuracy}% recall accuracy · ${daily.streak}-day streak`
+      : "Try switching deck scope (e.g., All saved words) to keep practicing.";
+  }
+  if (summaryGrid) {
+    summaryGrid.innerHTML = total
+      ? `<div class="review-sum-box sum-again"><strong>${again}</strong><span>Again</span></div>
+         <div class="review-sum-box sum-hard"><strong>${hard}</strong><span>Hard</span></div>
+         <div class="review-sum-box sum-good"><strong>${good}</strong><span>Good</span></div>
+         <div class="review-sum-box sum-easy"><strong>${easy}</strong><span>Easy</span></div>`
+      : "";
+  }
+  if (missedBtn) {
+    const missedCount = reviewStudio.missedIds.size;
+    missedBtn.classList.toggle("is-hidden", missedCount === 0);
+    missedBtn.textContent = `Review missed (${missedCount})`;
+  }
 }
 
 function renderReviewCard() {
   const backdrop = document.querySelector("#reviewBackdrop");
-  const entry = reviewQueue[reviewCursor];
-  if (!backdrop || !entry) {
-    closeReviewSession();
-    showToast("Review complete.", { kind: "success" });
-    renderDictionary();
+  if (!backdrop) return;
+  refreshReviewStatsBar();
+  syncReviewControlsUi();
+
+  const entry = reviewStudio.queue[reviewStudio.cursor];
+  if (!entry) {
+    renderReviewSummary();
     return;
   }
 
+  const headerEl = document.querySelector(".review-card-header");
+  const bodyEl = document.querySelector("#reviewBody");
+  const completeEl = document.querySelector("#reviewComplete");
   const progress = document.querySelector("#reviewProgress");
+  const fill = document.querySelector("#reviewProgressFill");
+  const sourceBadge = document.querySelector("#reviewSourceBadge");
+  const accPill = document.querySelector("#reviewAccuracyPill");
   const word = document.querySelector("#reviewWord");
   const context = document.querySelector("#reviewContext");
+  const hintBox = document.querySelector("#reviewHintBox");
+  const revealBtn = document.querySelector("#reviewRevealButton");
+  const quizArea = document.querySelector("#reviewQuizArea");
+  const quizOptions = document.querySelector("#reviewQuizOptions");
+  const quizFeedback = document.querySelector("#reviewQuizFeedback");
+  const quizNextBtn = document.querySelector("#reviewQuizNextButton");
+  const typeForm = document.querySelector("#reviewTypeForm");
+  const typeInput = document.querySelector("#reviewTypeInput");
+  const typeFeedback = document.querySelector("#reviewTypeFeedback");
   const answer = document.querySelector("#reviewAnswer");
-  const meaning = document.querySelector("#reviewMeaning");
-  const translation = document.querySelector("#reviewTranslation");
-  const reveal = document.querySelector("#reviewRevealButton");
   const grades = document.querySelector("#reviewGradeButtons");
 
-  if (progress) progress.textContent = `${reviewCursor + 1} / ${reviewQueue.length}`;
-  setDirectionalText(word, entry.vocalizedForm || entry.word || entry.lemma || "");
-  setDirectionalText(context, entry.context || "");
-  setDirectionalText(meaning, entry.meaning || "");
-  setDirectionalText(translation, entry.translation || "");
-  reviewRevealed = false;
+  completeEl?.classList.add("is-hidden");
+  headerEl?.classList.remove("is-hidden");
+  bodyEl?.classList.remove("is-hidden");
+
+  const pct = Math.round((reviewStudio.cursor / Math.max(1, reviewStudio.queue.length)) * 100);
+  if (fill) fill.style.width = `${pct}%`;
+  if (progress) {
+    const tag = reviewStudio.isPracticeMode ? "Practice · " : "";
+    progress.textContent = `${tag}${reviewStudio.cursor + 1} / ${reviewStudio.queue.length}`;
+  }
+  if (sourceBadge) {
+    const srcLabel = entry.documentName
+      ? `${entry.documentName.replace(/\.pdf$/i, "")}${entry.pageNumber ? ` · p.${entry.pageNumber}` : ""}`
+      : "";
+    sourceBadge.textContent = srcLabel;
+    sourceBadge.classList.toggle("is-hidden", !srcLabel);
+  }
+  const doneCount = reviewStudio.sessionCounts.again + reviewStudio.sessionCounts.hard + reviewStudio.sessionCounts.good + reviewStudio.sessionCounts.easy;
+  if (accPill) {
+    if (doneCount > 0) {
+      const acc = Math.round(((reviewStudio.sessionCounts.good + reviewStudio.sessionCounts.easy) / doneCount) * 100);
+      accPill.textContent = `${acc}%`;
+      accPill.classList.remove("is-hidden");
+    } else {
+      accPill.classList.add("is-hidden");
+    }
+  }
+
+  const frontWord = reviewStudio.reverse
+    ? (entry.translation || entry.meaning || entry.word || "")
+    : (entry.vocalizedForm || entry.word || entry.lemma || "");
+  setDirectionalText(word, frontWord);
+
+  if (context) {
+    const ctxText = reviewStudio.reverse
+      ? (entry.meaning && entry.meaning !== entry.translation ? entry.meaning : "")
+      : (entry.context || "");
+    setDirectionalText(context, ctxText);
+    context.classList.toggle("is-hidden", !ctxText);
+  }
+
+  if (hintBox) {
+    const morph = formatEntryMorphologySummary(entry);
+    const targetWord = String(entry.vocalizedForm || entry.word || "").trim();
+    const firstLetterHint = reviewStudio.reverse && targetWord ? `Starts with: ${targetWord.slice(0, 2)}…` : "";
+    const hintText = [morph, firstLetterHint].filter(Boolean).join(" · ") || "No extra grammar hint saved for this card.";
+    setDirectionalText(hintBox, hintText);
+    hintBox.classList.add("is-hidden");
+  }
+
+  populateAnswerDetails(entry);
+
+  reviewStudio.revealed = false;
+  reviewStudio.quizAnswered = false;
+  reviewStudio.typeChecked = false;
+
   answer?.classList.add("is-hidden");
   grades?.classList.add("is-hidden");
-  reveal?.classList.remove("is-hidden");
+  revealBtn?.classList.add("is-hidden");
+  quizArea?.classList.add("is-hidden");
+  typeForm?.classList.add("is-hidden");
+
+  if (reviewStudio.mode === "flashcard") {
+    revealBtn?.classList.remove("is-hidden");
+  } else if (reviewStudio.mode === "quiz") {
+    quizArea?.classList.remove("is-hidden");
+    quizFeedback?.classList.add("is-hidden");
+    quizNextBtn?.classList.add("is-hidden");
+    if (quizOptions) {
+      quizOptions.replaceChildren();
+      const choices = buildQuizChoices(entry, state.dictionary, reviewStudio.reverse);
+      choices.forEach((choice, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "review-quiz-option";
+        btn.dataset.choiceIndex = String(idx);
+        const keyBadge = document.createElement("kbd");
+        keyBadge.textContent = String(idx + 1);
+        const labelSpan = document.createElement("span");
+        setDirectionalText(labelSpan, choice.label);
+        btn.append(keyBadge, labelSpan);
+        btn.addEventListener("click", () => handleQuizChoiceClick(choice, btn, choices));
+        quizOptions.appendChild(btn);
+      });
+    }
+  } else if (reviewStudio.mode === "type") {
+    typeForm?.classList.remove("is-hidden");
+    typeFeedback?.classList.add("is-hidden");
+    if (typeInput) {
+      typeInput.value = "";
+      typeInput.disabled = false;
+      typeInput.placeholder = reviewStudio.reverse ? "Type the word (harakat optional)…" : "Type the translation or meaning…";
+      window.setTimeout(() => typeInput.focus(), 30);
+    }
+  }
 }
 
-function openReviewSession() {
-  reviewQueue = getDueEntries(state.dictionary);
-  if (!reviewQueue.length) {
-    showToast("No vocabulary is due for review.", { kind: "success" });
+function recordCardGrade(entry, rating) {
+  const index = state.dictionary.findIndex((item) => item.id === entry.id);
+  let updatedEntry = entry;
+  if (index >= 0) {
+    updatedEntry = gradeReview(state.dictionary[index], rating);
+    state.dictionary[index] = updatedEntry;
+    reviewStudio.queue[reviewStudio.cursor] = updatedEntry;
+    persistDictionary();
+  }
+  if (reviewStudio.sessionCounts[rating] !== undefined) {
+    reviewStudio.sessionCounts[rating] += 1;
+  }
+  recordReviewActivity();
+  if (rating === "again") {
+    reviewStudio.missedIds.add(entry.id);
+    if (reviewStudio.queue.length < Math.max(12, state.dictionary.length * 3)) {
+      reviewStudio.queue.push(updatedEntry);
+    }
+  }
+  return updatedEntry;
+}
+
+function handleQuizChoiceClick(choice, clickedBtn, allChoices) {
+  if (reviewStudio.quizAnswered) return;
+  const entry = reviewStudio.queue[reviewStudio.cursor];
+  if (!entry) return;
+  reviewStudio.quizAnswered = true;
+  reviewStudio.revealed = true;
+
+  const optionBtns = [...document.querySelectorAll("#reviewQuizOptions .review-quiz-option")];
+  optionBtns.forEach((btn, i) => {
+    btn.disabled = true;
+    if (allChoices[i]?.isCorrect) btn.classList.add("is-correct");
+    else if (btn === clickedBtn) btn.classList.add("is-wrong");
+  });
+
+  const feedback = document.querySelector("#reviewQuizFeedback");
+  if (feedback) {
+    feedback.classList.remove("is-hidden", "is-correct", "is-wrong");
+    if (choice.isCorrect) {
+      feedback.classList.add("is-correct");
+      feedback.textContent = "✓ Correct! Scheduled with SRS.";
+    } else {
+      feedback.classList.add("is-wrong");
+      feedback.textContent = "✕ Not quite — this card will come back shortly.";
+    }
+  }
+  recordCardGrade(entry, choice.isCorrect ? "good" : "again");
+  document.querySelector("#reviewAnswer")?.classList.remove("is-hidden");
+  document.querySelector("#reviewQuizNextButton")?.classList.remove("is-hidden");
+  refreshReviewStatsBar();
+}
+
+function handleTypeSubmit(event) {
+  event?.preventDefault();
+  const entry = reviewStudio.queue[reviewStudio.cursor];
+  if (!entry) return;
+  if (reviewStudio.typeChecked) {
+    gradeCurrentReview("good");
     return;
   }
-  reviewCursor = 0;
-  document.querySelector("#reviewBackdrop")?.classList.remove("is-hidden");
+  const input = document.querySelector("#reviewTypeInput");
+  const feedback = document.querySelector("#reviewTypeFeedback");
+  const typed = String(input?.value || "").trim();
+  const result = checkTypedRecall(typed, entry, reviewStudio.reverse);
+  reviewStudio.typeChecked = true;
+  reviewStudio.revealed = true;
+  if (input) input.disabled = true;
+
+  if (feedback) {
+    feedback.classList.remove("is-hidden", "is-correct", "is-wrong");
+    if (result.correct) {
+      feedback.classList.add("is-correct");
+      feedback.textContent = result.close ? "✓ Close match! Grade how confident you felt:" : "✓ Exact match! Grade your recall:";
+    } else {
+      feedback.classList.add("is-wrong");
+      const expected = reviewStudio.reverse
+        ? (entry.vocalizedForm || entry.word || "")
+        : (entry.translation || entry.meaning || "");
+      feedback.textContent = `✕ Expected: ${expected}`;
+    }
+  }
+  document.querySelector("#reviewAnswer")?.classList.remove("is-hidden");
+  document.querySelector("#reviewGradeButtons")?.classList.remove("is-hidden");
+}
+
+function openReviewSession(options = {}) {
+  if (!state.dictionary.length) {
+    showToast("Save some vocabulary words first to start reviewing.", { kind: "info" });
+    return;
+  }
+  if (options.mode) reviewStudio.mode = options.mode;
+  if (options.practiceAll) reviewStudio.scope = "all";
+  else if (options.scope) reviewStudio.scope = options.scope;
+
+  reviewStudio.sessionCounts = { again: 0, hard: 0, good: 0, easy: 0 };
+  reviewStudio.missedIds = new Set();
+  reviewStudio.cursor = 0;
+
+  buildReviewQueueForScope(reviewStudio.scope, { customEntries: options.customEntries || null });
+
+  const backdrop = document.querySelector("#reviewBackdrop");
+  backdrop?.classList.remove("is-hidden");
+  backdrop?.setAttribute("aria-hidden", "false");
   renderReviewCard();
 }
 
 function revealReviewAnswer() {
-  reviewRevealed = true;
+  if (reviewStudio.revealed) return;
+  reviewStudio.revealed = true;
   document.querySelector("#reviewAnswer")?.classList.remove("is-hidden");
   document.querySelector("#reviewGradeButtons")?.classList.remove("is-hidden");
   document.querySelector("#reviewRevealButton")?.classList.add("is-hidden");
 }
 
 function gradeCurrentReview(rating) {
-  const current = reviewQueue[reviewCursor];
+  const current = reviewStudio.queue[reviewStudio.cursor];
   if (!current) return;
-  const id = current.id;
-  const index = state.dictionary.findIndex((entry) => entry.id === id);
-  if (index >= 0) {
-    const updated = gradeReview(state.dictionary[index], rating);
-    state.dictionary[index] = updated;
-    reviewQueue[reviewCursor] = updated;
-    persistDictionary();
-  }
-  reviewCursor += 1;
+  recordCardGrade(current, rating);
+  reviewStudio.cursor += 1;
   renderReviewCard();
 }
 
 function setupReviewUi() {
-  document.querySelector("#reviewDictionaryButton")?.addEventListener("click", openReviewSession);
+  updateDictionaryReviewBadge();
+  document.querySelector("#reviewDictionaryButton")?.addEventListener("click", () => openReviewSession({ scope: "due" }));
   document.querySelector("#reviewCloseButton")?.addEventListener("click", closeReviewSession);
+  document.querySelector("#reviewDoneButton")?.addEventListener("click", closeReviewSession);
+  document.querySelector("#reviewRepeatButton")?.addEventListener("click", () => openReviewSession({ scope: reviewStudio.scope === "due" ? "all" : reviewStudio.scope }));
+  document.querySelector("#reviewMissedButton")?.addEventListener("click", () => {
+    const missedEntries = state.dictionary.filter((e) => reviewStudio.missedIds.has(e.id));
+    if (missedEntries.length) openReviewSession({ customEntries: missedEntries });
+  });
   document.querySelector("#reviewRevealButton")?.addEventListener("click", revealReviewAnswer);
+  document.querySelector("#reviewQuizNextButton")?.addEventListener("click", () => {
+    reviewStudio.cursor += 1;
+    renderReviewCard();
+  });
+  document.querySelector("#reviewTypeForm")?.addEventListener("submit", handleTypeSubmit);
+  document.querySelector("#reviewHintButton")?.addEventListener("click", () => {
+    document.querySelector("#reviewHintBox")?.classList.toggle("is-hidden");
+  });
   document.querySelector("#reviewSpeakButton")?.addEventListener("click", () => {
-    const entry = reviewQueue[reviewCursor];
+    const entry = reviewStudio.queue[reviewStudio.cursor];
     if (entry) speakWord(entry.vocalizedForm || entry.word || entry.lemma || "", "auto");
   });
+
+  document.querySelectorAll("#reviewModeTabs [data-review-mode]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const nextMode = tab.dataset.reviewMode || "flashcard";
+      if (reviewStudio.mode === nextMode) return;
+      reviewStudio.mode = nextMode;
+      renderReviewCard();
+    });
+  });
+
+  document.querySelector("#reviewScopeSelect")?.addEventListener("change", (event) => {
+    reviewStudio.scope = event.target.value || "due";
+    reviewStudio.cursor = 0;
+    reviewStudio.sessionCounts = { again: 0, hard: 0, good: 0, easy: 0 };
+    reviewStudio.missedIds = new Set();
+    buildReviewQueueForScope(reviewStudio.scope);
+    renderReviewCard();
+  });
+
+  document.querySelector("#reviewReverseToggle")?.addEventListener("click", () => {
+    reviewStudio.reverse = !reviewStudio.reverse;
+    renderReviewCard();
+  });
+
+  document.querySelector("#reviewShuffleButton")?.addEventListener("click", () => {
+    if (reviewStudio.cursor < reviewStudio.queue.length - 1) {
+      const head = reviewStudio.queue.slice(0, reviewStudio.cursor);
+      const rest = shuffleEntries(reviewStudio.queue.slice(reviewStudio.cursor));
+      reviewStudio.queue = [...head, ...rest];
+      renderReviewCard();
+      showToast("Shuffled remaining cards.", { duration: 1200 });
+    }
+  });
+
   document.querySelectorAll("[data-review-grade]").forEach((button) => {
     button.addEventListener("click", () => gradeCurrentReview(button.dataset.reviewGrade));
   });
+
   document.querySelector("#reviewBackdrop")?.addEventListener("click", (event) => {
     if (event.target?.id === "reviewBackdrop") closeReviewSession();
+  });
+
+  // Keyboard shortcuts while Review Studio is open
+  window.addEventListener("keydown", (event) => {
+    const bd = document.querySelector("#reviewBackdrop");
+    if (!bd || bd.classList.contains("is-hidden")) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const isInputFocused = document.activeElement?.id === "reviewTypeInput";
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeReviewSession();
+      return;
+    }
+    if (isInputFocused) return;
+    const key = event.key.toLowerCase();
+    if (key === "a") {
+      event.preventDefault();
+      document.querySelector("#reviewSpeakButton")?.click();
+    } else if (key === "h") {
+      event.preventDefault();
+      document.querySelector("#reviewHintBox")?.classList.toggle("is-hidden");
+    } else if (event.code === "Space" || event.key === "Enter") {
+      if (reviewStudio.mode === "flashcard" && !reviewStudio.revealed && reviewStudio.queue[reviewStudio.cursor]) {
+        event.preventDefault();
+        revealReviewAnswer();
+      } else if (reviewStudio.mode === "quiz" && reviewStudio.quizAnswered) {
+        event.preventDefault();
+        reviewStudio.cursor += 1;
+        renderReviewCard();
+      }
+    } else if (["1", "2", "3", "4"].includes(key)) {
+      if (reviewStudio.mode === "quiz" && !reviewStudio.quizAnswered) {
+        const opt = document.querySelector(`#reviewQuizOptions .review-quiz-option[data-choice-index="${Number(key) - 1}"]`);
+        if (opt && !opt.disabled) {
+          event.preventDefault();
+          opt.click();
+        }
+      } else if (reviewStudio.revealed && !document.querySelector("#reviewGradeButtons")?.classList.contains("is-hidden")) {
+        event.preventDefault();
+        const ratings = ["again", "hard", "good", "easy"];
+        gradeCurrentReview(ratings[Number(key) - 1]);
+      }
+    }
   });
 }
 

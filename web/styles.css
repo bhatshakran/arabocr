@@ -288,7 +288,7 @@ svg {
 
 .reader-toolbar {
   position: absolute;
-  z-index: 40;
+  z-index: 70 !important;
   top: max(6px, env(safe-area-inset-top));
   left: 50%;
   display: grid;
@@ -2637,7 +2637,7 @@ input[type="range"] {
   .reader-screen.showing-meanings .reader-toolbar,
   .reader-screen.showing-meanings .caption-overlay,
   .reader-screen.showing-meanings .playback-dock {
-    left: calc(50% + 104px);
+    left: 50%;
   }
 }
 
@@ -4328,25 +4328,45 @@ body.dim-mode .transcript-span.is-active {
   cursor: cell;
 }
 
-/* 2. Blank Notebook Pages */
+/* 2. Blank Notebook Pages — visually identical to native notebook PDF pages */
 .blank-note-page {
-  display: flex;
-  flex-direction: column;
-  background: #fffdf7;
-  border: 1px solid rgba(95, 164, 125, 0.22);
+  position: relative;
+  display: block;
+  background: #ffffff;
+  border: 0 !important;
   overflow: hidden;
 }
 
+.blank-page-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .blank-page-header {
-  position: relative;
-  z-index: 22;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 28;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 14px;
-  border-bottom: 1px solid rgba(95, 164, 125, 0.14);
-  background: rgba(95, 164, 125, 0.05);
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  padding: 4px 8px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.blank-note-page:hover .blank-page-header,
+.blank-note-page:focus-within .blank-page-header {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .blank-page-title {
@@ -4390,10 +4410,11 @@ body.dim-mode .transcript-span.is-active {
 }
 
 .blank-page-body {
-  position: relative;
-  flex: 1;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
   display: flex;
-  min-height: 0;
+  background: transparent !important;
 }
 
 .blank-page-textarea {
@@ -4402,7 +4423,7 @@ body.dim-mode .transcript-span.is-active {
   flex: 1;
   width: 100%;
   height: 100%;
-  padding: 20px 24px;
+  padding: 8.5% 7.2% 6.5%;
   border: 0;
   background: transparent;
   color: #1e2421;
@@ -5041,20 +5062,48 @@ body.dim-mode .pdf-text-note-mini-btn {
   color: #ffffff;
 }
 
-/* Interact mode locks scrolling so pen/touch never scrolls accidentally */
+/* Interact mode keeps wheel/trackpad/scrollbar/2-finger scrolling smooth while isolating 1-finger touch drawing to the canvas */
 .reader-screen.draw-interact-locked .pdf-scroll {
-  overflow: hidden !important;
-  touch-action: none !important;
+  overflow: auto !important;
+  touch-action: pan-x pan-y !important;
+  -webkit-overflow-scrolling: touch;
 }
 
-/* Scroll mode lets you scroll & navigate freely while draw toolbar stays open */
-.reader-screen.draw-scroll-mode .pdf-page.draw-enabled .draw-layer {
+.reader-screen.draw-interact-locked .pdf-page.draw-enabled:not([data-draw-tool="text"]) .draw-layer {
+  touch-action: none;
+}
+
+.reader-screen.draw-interact-locked .pdf-page.draw-enabled[data-draw-tool="text"] .draw-layer {
+  touch-action: pan-x pan-y !important;
+}
+
+.reader-screen.draw-interact-locked .pdf-page.draw-enabled:not([data-draw-tool="text"]) .blank-page-textarea {
   pointer-events: none !important;
-  cursor: default;
 }
 
+/* Scroll mode lets you 1-finger touch-scroll (mobile) & click-drag scroll (desktop) freely while draw toolbar stays open */
 .reader-screen.draw-scroll-mode .pdf-scroll {
+  overflow: auto !important;
+  touch-action: pan-x pan-y !important;
+  -webkit-overflow-scrolling: touch;
   cursor: grab;
+}
+
+.reader-screen.draw-scroll-mode .pdf-scroll.is-panning {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.reader-screen.draw-scroll-mode .pdf-page.draw-enabled,
+.reader-screen.draw-scroll-mode .pdf-page.draw-enabled canvas {
+  touch-action: pan-x pan-y !important;
+}
+
+.reader-screen.draw-scroll-mode .pdf-page.draw-enabled .draw-layer,
+.reader-screen.draw-scroll-mode .pdf-page.draw-enabled .blank-page-textarea {
+  pointer-events: none !important;
+  touch-action: pan-x pan-y !important;
+  cursor: inherit;
 }
 
 /* Crisp white multi-template inserted pages (Blank, Lined, Dot Grid) */
@@ -5066,26 +5115,9 @@ body.dim-mode .pdf-text-note-mini-btn {
   background-image: none;
 }
 
-.blank-note-page[data-template="lined"] .blank-page-body {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent calc(2rem - 1px),
-    rgba(95, 164, 125, 0.14) calc(2rem - 1px),
-    rgba(95, 164, 125, 0.14) 2rem
-  );
-  background-position-y: 20px;
-}
-
+.blank-note-page[data-template="lined"] .blank-page-body,
 .blank-note-page[data-template="dotted"] .blank-page-body {
-  background-image: radial-gradient(rgba(95, 164, 125, 0.28) 1.2px, transparent 1.2px);
-  background-size: 24px 24px;
-  background-position: 12px 12px;
-}
-
-body.dark-mode .blank-note-page[data-template="dotted"] .blank-page-body,
-body.dim-mode .blank-note-page[data-template="dotted"] .blank-page-body {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.18) 1.2px, transparent 1.2px);
+  background-image: none !important;
 }
 
 
@@ -5359,10 +5391,39 @@ body.dim-mode .pdf-text-note-font-select option {
   padding: 2px 4px;
 }
 
+.pdf-text-note,
+.pdf-text-note.is-editing,
+body.dark-mode .pdf-text-note,
+body.dim-mode .pdf-text-note,
+body.navy-mode .pdf-text-note {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 .pdf-text-note.is-editing {
   z-index: 30;
-  border-color: rgba(95, 164, 125, 0.65);
-  box-shadow: 0 8px 24px rgba(19, 33, 25, 0.22);
+  border: 1.5px dashed rgba(95, 164, 125, 0.72) !important;
+  box-shadow: none !important;
+}
+
+.pdf-text-note.is-editing .pdf-text-note-bar {
+  background: rgba(23, 28, 25, 0.9) !important;
+  color: #f3f7f5 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(10px);
+}
+
+.pdf-text-note.is-editing .pdf-text-note-mini-btn,
+.pdf-text-note.is-editing .pdf-text-note-font-select {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+}
+
+.pdf-text-note.is-editing .pdf-text-note-font-select option {
+  background: #1b211e !important;
+  color: #ffffff !important;
 }
 
 .pdf-text-note.is-editing .pdf-text-note-resize {
@@ -7058,7 +7119,7 @@ html[dir="rtl"] #backButton svg {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 88;
+  z-index: 92;
   min-width: 215px;
   padding: 6px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -7532,14 +7593,7 @@ html[dir="rtl"] .outer-margin-rail {
   right: 14px;
 }
 
-.reader-screen.showing-meanings .outer-margin-rail {
-  left: auto;
-  right: 14px;
-}
-
-.reader-screen.showing-meanings.transcript-docked .outer-margin-rail {
-  right: calc(var(--transcript-dock-width, 360px) + 14px);
-}
+/* Keep outer-margin-rail anchored consistently — never teleport across edges when pressing M */
 
 .rail-group {
   display: flex;
@@ -7605,7 +7659,7 @@ html[dir="rtl"] .outer-margin-rail {
   }
 }
 
-/* Fault #11: Generously Sized & Properly Spaced Meanings Gutter */
+/* Fault #11: Generously Sized & Properly Spaced Meanings Gutter (opposite the fixed sidebar rail) */
 .reader-screen.showing-meanings .pdf-scroll {
   padding-left: 280px !important;
   padding-right: 280px !important;
@@ -7613,9 +7667,35 @@ html[dir="rtl"] .outer-margin-rail {
 
 @media (max-width: 1280px) and (min-width: 981px) {
   .reader-screen.showing-meanings .pdf-scroll {
-    padding-left: 276px !important;
-    padding-right: 20px !important;
+    padding-left: 68px !important;
+    padding-right: 276px !important;
   }
+  html[dir="rtl"] .reader-screen.showing-meanings .pdf-scroll {
+    padding-left: 276px !important;
+    padding-right: 68px !important;
+  }
+}
+
+.saved-margin-note {
+  width: 252px !important;
+  left: calc(100% + 16px) !important;
+  right: auto !important;
+  border-right: 1px solid rgba(182, 225, 200, 0.35);
+  border-left: 3px solid #9ec5ac;
+  text-align: left;
+  padding: 12px 15px !important;
+  border-radius: 12px !important;
+  font-size: 0.85rem !important;
+  line-height: 1.55 !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34) !important;
+}
+
+html[dir="rtl"] .saved-margin-note {
+  left: auto !important;
+  right: calc(100% + 16px) !important;
+  border-left: 1px solid rgba(182, 225, 200, 0.35);
+  border-right: 3px solid #9ec5ac;
+  text-align: right;
 }
 
 @media (max-width: 980px) {
@@ -7623,20 +7703,12 @@ html[dir="rtl"] .outer-margin-rail {
     padding-left: 12px !important;
     padding-right: 12px !important;
   }
-  .saved-margin-note {
+  .saved-margin-note,
+  html[dir="rtl"] .saved-margin-note {
+    left: auto !important;
     right: 10px !important;
     width: min(236px, 74vw) !important;
   }
-}
-
-.saved-margin-note {
-  width: 252px !important;
-  right: calc(100% + 16px) !important;
-  padding: 12px 15px !important;
-  border-radius: 12px !important;
-  font-size: 0.85rem !important;
-  line-height: 1.55 !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34) !important;
 }
 
 .saved-margin-word {
@@ -8188,7 +8260,7 @@ body.navy-mode .pdf-error-card details {
 body.dark-mode .pdf-text-note:not(.is-editing) .pdf-text-note-content,
 body.dim-mode .pdf-text-note:not(.is-editing) .pdf-text-note-content,
 body.navy-mode .pdf-text-note:not(.is-editing) .pdf-text-note-content {
-  color: #f3f7f5 !important;
+  color: #f3f7f5;
 }
 
 body.dark-mode .lookup-panel .primary-button,
@@ -8460,9 +8532,9 @@ body.navy-mode .blank-page-btn {
 }
 
 body.navy-mode .pdf-text-note {
-  background: rgba(21, 31, 51, 0.94) !important;
-  color: #f4f1ea !important;
-  border-color: rgba(216, 181, 114, 0.34) !important;
+  background: transparent !important;
+  color: #f4f1ea;
+  border-color: rgba(216, 181, 114, 0.42) !important;
 }
 
 body.navy-mode .pdf-text-note-bar {
@@ -9279,12 +9351,13 @@ body.navy-mode .quran-act-btn.is-active { color: #101726; }
   max-width: calc(100% - 16px) !important;
 }
 
-/* Sleek Floating Bottom Transcript Bar (Compact by default, Expandable on click) */
+/* Sleek Floating Top Transcript Bar (Compact by default, Expandable on click) */
 .transcript-floating-panel {
   position: absolute;
   z-index: 52;
   left: 50%;
-  bottom: max(92px, calc(env(safe-area-inset-bottom) + 86px));
+  top: max(56px, calc(env(safe-area-inset-top) + 52px));
+  bottom: auto;
   transform: translateX(-50%);
   width: min(720px, calc(100% - 24px));
   height: 132px;
@@ -9299,11 +9372,16 @@ body.navy-mode .quran-act-btn.is-active { color: #101726; }
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   overflow: hidden;
-  transition: height 200ms cubic-bezier(0.2, 0.8, 0.2, 1), max-height 200ms ease, width 200ms ease;
+  transition: top 180ms ease, height 200ms cubic-bezier(0.2, 0.8, 0.2, 1), max-height 200ms ease, width 200ms ease;
+}
+
+.reader-screen.draw-docked .transcript-floating-panel {
+  top: var(--draw-dock-bottom, 128px);
 }
 
 .reader-screen.no-media .transcript-floating-panel {
-  bottom: max(14px, env(safe-area-inset-bottom));
+  top: max(56px, calc(env(safe-area-inset-top) + 52px));
+  bottom: auto;
 }
 
 .transcript-floating-panel.is-expanded {
@@ -9312,9 +9390,9 @@ body.navy-mode .quran-act-btn.is-active { color: #101726; }
   width: min(780px, calc(100% - 24px));
 }
 
-/* Add a little extra bottom scroll room when transcript is open so last lines of PDF remain readable */
+/* Add top scroll room when transcript bar is open at top so first lines of PDF remain unobstructed */
 .reader-screen.transcript-open .pdf-scroll {
-  padding-bottom: 240px;
+  padding-top: 196px;
 }
 
 .transcript-float-header {
@@ -9490,7 +9568,8 @@ body.navy-mode .transcript-floating-panel .transcript-span.is-active {
 @media (max-width: 720px) {
   .transcript-floating-panel {
     width: calc(100% - 12px);
-    bottom: max(88px, calc(env(safe-area-inset-bottom) + 84px));
+    top: max(52px, calc(env(safe-area-inset-top) + 48px));
+    bottom: auto;
     height: 118px;
     border-radius: 14px;
   }
@@ -9499,6 +9578,28 @@ body.navy-mode .transcript-floating-panel .transcript-span.is-active {
     width: calc(100% - 12px);
     height: 44vh;
   }
+}
+
+.review-complete {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 12px 10px;
+  text-align: center;
+}
+
+.review-complete-text {
+  margin: 0;
+  font-size: 0.96rem;
+  color: var(--muted, #66706b);
+}
+
+.review-complete-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
 }
 
 /* --- Quran Space: Word Lookup Tokens, WBW Lookup Button & Audio Highlight --- */
@@ -9658,9 +9759,12 @@ body.navy-mode .quran-wbw-lookup-btn:hover {
 #readerScreen.draw-docked .caption-overlay {
   top: var(--draw-dock-bottom, 120px) !important;
 }
-#readerScreen.draw-docked.draw-interact-locked #pdfScroll {
-  overflow: hidden !important;
-  touch-action: none !important;
+#readerScreen.draw-docked #pdfScroll,
+#readerScreen.draw-docked.draw-interact-locked #pdfScroll,
+#readerScreen.draw-docked.draw-scroll-mode #pdfScroll {
+  overflow: auto !important;
+  touch-action: pan-x pan-y !important;
+  -webkit-overflow-scrolling: touch;
 }
 @media (max-width: 768px) {
   #readerScreen.draw-docked #drawToolbar {
@@ -9703,3 +9807,416 @@ body.dark-mode .prepared-book-state.is-downloaded,body.dim-mode .prepared-book-s
 [hidden]{display:none!important}
 .public-web-notice{color:var(--text-secondary,#53695c);border:1px solid rgba(83, 116, 94,.23);background:rgba(88, 133, 100,.07);padding:10px 14px;border-radius:8px;margin:12px 0;font-size:.83rem;line-height:1.6}
 .public-website-link{display:inline-block;color:inherit;font-size:.8rem;text-decoration:underline;text-underline-offset:3px;margin:0 0 8px}
+
+
+/* === Fix #3: Inline Text Note Color Picker === */
+.pdf-text-note-color-input {
+  flex: 0 0 auto !important;
+  width: 22px !important;
+  height: 22px !important;
+  padding: 1px !important;
+  border: 1px solid rgba(15, 23, 42, 0.22) !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  cursor: pointer !important;
+}
+
+.pdf-text-note-color-input::-webkit-color-swatch-wrapper {
+  padding: 1px;
+}
+
+.pdf-text-note-color-input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 4px;
+}
+
+/* === Fix #5: Full-Fledged Review Studio Styling === */
+.review-studio-panel {
+  width: min(680px, calc(100vw - 24px)) !important;
+  max-height: min(92vh, 820px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.review-studio-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.review-stats-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.review-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.review-stat-pill strong {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.review-stat-streak {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.review-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--line);
+}
+
+.review-mode-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.review-mode-tab {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.review-mode-tab.is-active {
+  background: var(--surface, #fff);
+  color: var(--accent-deep, var(--ink));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.review-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.review-scope-select {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface, #fff);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.review-toggle-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+.review-progress-track {
+  width: 100%;
+  height: 4px;
+  background: var(--line);
+  flex: 0 0 auto;
+}
+
+.review-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent, #3f765c), #6fb68e);
+  transition: width 220ms ease;
+}
+
+.review-card-header {
+  padding-top: 14px !important;
+  padding-bottom: 10px !important;
+}
+
+.review-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-source-badge,
+.review-accuracy-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.review-accuracy-pill {
+  color: var(--success, #1f7a4a);
+  background: var(--success-soft, rgba(31, 122, 74, 0.1));
+}
+
+.review-hint-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+}
+
+.review-studio-panel .review-body {
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.review-hint-box {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  color: var(--ink);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.review-reveal-btn kbd,
+.review-quiz-area kbd,
+.review-shortcuts-hint kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  margin-inline-start: 4px;
+  border-radius: 5px;
+  border: 1px solid currentColor;
+  font-size: 0.68rem;
+  opacity: 0.75;
+  font-family: inherit;
+}
+
+.review-quiz-area {
+  display: grid;
+  gap: 12px;
+}
+
+.review-quiz-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 560px) {
+  .review-quiz-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+.review-quiz-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  color: var(--ink);
+  font-size: 0.94rem;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+
+.review-quiz-option:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface-soft);
+  transform: translateY(-1px);
+}
+
+.review-quiz-option.is-correct {
+  border-color: #16a34a;
+  background: rgba(22, 163, 74, 0.13);
+  color: #166534;
+}
+
+.review-quiz-option.is-wrong {
+  border-color: #dc2626;
+  background: rgba(220, 38, 38, 0.12);
+  color: #991b1b;
+}
+
+.review-quiz-feedback,
+.review-type-feedback {
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.review-quiz-feedback.is-correct,
+.review-type-feedback.is-correct {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+
+.review-quiz-feedback.is-wrong,
+.review-type-feedback.is-wrong {
+  background: rgba(220, 38, 38, 0.11);
+  color: #b91c1c;
+}
+
+.review-type-area {
+  display: grid;
+  gap: 10px;
+}
+
+.review-type-row {
+  display: flex;
+  gap: 8px;
+}
+
+.review-type-input {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.review-type-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.review-grade {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 6px;
+}
+
+.review-grade small {
+  font-size: 0.68rem;
+  font-weight: 700;
+  opacity: 0.78;
+}
+
+.review-complete-trophy {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.review-complete-heading {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.review-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(64px, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 400px;
+}
+
+.review-sum-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+
+.review-sum-box strong {
+  font-size: 1.2rem;
+  font-weight: 850;
+}
+
+.review-sum-box span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.review-sum-box.sum-again strong { color: var(--danger, #dc2626); }
+.review-sum-box.sum-good strong { color: var(--success, #16a34a); }
+.review-sum-box.sum-easy strong { color: var(--accent-deep, #1f6a4a); }
+
+.review-shortcuts-hint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-soft);
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+@media (max-width: 620px) {
+  .review-shortcuts-hint {
+    display: none;
+  }
+}
+
+body.dark-mode .review-mode-tabs,
+body.dim-mode .review-mode-tabs,
+body.navy-mode .review-mode-tabs {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+body.dark-mode .review-quiz-option.is-correct,
+body.dim-mode .review-quiz-option.is-correct,
+body.navy-mode .review-quiz-option.is-correct,
+body.dark-mode .review-quiz-feedback.is-correct,
+body.dim-mode .review-quiz-feedback.is-correct,
+body.navy-mode .review-quiz-feedback.is-correct,
+body.dark-mode .review-type-feedback.is-correct,
+body.dim-mode .review-type-feedback.is-correct,
+body.navy-mode .review-type-feedback.is-correct {
+  color: #86efac;
+}
+
+body.dark-mode .review-quiz-option.is-wrong,
+body.dim-mode .review-quiz-option.is-wrong,
+body.navy-mode .review-quiz-option.is-wrong,
+body.dark-mode .review-quiz-feedback.is-wrong,
+body.dim-mode .review-quiz-feedback.is-wrong,
+body.navy-mode .review-quiz-feedback.is-wrong,
+body.dark-mode .review-type-feedback.is-wrong,
+body.dim-mode .review-type-feedback.is-wrong,
+body.navy-mode .review-type-feedback.is-wrong {
+  color: #fca5a5;
+}

@@ -9,6 +9,7 @@ import asyncio
 import base64
 import binascii
 import hashlib
+import http.client
 import io
 import json
 import logging
@@ -16,24 +17,26 @@ import math
 import os
 import re
 import sqlite3
+import ssl
+import threading
 import time
 import uuid
-from dataclasses import dataclass, field
 from contextlib import closing
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote, urlparse
-from urllib.request import Request as UrlRequest, urlopen
+from urllib.parse import quote, urlparse, urlsplit
+from urllib.request import Request as UrlRequest
+from urllib.request import urlopen
 
 import jwt
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from page_ocr import PageOcrError, PageOcrMonthlyLimitExceeded, PageOcrService
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
-
-from page_ocr import PageOcrService, PageOcrError, PageOcrMonthlyLimitExceeded
 
 LOG = logging.getLogger('mutalaah.cloud')
 MIB = 1024 * 1024
@@ -46,6 +49,7 @@ MAX_OUTPUT = 4096
 ROUTES = {
     ('GET', '/api/config'), ('GET', '/api/ocr/providers/status'),
     ('POST', '/api/ocr/page-image'), ('POST', '/api/ocr/reread-image'),
+    ('POST', '/api/openai/generate'), ('POST', '/api/ai/generate'),
     ('POST', '/api/gemini/generate'), ('DELETE','/api/ocr/my-cache'),
 }
 
@@ -97,11 +101,12 @@ class Settings:
         provider = os.environ.get('MUTALAAH_CLOUD_OCR_PROVIDER','google_vision')
         if provider not in {'google_vision','google_document_ai'}:
             raise RuntimeError('Unsupported server OCR provider')
-        model = os.environ.get('GEMINI_MODEL','gemini-3.5-flash-lite')
-        if not re.fullmatch(r'[A-Za-z0-9._-]{1,100}', model):
+        model = (os.environ.get('OPENAI_MODEL') or 'gpt-4.1-mini').strip()
+        if not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}', model):
             raise RuntimeError('Invalid server AI model')
+        api_key = os.environ.get('OPENAI_API_KEY', '').strip()
         return cls(issuer, origins, data_dir, allowed, provider, model,
-                   os.environ.get('GEMINI_API_KEY','').strip(),
+                   api_key,
                    positive('MUTALAAH_REQUESTS_PER_MINUTE',30), positive('MUTALAAH_OCR_PER_USER_DAY',60),
                    positive('MUTALAAH_AI_PER_USER_DAY',30), positive('MUTALAAH_OCR_MONTHLY_LIMIT',1000),
                    positive('MUTALAAH_AI_MONTHLY_LIMIT',500), positive('MUTALAAH_MAX_CONCURRENT',3))
@@ -236,7 +241,7 @@ class ApiGuard:
                 await asyncio.to_thread(self.quotas.requests,user,self.settings)
                 scope.setdefault('state',{})['user_id']=user
                 body=bytearray()
-                async with asyncio.timeout(20):
+                async with asyncio.timeout(26):
                     while True:
                         msg=await receive()
                         if msg['type']=='http.disconnect': return
@@ -332,17 +337,100 @@ def sanitize_ai(body: AiBody):
     return {'contents':[{'role':'user','parts':sanitized}],'generationConfig':output}
 
 
+_CLOUD_SSL_CONTEXT=ssl.create_default_context()
+_CLOUD_CONN_LOCK=threading.Lock()
+_CLOUD_CONN_POOL=[]
+_CLOUD_REASONING_RE=re.compile(r'^(?:gpt-5|o1|o3|o4)(?:$|[-_])',re.IGNORECASE)
+
+def _cloud_post_openai(url,body_bytes,api_key,timeout=24):
+    parsed=urlsplit(url)
+    host=parsed.hostname or 'api.openai.com'
+    port=parsed.port or 443
+    path=parsed.path or '/v1/chat/completions'
+    if parsed.query: path=f'{path}?{parsed.query}'
+    headers={
+        'Host':host,
+        'Connection':'keep-alive',
+        'Content-Type':'application/json',
+        'Accept':'application/json',
+        'Authorization':f'Bearer {api_key}',
+    }
+    for attempt in range(2):
+        conn=None
+        with _CLOUD_CONN_LOCK:
+            while _CLOUD_CONN_POOL:
+                cand=_CLOUD_CONN_POOL.pop()
+                if cand.sock is not None:
+                    cand.timeout=timeout
+                    conn=cand
+                    break
+        if conn is None:
+            conn=http.client.HTTPSConnection(host,port,timeout=timeout,context=_CLOUD_SSL_CONTEXT)
+        try:
+            conn.request('POST',path,body=body_bytes,headers=headers)
+            resp=conn.getresponse()
+            raw=resp.read(2*MIB+1)
+            status=resp.status
+            conn_hdr=(resp.getheader('Connection') or '').lower()
+            if 'close' in conn_hdr or status>=500:
+                conn.close()
+            else:
+                with _CLOUD_CONN_LOCK:
+                    if len(_CLOUD_CONN_POOL)<4: _CLOUD_CONN_POOL.append(conn)
+                    else: conn.close()
+            if status<200 or status>=300:
+                raise RuntimeError(f'upstream status {status}')
+            return raw
+        except (http.client.HTTPException,OSError):
+            try: conn.close()
+            except Exception: pass
+            if attempt==1: raise
+    raise RuntimeError('upstream connection failed')
+
 def call_ai(settings,payload):
-    url=f'https://generativelanguage.googleapis.com/v1beta/models/{quote(settings.ai_model,safe="")}:generateContent'
-    request=UrlRequest(url,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json','x-goog-api-key':settings.ai_key},method='POST')
-    with urlopen(request,timeout=35) as response:
-        raw=response.read(2*MIB+1)
+    url=os.environ.get('OPENAI_BASE_URL','https://api.openai.com/v1').rstrip('/')+'/chat/completions'
+    msg_parts=payload.get('contents',[{}])[0].get('parts',[])
+    content_blocks=[]
+    for p in msg_parts:
+        if 'text' in p and isinstance(p['text'],str):
+            content_blocks.append({'type':'text','text':p['text']})
+        elif 'inline_data' in p and isinstance(p['inline_data'],dict):
+            mime=p['inline_data'].get('mime_type','image/png')
+            data=p['inline_data'].get('data','')
+            content_blocks.append({'type':'image_url','image_url':{'url':f'data:{mime};base64,{data}'}})
+    gen=payload.get('generationConfig') or {}
+    model=settings.ai_model
+    is_reasoning=bool(_CLOUD_REASONING_RE.match(str(model or '').strip()))
+    max_out=int(gen.get('maxOutputTokens',1024))
+    body={
+        'model':model,
+        'messages':[{'role':'user','content':content_blocks[0]['text'] if len(content_blocks)==1 and content_blocks[0]['type']=='text' else content_blocks}],
+    }
+    if is_reasoning:
+        body['reasoning_effort']='minimal'
+        body['max_completion_tokens']=max(max_out,500)
+    else:
+        body['temperature']=float(gen.get('temperature',0.2))
+        body['max_completion_tokens']=max_out
+    if gen.get('responseMimeType')=='application/json':
+        body['response_format']={'type':'json_object'}
+    encoded=json.dumps(body,separators=(',',':')).encode()
+    if url.lower().startswith('https://'):
+        raw=_cloud_post_openai(url,encoded,settings.ai_key,timeout=24)
+    else:
+        request=UrlRequest(url,data=encoded,headers={'Content-Type':'application/json','Authorization':f'Bearer {settings.ai_key}'},method='POST')
+        with urlopen(request,timeout=24) as response:
+            raw=response.read(2*MIB+1)
     if len(raw)>2*MIB: raise RuntimeError('upstream response too large')
     result=json.loads(raw)
-    parts=result.get('candidates',[{}])[0].get('content',{}).get('parts',[])
-    # Never forward provider metadata, thoughts, error messages or credentials.
-    text=''.join(p.get('text','') for p in parts if isinstance(p,dict) and isinstance(p.get('text'),str) and not p.get('thought'))
-    return {'candidates':[{'content':{'parts':[{'text':text}]}}]}
+    msg=(result.get('choices') or [{}])[0].get('message') or {}
+    content=msg.get('content','')
+    if isinstance(content,list):
+        text=''.join(str(p.get('text','')) for p in content if isinstance(p,dict) and p.get('type')=='text')
+    else:
+        text=str(content or '')
+    # Never forward provider metadata, error messages or credentials.
+    return {'candidates':[{'content':{'parts':[{'text':text}]}}],'text':text}
 
 
 def create_app(settings=None, *, verifier=None, ocr_service=None, ai_call=call_ai):
@@ -378,7 +466,16 @@ def create_app(settings=None, *, verifier=None, ocr_service=None, ai_call=call_a
     async def health(): return {'ok':True}
 
     @app.get('/api/config')
-    async def config(): return {'geminiConfigured':bool(settings.ai_key),'geminiModel':settings.ai_model}
+    async def config():
+        return {
+            'aiProvider':'openai',
+            'aiConfigured':bool(settings.ai_key),
+            'aiModel':settings.ai_model,
+            'openaiConfigured':bool(settings.ai_key),
+            'openaiModel':settings.ai_model,
+            'geminiConfigured':bool(settings.ai_key),
+            'geminiModel':settings.ai_model,
+        }
 
     @app.get('/api/ocr/providers/status')
     async def status():
@@ -425,6 +522,8 @@ def create_app(settings=None, *, verifier=None, ocr_service=None, ai_call=call_a
                 LOG.warning('AI request failed')
                 raise HTTPException(503,'Mutalaah AI is temporarily unavailable.') from None
 
+    @app.post('/api/openai/generate')
+    @app.post('/api/ai/generate')
     @app.post('/api/gemini/generate')
     async def generate_endpoint(request:Request,body:AiBody):
         payload=await asyncio.to_thread(sanitize_ai,body)

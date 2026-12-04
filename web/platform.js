@@ -97,7 +97,7 @@ export async function apiUrl(path) {
   const value = String(path || "");
   if (PUBLIC_WEB && /^\/api(?:\/|$)/.test(value)) {
     if (!CLOUD_WEB) throw new Error("This web release uses prepared books and local PDF reading. Shared cloud services are not enabled.");
-    if (!/^\/api\/(?:health|config|ocr\/(?:providers\/status|page-image|reread-image|my-cache)|gemini\/generate)$/.test(value)) throw new Error("This local service is not available on the web.");
+    if (!/^\/api\/(?:health|config|ocr\/(?:providers\/status|page-image|reread-image|my-cache)|(?:openai|ai|gemini)\/generate)$/.test(value)) throw new Error("This local service is not available on the web.");
     return CLOUD_API + value;
   }
   if (/^https?:\/\//i.test(value)) return value;
@@ -117,7 +117,7 @@ export async function apiFetch(path, init) {
     return fetch(url, {...init, headers, cache:"no-store", credentials:"omit", redirect:"error"});
   }
   // Never attach the account token to external APIs or to local/native endpoints.
-  if (PUBLIC_WEB && /generativelanguage\.googleapis\.com/i.test(url)) throw new Error("Use the secured Mutalaah AI service.");
+  if (PUBLIC_WEB && /(?:api\.openai\.com|generativelanguage\.googleapis\.com)/i.test(url)) throw new Error("Use the secured Mutalaah AI service.");
   return fetch(url, init);
 }
 
@@ -254,14 +254,14 @@ export async function stopAndroidOverlay() {
 export function publicProviderLabel(value) {
   const label = String(value || "");
   if (/google[_ -]?(?:vision|document|cloud)|google cloud|document ai|google_document_ai/i.test(label)) return "Mutalaah AI · document recognition";
-  if (/gemini|gemma|generativelanguage|google/i.test(label)) return "Mutalaah AI";
+  if (/openai|chatgpt|gpt-4|gpt-5|gemini|gemma|generativelanguage|google/i.test(label)) return "Mutalaah AI";
   return label;
 }
 
 export function publicServiceMessage(value, fallback = "The AI service is unavailable. Check your connection or service settings.") {
   const message = String(value || "");
   if (!message) return fallback;
-  if (/gemini|gemma|google|generativelanguage|GOOGLE_APPLICATION_CREDENTIALS|CAPTIONREADER_GOOGLE|api[_ -]?key[=:]|https?:\/\//i.test(message)) return fallback;
+  if (/openai|chatgpt|gpt-4|api\.openai\.com|gemini|gemma|google|generativelanguage|GOOGLE_APPLICATION_CREDENTIALS|CAPTIONREADER_GOOGLE|api[_ -]?key[=:]|https?:\/\//i.test(message)) return fallback;
   return message;
 }
 

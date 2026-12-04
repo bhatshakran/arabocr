@@ -1,11 +1,116 @@
 import { apiFetch, isPublicWeb, publicProviderLabel, publicServiceMessage, aiRequestError } from "./platform.js";
-export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_OPENAI_MODEL = "gpt-4.1-mini";
+export const DEFAULT_GEMINI_MODEL = DEFAULT_OPENAI_MODEL;
+
+const OPENAI_CHAT_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 
 const FALLBACK_MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite",
-  "gemma-4-26b-a4b-it",
+  "gpt-4.1-mini",
+  "gpt-4o-mini",
 ];
+
+export function normalizeAiModel(model) {
+  const candidate = String(model || "").trim();
+  if (!candidate || /^(?:gemini|gemma)/i.test(candidate)) {
+    return DEFAULT_OPENAI_MODEL;
+  }
+  return candidate;
+}
+
+function extractAiResponseText(payload) {
+  const choiceMsg = payload?.choices?.[0]?.message?.content;
+  if (typeof choiceMsg === "string" && choiceMsg.trim()) return choiceMsg.trim();
+  if (Array.isArray(choiceMsg)) {
+    const joined = choiceMsg.map((p) => (typeof p?.text === "string" ? p.text : "")).join("").trim();
+    if (joined) return joined;
+  }
+  const candText = payload?.candidates?.[0]?.content?.parts?.map((p) => p?.text || "").join("").trim();
+  if (candText) return candText;
+  if (typeof payload?.text === "string" && payload.text.trim()) return payload.text.trim();
+  return "";
+}
+
+async function callOpenAiTextOrVision({
+  prompt,
+  imageBase64 = "",
+  apiKey = "",
+  model = DEFAULT_OPENAI_MODEL,
+  maxOutputTokens = 1000,
+  jsonMode = true,
+  signal,
+}) {
+  const normalizedModel = normalizeAiModel(model);
+  const modelsToTry = isPublicWeb()
+    ? [normalizedModel]
+    : [...new Set([normalizedModel, ...FALLBACK_MODELS])];
+  const hasBrowserKey = Boolean(String(apiKey || "").trim());
+  const cleanImage = String(imageBase64 || "").replace(/^data:image\/[a-z+.-]+;base64,/i, "");
+  let lastError = null;
+
+  for (const candidateModel of modelsToTry) {
+    let endpoint;
+    let headers;
+    let requestBody;
+
+    if (hasBrowserKey) {
+      endpoint = OPENAI_CHAT_ENDPOINT;
+      headers = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${String(apiKey).trim()}`,
+      };
+      const userContent = cleanImage
+        ? [
+            { type: "image_url", image_url: { url: `data:image/png;base64,${cleanImage}` } },
+            { type: "text", text: prompt },
+          ]
+        : prompt;
+      requestBody = {
+        model: candidateModel,
+        messages: [{ role: "user", content: userContent }],
+        max_completion_tokens: maxOutputTokens,
+      };
+      if (jsonMode) {
+        requestBody.response_format = { type: "json_object" };
+      }
+    } else {
+      endpoint = "/api/openai/generate";
+      headers = { "Content-Type": "application/json" };
+      const parts = cleanImage
+        ? [
+            { inline_data: { mime_type: "image/png", data: cleanImage } },
+            { text: prompt },
+          ]
+        : [{ text: prompt }];
+      const generationConfig = { maxOutputTokens };
+      if (jsonMode) generationConfig.responseMimeType = "application/json";
+      requestBody = {
+        model: candidateModel,
+        contents: [{ role: "user", parts }],
+        generation_config: generationConfig,
+      };
+    }
+
+    const response = await apiFetch(endpoint, {
+      method: "POST",
+      signal,
+      headers,
+      body: JSON.stringify(requestBody),
+    });
+
+    const payload = await response.json().catch(() => ({}));
+    if (response.ok) {
+      const text = extractAiResponseText(payload);
+      if (text) return { text, model: candidateModel };
+      lastError = new Error("Mutalaah AI returned an empty response.");
+      continue;
+    }
+
+    lastError = new Error(aiRequestError(response.status));
+    if (![429, 503].includes(response.status)) throw lastError;
+  }
+
+  throw lastError || new Error("All Mutalaah AI models are currently busy.");
+}
 
 export const TRANSLATION_LANGUAGES = [
   "English",
@@ -307,7 +412,7 @@ function parseJsonText(text) {
   throw new Error(lastError instanceof Error ? lastError.message : "Mutalaah AI returned invalid JSON.");
 }
 
-export async function lookupWithGemini({
+export async function lookupWithAI({
   word,
   context = "",
   targetLanguage = "English",
@@ -343,93 +448,32 @@ Return ONLY strict RFC-8259 valid JSON (no trailing commas, no markdown) with th
 }
 Rules: For Arabic, omit verbForms and fill only known arabicMorphology fields. For non-Arabic, omit arabicMorphology.`;
 
-  const modelsToTry = isPublicWeb() ? [model || DEFAULT_GEMINI_MODEL] : [...new Set([model || DEFAULT_GEMINI_MODEL, ...FALLBACK_MODELS])];
-  let lastError = null;
-
-  for (const candidateModel of modelsToTry) {
-    const generationConfig = {
-      responseMimeType: "application/json",
-      temperature: 0.1,
-      maxOutputTokens: 900,
-    };
-    if (candidateModel.startsWith("gemini-4")) {
-      generationConfig.thinkingConfig = { thinkingLevel: "low" };
-    }
-
-    const contents = [{ role: "user", parts: [{ text: prompt }] }];
-    // Preserve the original working behavior: a key pasted into Vocabulary settings
-    // is sent directly from this browser to Google, not through Python/urllib. This
-    // avoids making a working browser key depend on the Python process's CA store.
-    // The server proxy is used only when the user relies on a key from the local .env.
-    const hasBrowserKey = Boolean(String(apiKey || "").trim());
-    const endpoint = hasBrowserKey
-      ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`
-      : "/api/gemini/generate";
-    const requestBody = hasBrowserKey
-      ? { contents, generationConfig }
-      : { model: candidateModel, contents, generation_config: generationConfig };
-    const response = await apiFetch(endpoint, {
-      method: "POST",
-      signal,
-      headers: hasBrowserKey
-        ? { "Content-Type": "application/json", "x-goog-api-key": String(apiKey).trim() }
-        : { "Content-Type": "application/json" },
-      body: JSON.stringify(requestBody),
-    });
-
-    const payload = await response.json().catch(() => ({}));
-    if (response.ok) {
-      const text = payload?.candidates?.[0]?.content?.parts?.map((p) => p?.text || "").join("").trim() || "";
-      if (!text) {
-        lastError = new Error("Mutalaah AI returned an empty response.");
-        continue;
-      }
-      try {
-        return normalizeEntry({ ...parseJsonText(text), source: `Mutalaah AI` }, clean, targetLanguage);
-      } catch (parseErr) {
-        lastError = parseErr instanceof Error ? parseErr : new Error("Mutalaah AI returned invalid JSON.");
-        continue;
-      }
-    }
-
-    lastError = new Error(aiRequestError(response.status));
-    if (![429, 503].includes(response.status)) throw lastError;
-  }
-
-  throw lastError || new Error("All Mutalaah AI models are currently busy.");
+  const { text } = await callOpenAiTextOrVision({
+    prompt,
+    apiKey,
+    model,
+    maxOutputTokens: 900,
+    jsonMode: true,
+    signal,
+  });
+  return normalizeEntry({ ...parseJsonText(text), source: "Mutalaah AI" }, clean, targetLanguage);
 }
 
-export async function recognizeArabicWordWithGemini({ imageBase64, apiKey, model = DEFAULT_GEMINI_MODEL, signal }) {
+export async function recognizeArabicWordWithGemini({ imageBase64, apiKey, model = DEFAULT_OPENAI_MODEL, signal }) {
   const key = String(apiKey || "").trim();
-  if (!key) throw new Error("Paste your Cloud AI access key in Vocabulary settings first.");
-  const image = String(imageBase64 || "").replace(/^data:image\/png;base64,/i, "");
+  const image = String(imageBase64 || "").replace(/^data:image\/[a-z+.-]+;base64,/i, "");
   if (!image) throw new Error("The isolated word image was empty.");
 
   const prompt = "The image contains one printed Arabic vocabulary word. Transcribe the complete Arabic word exactly as printed, including visible harakat or tanween. Arabic letters may be disconnected because letters such as ا د ذ ر ز و do not join to the following letter. Treat all glyphs on the same baseline as one word. Ignore lines and pictures. Return only the Arabic word, with no explanation, transliteration, quotation marks, or Markdown.";
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || DEFAULT_GEMINI_MODEL)}:generateContent`;
-  const response = await apiFetch(endpoint, {
-    method: "POST",
+  const { text: raw } = await callOpenAiTextOrVision({
+    prompt,
+    imageBase64: image,
+    apiKey: key,
+    model,
+    maxOutputTokens: 96,
+    jsonMode: false,
     signal,
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": key,
-    },
-    body: JSON.stringify({
-      contents: [{
-        role: "user",
-        parts: [
-          { inline_data: { mime_type: "image/png", data: image } },
-          { text: prompt },
-        ],
-      }],
-      generationConfig: { temperature: 0, maxOutputTokens: 96 },
-    }),
   });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(aiRequestError(response.status));
-  }
-  const raw = payload?.candidates?.[0]?.content?.parts?.map((part) => part?.text || "").join(" ").trim() || "";
   const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```(?:arabic)?/gi, "").trim();
   const runs = cleaned.match(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\s]+/gu) || [];
   const word = runs
@@ -537,72 +581,24 @@ Return ONLY valid JSON with these keys:
   "notes": "optional brief grammar, vocabulary, or rhetorical notes"
 }`;
 
-  const modelsToTry = isPublicWeb() ? [model || DEFAULT_GEMINI_MODEL] : [...new Set([model || DEFAULT_GEMINI_MODEL, ...FALLBACK_MODELS])];
-  let lastError = null;
-
-  for (const candidateModel of modelsToTry) {
-    const generationConfig = {
-      responseMimeType: "application/json",
-      temperature: 0.15,
-      maxOutputTokens: 1200,
-    };
-    if (candidateModel.startsWith("gemini-4")) {
-      generationConfig.thinkingConfig = { thinkingLevel: "low" };
-    }
-
-    const contents = [{
-      role: "user",
-      parts: [
-        { inline_data: { mime_type: "image/png", data: image } },
-        { text: prompt },
-      ],
-    }];
-
-    const hasBrowserKey = Boolean(String(apiKey || "").trim());
-    const endpoint = hasBrowserKey
-      ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`
-      : "/api/gemini/generate";
-    const requestBody = hasBrowserKey
-      ? { contents, generationConfig }
-      : { model: candidateModel, contents, generation_config: generationConfig };
-
-    const response = await apiFetch(endpoint, {
-      method: "POST",
-      signal,
-      headers: hasBrowserKey
-        ? { "Content-Type": "application/json", "x-goog-api-key": String(apiKey).trim() }
-        : { "Content-Type": "application/json" },
-      body: JSON.stringify(requestBody),
-    });
-
-    const payload = await response.json().catch(() => ({}));
-    if (response.ok) {
-      const text = payload?.candidates?.[0]?.content?.parts?.map((p) => p?.text || "").join("").trim() || "";
-      if (!text) {
-        lastError = new Error("Mutalaah AI returned an empty response.");
-        continue;
-      }
-      try {
-        const parsed = parseJsonText(text);
-        return {
-          title: String(parsed.title || "").trim(),
-          extractedText: String(parsed.extractedText || "").trim(),
-          translation: String(parsed.translation || "").trim(),
-          meaning: String(parsed.meaning || "").trim(),
-          notes: String(parsed.notes || "").trim(),
-          source: `Mutalaah AI`,
-        };
-      } catch (parseErr) {
-        lastError = parseErr instanceof Error ? parseErr : new Error("Mutalaah AI returned invalid JSON.");
-        continue;
-      }
-    }
-
-    lastError = new Error(aiRequestError(response.status));
-    if (![429, 503].includes(response.status)) throw lastError;
-  }
-
-  throw lastError || new Error("All Mutalaah AI models are currently busy.");
+  const { text } = await callOpenAiTextOrVision({
+    prompt,
+    imageBase64: image,
+    apiKey,
+    model,
+    maxOutputTokens: 1200,
+    jsonMode: true,
+    signal,
+  });
+  const parsed = parseJsonText(text);
+  return {
+    title: String(parsed.title || "").trim(),
+    extractedText: String(parsed.extractedText || "").trim(),
+    translation: String(parsed.translation || "").trim(),
+    meaning: String(parsed.meaning || "").trim(),
+    notes: String(parsed.notes || "").trim(),
+    source: "Mutalaah AI",
+  };
 }
 
 
@@ -628,59 +624,19 @@ Return ONLY valid JSON:
   "text": "transcribed text here"
 }`;
 
-  const modelsToTry = isPublicWeb() ? [model || DEFAULT_GEMINI_MODEL] : [...new Set([model || DEFAULT_GEMINI_MODEL, ...FALLBACK_MODELS])];
-  let lastError = null;
-
-  for (const candidateModel of modelsToTry) {
-    const generationConfig = {
-      responseMimeType: "application/json",
-      temperature: 0.1,
-      maxOutputTokens: 1000,
-    };
-    if (candidateModel.startsWith("gemini-4")) {
-      generationConfig.thinkingConfig = { thinkingLevel: "low" };
-    }
-
-    const contents = [{
-      role: "user",
-      parts: [
-        { inline_data: { mime_type: "image/png", data: image } },
-        { text: prompt },
-      ],
-    }];
-
-    const hasBrowserKey = Boolean(String(apiKey || "").trim());
-    const endpoint = hasBrowserKey
-      ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`
-      : "/api/gemini/generate";
-    const requestBody = hasBrowserKey
-      ? { contents, generationConfig }
-      : { model: candidateModel, contents, generation_config: generationConfig };
-
-    const response = await apiFetch(endpoint, {
-      method: "POST",
-      signal,
-      headers: hasBrowserKey
-        ? { "Content-Type": "application/json", "x-goog-api-key": String(apiKey).trim() }
-        : { "Content-Type": "application/json" },
-      body: JSON.stringify(requestBody),
-    });
-
-    const payload = await response.json().catch(() => ({}));
-    if (response.ok) {
-      const raw = payload?.candidates?.[0]?.content?.parts?.map((p) => p?.text || "").join("").trim() || "";
-      if (!raw) throw new Error("Mutalaah AI returned an empty transcription.");
-      const parsed = parseJsonText(raw);
-      const text = String(parsed.text || "").trim();
-      if (!text) throw new Error("Could not recognize any readable text in the handwriting.");
-      return { text, source: `Mutalaah AI` };
-    }
-
-    lastError = new Error(aiRequestError(response.status));
-    if (![429, 503].includes(response.status)) throw lastError;
-  }
-
-  throw lastError || new Error("All Mutalaah AI models are currently busy.");
+  const { text: raw } = await callOpenAiTextOrVision({
+    prompt,
+    imageBase64: image,
+    apiKey,
+    model,
+    maxOutputTokens: 1000,
+    jsonMode: true,
+    signal,
+  });
+  const parsed = parseJsonText(raw);
+  const text = String(parsed.text || "").trim();
+  if (!text) throw new Error("Could not recognize any readable text in the handwriting.");
+  return { text, source: "Mutalaah AI" };
 }
 
 
@@ -712,72 +668,30 @@ Return ONLY strict RFC-8259 valid JSON (no markdown, no trailing commas) with th
 }
 Keep keyWords to at most 6 useful vocabulary items.`;
 
-  const modelsToTry = isPublicWeb() ? [model || DEFAULT_GEMINI_MODEL] : [...new Set([model || DEFAULT_GEMINI_MODEL, ...FALLBACK_MODELS])];
-  let lastError = null;
-
-  for (const candidateModel of modelsToTry) {
-    const generationConfig = {
-      responseMimeType: "application/json",
-      temperature: 0.15,
-      maxOutputTokens: 1600,
-    };
-    if (candidateModel.startsWith("gemini-4")) {
-      generationConfig.thinkingConfig = { thinkingLevel: "low" };
-    }
-
-    const contents = [{ role: "user", parts: [{ text: prompt }] }];
-    const hasBrowserKey = Boolean(String(apiKey || "").trim());
-    const endpoint = hasBrowserKey
-      ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`
-      : "/api/gemini/generate";
-    const requestBody = hasBrowserKey
-      ? { contents, generationConfig }
-      : { model: candidateModel, contents, generation_config: generationConfig };
-
-    const response = await apiFetch(endpoint, {
-      method: "POST",
-      signal,
-      headers: hasBrowserKey
-        ? { "Content-Type": "application/json", "x-goog-api-key": String(apiKey).trim() }
-        : { "Content-Type": "application/json" },
-      body: JSON.stringify(requestBody),
-    });
-
-    const payload = await response.json().catch(() => ({}));
-    if (response.ok) {
-      const raw = payload?.candidates?.[0]?.content?.parts?.map((p) => p?.text || "").join("").trim() || "";
-      if (!raw) {
-        lastError = new Error("Mutalaah AI returned an empty sentence analysis.");
-        continue;
-      }
-      try {
-        const parsed = parseJsonText(raw);
-        return {
-          sentence: String(parsed.sentence || cleanSentence).trim(),
-          translation: String(parsed.translation || "").trim(),
-          meaning: String(parsed.meaning || "").trim(),
-          grammar: String(parsed.grammar || "").trim(),
-          keyWords: Array.isArray(parsed.keyWords)
-            ? parsed.keyWords
-                .filter((k) => k && k.word)
-                .map((k) => ({
-                  word: String(k.word || "").trim(),
-                  root: String(k.root || "").trim(),
-                  meaning: String(k.meaning || "").trim(),
-                }))
-                .slice(0, 6)
-            : [],
-          source: `Mutalaah AI`,
-        };
-      } catch (err) {
-        lastError = err instanceof Error ? err : new Error("Mutalaah AI returned invalid JSON.");
-        continue;
-      }
-    }
-
-    lastError = new Error(aiRequestError(response.status));
-    if (![429, 503].includes(response.status)) throw lastError;
-  }
-
-  throw lastError || new Error("All Mutalaah AI models are currently busy.");
+  const { text: raw } = await callOpenAiTextOrVision({
+    prompt,
+    apiKey,
+    model,
+    maxOutputTokens: 1600,
+    jsonMode: true,
+    signal,
+  });
+  const parsed = parseJsonText(raw);
+  return {
+    sentence: String(parsed.sentence || cleanSentence).trim(),
+    translation: String(parsed.translation || "").trim(),
+    meaning: String(parsed.meaning || "").trim(),
+    grammar: String(parsed.grammar || "").trim(),
+    keyWords: Array.isArray(parsed.keyWords)
+      ? parsed.keyWords
+          .filter((k) => k && k.word)
+          .map((k) => ({
+            word: String(k.word || "").trim(),
+            root: String(k.root || "").trim(),
+            meaning: String(k.meaning || "").trim(),
+          }))
+          .slice(0, 6)
+      : [],
+    source: "Mutalaah AI",
+  };
 }

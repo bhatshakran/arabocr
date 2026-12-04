@@ -5,6 +5,7 @@ import asyncio
 import atexit
 import base64
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -13,6 +14,7 @@ import ssl
 import sys
 import tempfile
 import threading
+import urllib.parse
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,17 +72,23 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(DATA_DIR / "backend.log", "a", encoding="utf-8", buffering=1)
 
-GEMINI_API_KEY = (
-    os.environ.get("GEMINI_API_KEY")
-    or os.environ.get("GOOGLE_API_KEY")
-    or os.environ.get("CAPTIONREADER_GEMINI_API_KEY")
+OPENAI_API_KEY = (
+    os.environ.get("OPENAI_API_KEY")
+    or os.environ.get("CAPTIONREADER_OPENAI_API_KEY")
     or ""
 ).strip()
-DEFAULT_GEMINI_MODEL = (
-    os.environ.get("GEMINI_MODEL")
-    or os.environ.get("CAPTIONREADER_GEMINI_MODEL")
-    or "gemini-3.5-flash-lite"
+OPENAI_CHAT_URL = (
+    os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    + "/chat/completions"
+)
+DEFAULT_OPENAI_MODEL = (
+    os.environ.get("OPENAI_MODEL")
+    or os.environ.get("CAPTIONREADER_OPENAI_MODEL")
+    or "gpt-4.1-mini"
 ).strip()
+# Legacy aliases kept so existing imports/references continue to work seamlessly.
+GEMINI_API_KEY = OPENAI_API_KEY
+DEFAULT_GEMINI_MODEL = DEFAULT_OPENAI_MODEL
 SESSION_ROOT = Path(tempfile.mkdtemp(prefix="mutalaah-pdf-"))
 MAX_RENDER_SCALE = 4.0
 MIN_RENDER_SCALE = 0.25
@@ -154,9 +162,10 @@ class OcrWordRequest(BaseModel):
 
 
 class GeminiGenerateRequest(BaseModel):
-    model: str = DEFAULT_GEMINI_MODEL
+    model: str = DEFAULT_OPENAI_MODEL
     api_key: str | None = None
     contents: list[dict[str, Any]] = Field(default_factory=list)
+    messages: list[dict[str, Any]] | None = None
     generation_config: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -568,36 +577,136 @@ def _encode_png(image: np.ndarray) -> bytes:
     return encoded.tobytes()
 
 
+_CACHED_SSL_CONTEXT: ssl.SSLContext | None = None
+_SSL_CONTEXT_LOCK = threading.Lock()
+
+
 def _create_https_context() -> ssl.SSLContext:
-    """Build a verified TLS context using OS roots, certifi, and optional local CA roots.
+    """Build and cache a verified TLS context using OS roots, certifi, and optional local CA roots."""
+    global _CACHED_SSL_CONTEXT
+    if _CACHED_SSL_CONTEXT is not None:
+        return _CACHED_SSL_CONTEXT
 
-    Certificate verification intentionally remains enabled. GEMINI_CA_BUNDLE is useful
-    on networks that intercept HTTPS with an organization-managed root certificate.
-    """
-    context = ssl.create_default_context()
+    with _SSL_CONTEXT_LOCK:
+        if _CACHED_SSL_CONTEXT is not None:
+            return _CACHED_SSL_CONTEXT
 
-    try:
-        import certifi
+        context = ssl.create_default_context()
+        try:
+            import certifi
 
-        context.load_verify_locations(cafile=certifi.where())
-    except ImportError:
-        # Fall back to the operating system / Python trust store when certifi is absent.
-        pass
+            context.load_verify_locations(cafile=certifi.where())
+        except ImportError:
+            pass
 
-    extra_ca_bundle = (
-        os.environ.get("GEMINI_CA_BUNDLE")
-        or os.environ.get("REQUESTS_CA_BUNDLE")
-        or ""
-    ).strip()
-    if extra_ca_bundle:
-        ca_path = Path(extra_ca_bundle).expanduser()
-        if not ca_path.is_file():
-            raise RuntimeError(
-                f"GEMINI_CA_BUNDLE does not point to a readable CA certificate file: {ca_path}"
-            )
-        context.load_verify_locations(cafile=str(ca_path))
+        extra_ca_bundle = (
+            os.environ.get("OPENAI_CA_BUNDLE")
+            or os.environ.get("GEMINI_CA_BUNDLE")
+            or os.environ.get("REQUESTS_CA_BUNDLE")
+            or ""
+        ).strip()
+        if extra_ca_bundle:
+            ca_path = Path(extra_ca_bundle).expanduser()
+            if not ca_path.is_file():
+                raise RuntimeError(
+                    f"GEMINI_CA_BUNDLE does not point to a readable CA certificate file: {ca_path}"
+                )
+            context.load_verify_locations(cafile=str(ca_path))
 
-    return context
+        _CACHED_SSL_CONTEXT = context
+        return context
+
+
+class _KeepAliveHttpsPool:
+    """Thread-safe persistent TLS connection pool for low-latency OpenAI calls."""
+
+    def __init__(self, max_per_host: int = 4) -> None:
+        self._max_per_host = max_per_host
+        self._lock = threading.Lock()
+        self._pool: dict[tuple[str, int], list[http.client.HTTPSConnection]] = {}
+
+    def _checkout(self, host: str, port: int, timeout: float) -> http.client.HTTPSConnection:
+        key = (host, port)
+        with self._lock:
+            bucket = self._pool.get(key)
+            while bucket:
+                conn = bucket.pop()
+                if conn.sock is not None:
+                    conn.timeout = timeout
+                    return conn
+        return http.client.HTTPSConnection(
+            host,
+            port,
+            timeout=timeout,
+            context=_create_https_context(),
+        )
+
+    def _checkin(self, host: str, port: int, conn: http.client.HTTPSConnection) -> None:
+        if conn.sock is None:
+            return
+        key = (host, port)
+        with self._lock:
+            bucket = self._pool.setdefault(key, [])
+            if len(bucket) < self._max_per_host:
+                bucket.append(conn)
+            else:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    def post_json(
+        self,
+        url: str,
+        body_bytes: bytes,
+        headers: dict[str, str],
+        timeout: float,
+    ) -> tuple[int, str]:
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.hostname or "api.openai.com"
+        port = parsed.port or 443
+        path = parsed.path or "/"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+
+        req_headers = {
+            "Host": host,
+            "Connection": "keep-alive",
+            **headers,
+        }
+
+        for attempt in range(2):
+            conn = self._checkout(host, port, timeout)
+            try:
+                conn.request("POST", path, body=body_bytes, headers=req_headers)
+                resp = conn.getresponse()
+                raw = resp.read().decode("utf-8", errors="replace")
+                status = resp.status
+                conn_hdr = (resp.getheader("Connection") or "").lower()
+                if "close" in conn_hdr or status >= 500:
+                    conn.close()
+                else:
+                    self._checkin(host, port, conn)
+                return status, raw
+            except (http.client.HTTPException, OSError):
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                if attempt == 1:
+                    raise
+        raise RuntimeError("Failed to complete keep-alive HTTPS request.")
+
+
+_OPENAI_HTTPS_POOL = _KeepAliveHttpsPool(max_per_host=4)
+_AI_RESPONSE_CACHE: dict[str, dict[str, Any]] = {}
+_AI_RESPONSE_CACHE_LOCK = threading.Lock()
+_AI_RESPONSE_CACHE_MAX = 512
+_REASONING_MODEL_RE = re.compile(r"^(?:gpt-5|o1|o3|o4)(?:$|[-_])", re.IGNORECASE)
+
+
+def _is_reasoning_model(model: str) -> bool:
+    return bool(_REASONING_MODEL_RE.match(str(model or "").strip()))
 
 
 def _request_json(
@@ -607,12 +716,34 @@ def _request_json(
     headers: dict[str, str] | None = None,
     timeout: float = 20.0,
 ) -> dict[str, Any]:
-    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
     request_headers = {"Accept": "application/json"}
     if payload is not None:
         request_headers["Content-Type"] = "application/json"
     if headers:
         request_headers.update(headers)
+
+    if payload is not None and url.lower().startswith("https://api.openai.com/"):
+        try:
+            status, raw = _OPENAI_HTTPS_POOL.post_json(url, body or b"", request_headers, timeout)
+            if 200 <= status < 300:
+                return json.loads(raw) if raw else {}
+            try:
+                data = json.loads(raw)
+                message = data.get("error") or data.get("message") or raw
+                if isinstance(message, dict):
+                    message = message.get("message") or json.dumps(message)
+            except Exception:
+                message = raw or f"HTTP {status}"
+            raise RuntimeError(f"HTTP {status}: {message}")
+        except ssl.SSLCertVerificationError as exc:
+            raise RuntimeError(
+                "TLS certificate verification failed. Update the certifi package with "
+                "'python -m pip install --upgrade certifi'. If your network uses HTTPS "
+                "inspection, set GEMINI_CA_BUNDLE to the trusted root CA PEM file in .env. "
+                "Certificate verification has not been disabled."
+            ) from exc
+
     request = Request(url, data=body, headers=request_headers, method="POST" if payload is not None else "GET")
     try:
         request_options: dict[str, Any] = {"timeout": timeout}
@@ -704,35 +835,153 @@ def _recognize_with_nuqta(image_png: bytes, model: str) -> tuple[str, str]:
     return _clean_recognized_arabic(raw), raw
 
 
-def _recognize_with_gemini(image_png: bytes, api_key: str, model: str) -> tuple[str, str]:
-    if not api_key:
-        raise RuntimeError("No Gemini API key is configured.")
-    image_b64 = base64.b64encode(image_png).decode("ascii")
-    payload = {
-        "contents": [
-            {
-                "role": "user",
-                "parts": [
-                    {"inline_data": {"mime_type": "image/png", "data": image_b64}},
-                    {"text": NUQTA_PROMPT},
-                ],
-            }
-        ],
-        "generationConfig": {
-            "temperature": 0,
-            "maxOutputTokens": 96,
-        },
+def _resolve_openai_model(model: str | None) -> str:
+    candidate = (model or "").strip()
+    if not candidate or candidate.lower().startswith(("gemini", "gemma")):
+        return DEFAULT_OPENAI_MODEL
+    return candidate
+
+
+def _convert_contents_to_openai_messages(
+    contents: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    messages: list[dict[str, Any]] = []
+    for item in contents:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role", "user")
+        if role == "model":
+            role = "assistant"
+        elif role not in {"system", "user", "assistant"}:
+            role = "user"
+        parts = item.get("parts") or []
+        content_blocks: list[dict[str, Any]] = []
+        for part in parts:
+            if not isinstance(part, dict):
+                continue
+            if "text" in part and isinstance(part["text"], str):
+                content_blocks.append({"type": "text", "text": part["text"]})
+            elif "inline_data" in part or "inlineData" in part:
+                raw = part.get("inline_data") or part.get("inlineData") or {}
+                mime = raw.get("mime_type") or raw.get("mimeType") or "image/png"
+                data = raw.get("data") or ""
+                if data:
+                    content_blocks.append(
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{mime};base64,{data}"},
+                        }
+                    )
+        if content_blocks:
+            if len(content_blocks) == 1 and content_blocks[0]["type"] == "text":
+                messages.append({"role": role, "content": content_blocks[0]["text"]})
+            else:
+                messages.append({"role": role, "content": content_blocks})
+    return messages
+
+
+def _extract_openai_text(response: dict[str, Any]) -> str:
+    choices = response.get("choices") or []
+    if not choices:
+        return ""
+    msg = choices[0].get("message") or {}
+    content = msg.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        return "".join(
+            str(part.get("text") or "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text"
+        ).strip()
+    return ""
+
+
+def _call_openai_chat(
+    *,
+    api_key: str,
+    model: str,
+    messages: list[dict[str, Any]],
+    generation_config: dict[str, Any] | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    cfg = generation_config or {}
+    resolved_model = _resolve_openai_model(model)
+    reasoning = _is_reasoning_model(resolved_model)
+    payload: dict[str, Any] = {
+        "model": resolved_model,
+        "messages": messages,
     }
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model or 'gemini-3.6-flash', safe='')}:generateContent"
+    max_completion_tokens = cfg.get("maxOutputTokens") or cfg.get("max_completion_tokens")
+    if reasoning:
+        payload["reasoning_effort"] = str(cfg.get("reasoningEffort") or cfg.get("reasoning_effort") or "minimal")
+        if max_completion_tokens is not None:
+            payload["max_completion_tokens"] = max(int(max_completion_tokens), 500)
+    else:
+        if "temperature" in cfg and cfg["temperature"] is not None:
+            payload["temperature"] = float(cfg["temperature"])
+        if max_completion_tokens is not None:
+            payload["max_completion_tokens"] = int(max_completion_tokens)
+    if cfg.get("responseMimeType") == "application/json" or cfg.get("response_format"):
+        payload["response_format"] = cfg.get("response_format") or {"type": "json_object"}
+
+    cache_key = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    with _AI_RESPONSE_CACHE_LOCK:
+        cached = _AI_RESPONSE_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
     response = _request_json(
-        endpoint,
+        OPENAI_CHAT_URL,
         payload,
-        headers={"x-goog-api-key": api_key},
-        timeout=45.0,
+        headers={"Authorization": f"Bearer {api_key}"},
+        timeout=timeout,
     )
-    parts = response.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-    raw = "".join(str(part.get("text") or "") for part in parts).strip()
+    text = _extract_openai_text(response)
+    result = {
+        "candidates": [{"content": {"parts": [{"text": text}]}}],
+        "choices": response.get("choices", []),
+        "model": response.get("model", payload["model"]),
+        "text": text,
+    }
+    if text:
+        with _AI_RESPONSE_CACHE_LOCK:
+            if len(_AI_RESPONSE_CACHE) >= _AI_RESPONSE_CACHE_MAX:
+                _AI_RESPONSE_CACHE.pop(next(iter(_AI_RESPONSE_CACHE)))
+            _AI_RESPONSE_CACHE[cache_key] = result
+    return result
+
+
+def _recognize_with_openai(image_png: bytes, api_key: str, model: str) -> tuple[str, str]:
+    if not api_key:
+        raise RuntimeError("No OpenAI API key is configured.")
+    image_b64 = base64.b64encode(image_png).decode("ascii")
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/png;base64,{image_b64}"},
+                },
+                {"type": "text", "text": NUQTA_PROMPT},
+            ],
+        }
+    ]
+    result = _call_openai_chat(
+        api_key=api_key,
+        model=_resolve_openai_model(model),
+        messages=messages,
+        generation_config={"temperature": 0, "maxOutputTokens": 96},
+        timeout=25.0,
+    )
+    raw = result.get("text", "").strip()
     return _clean_recognized_arabic(raw), raw
+
+
+_recognize_with_gemini = _recognize_with_openai
 
 
 def _recognize_word_crop(
@@ -740,7 +989,7 @@ def _recognize_word_crop(
     request: OcrWordRequest,
 ) -> tuple[str, str, list[str]]:
     provider = request.provider.strip().lower()
-    if provider not in {"smart", "nuqta", "gemini"}:
+    if provider not in {"smart", "nuqta", "gemini", "openai"}:
         raise ValueError("Unsupported OCR provider.")
 
     attempts: list[str] = []
@@ -754,64 +1003,69 @@ def _recognize_word_crop(
             if provider == "nuqta":
                 raise RuntimeError(attempts[-1]) from exc
 
-    if provider in {"smart", "gemini"} and gemini_api_key:
+    if provider in {"smart", "gemini", "openai"} and gemini_api_key:
+        resolved_model = _resolve_openai_model(request.gemini_model)
         try:
-            text, _ = _recognize_with_gemini(image_png, gemini_api_key, request.gemini_model)
-            return text, f"Gemini Vision · {request.gemini_model}", attempts
+            text, _ = _recognize_with_openai(image_png, gemini_api_key, resolved_model)
+            return text, f"OpenAI Vision · {resolved_model}", attempts
         except Exception as exc:
-            attempts.append(f"Gemini: {exc}")
-            if provider == "gemini":
+            attempts.append(f"OpenAI: {exc}")
+            if provider in {"gemini", "openai"}:
                 raise RuntimeError(attempts[-1]) from exc
 
-    if provider == "gemini" and not gemini_api_key:
-        raise RuntimeError("Gemini Vision requires GEMINI_API_KEY in .env or an API key in Vocabulary settings.")
+    if provider in {"gemini", "openai"} and not gemini_api_key:
+        raise RuntimeError("OpenAI Vision requires OPENAI_API_KEY in .env or an API key in Vocabulary settings.")
 
-    detail = " | ".join(attempts) if attempts else "Nuqta is not available and no Gemini key is configured."
+    detail = " | ".join(attempts) if attempts else "Nuqta is not available and no OpenAI key is configured."
     raise RuntimeError(detail)
 
 
 @app.get("/api/config")
 async def get_config() -> JSONResponse:
     # Never return the secret itself; the browser only needs to know whether the
-    # local backend can serve Gemini requests.
+    # local backend can serve OpenAI requests.
     return JSONResponse(
         {
-            "geminiConfigured": bool(GEMINI_API_KEY),
-            "geminiModel": DEFAULT_GEMINI_MODEL,
+            "aiProvider": "openai",
+            "aiConfigured": bool(OPENAI_API_KEY),
+            "aiModel": DEFAULT_OPENAI_MODEL,
+            "openaiConfigured": bool(OPENAI_API_KEY),
+            "openaiModel": DEFAULT_OPENAI_MODEL,
+            "geminiConfigured": bool(OPENAI_API_KEY),
+            "geminiModel": DEFAULT_OPENAI_MODEL,
         },
         headers={"Cache-Control": "no-store"},
     )
 
 
+@app.post("/api/openai/generate")
+@app.post("/api/ai/generate")
 @app.post("/api/gemini/generate")
 async def gemini_generate(request: GeminiGenerateRequest) -> JSONResponse:
-    api_key = (request.api_key or GEMINI_API_KEY).strip()
+    api_key = (request.api_key or OPENAI_API_KEY).strip()
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="Gemini is not configured. Add GEMINI_API_KEY to .env or captionreader.env.",
+            detail="OpenAI is not configured. Add OPENAI_API_KEY to .env or captionreader.env.",
         )
-    model = (request.model or DEFAULT_GEMINI_MODEL).strip()
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
-        raise HTTPException(status_code=400, detail="Invalid Gemini model name.")
-    if not request.contents:
-        raise HTTPException(status_code=400, detail="Gemini request contents cannot be empty.")
+    model = _resolve_openai_model(request.model)
+    if not re.fullmatch(r"[A-Za-z0-9._:-]+", model):
+        raise HTTPException(status_code=400, detail="Invalid OpenAI model name.")
+    messages = request.messages if request.messages else _convert_contents_to_openai_messages(request.contents)
+    if not messages:
+        raise HTTPException(status_code=400, detail="AI request contents cannot be empty.")
 
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model, safe='')}:generateContent"
-    payload = {
-        "contents": request.contents,
-        "generationConfig": request.generation_config or {},
-    }
     try:
         result = await asyncio.to_thread(
-            _request_json,
-            endpoint,
-            payload,
-            headers={"x-goog-api-key": api_key},
-            timeout=45.0,
+            _call_openai_chat,
+            api_key=api_key,
+            model=model,
+            messages=messages,
+            generation_config=request.generation_config or {},
+            timeout=25.0,
         )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Gemini request failed: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"OpenAI request failed: {exc}") from exc
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -822,7 +1076,7 @@ async def health() -> dict[str, Any]:
         "renderer": "PyMuPDF",
         "rendererVersion": getattr(fitz, "VersionBind", "unknown"),
         "wordSelection": "cached page OCR word polygons",
-        "lowConfidenceRereader": "Nuqta/Gemini exact polygon crop",
+        "lowConfidenceRereader": "Nuqta/OpenAI exact polygon crop",
     }
 
 
