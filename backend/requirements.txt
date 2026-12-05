@@ -7,3 +7,5 @@ opencv-python-headless>=4.10,<5
 python-dotenv>=1.0,<2
 google-cloud-vision>=3.7,<4
 google-cloud-documentai>=3.0,<4
+Pillow>=10,<13
+surya-ocr>=0.14

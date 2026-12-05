@@ -26,6 +26,8 @@ import {
   makeBookId,
   saveBook,
   updateBookProgress,
+  getPageBundle,
+  savePageBundle,
 } from "./library.js";
 import { parseSrt } from "./srt.js";
 import { applyPreparedCorrections, MAX_PACK_BYTES } from "./book-pack.js";
@@ -63,6 +65,9 @@ import {
   recognizeArabicWordWithGemini,
   explainBoxWithGemini,
   transcribeHandwritingWithGemini,
+  tashkeelPageLinesWithAI,
+  translatePageWordsWithAI,
+  normalizeBundleWordEntry,
   makeDictionaryId,
   normalizeEntry,
   normalizeWord,
@@ -84,6 +89,7 @@ const DRAWINGS_STORAGE_KEY = "captionReader.drawings.v1";
 const BLANK_PAGES_STORAGE_KEY = "captionReader.blankPages.v1";
 const TEXT_NOTES_STORAGE_KEY = "captionReader.textNotes.v1";
 const DRAW_SIZES_STORAGE_KEY = "captionReader.drawSizes.v1";
+const TASHKIL_STORAGE_KEY = "mutalaah.pageTashkil.v2";
 const OCR_STATUS_API = "/api/ocr/status";
 const OCR_PROVIDERS_STATUS_API = "/api/ocr/providers/status";
 const PAGE_OCR_CONFIDENCE_REREAD_THRESHOLD = 0.78;
@@ -121,6 +127,9 @@ const state = {
   outlineItems: [],
   outlineOpen: false,
   zoomAnchorPage: null,
+  activePageRaf: null,
+  prefetchOcrTimer: null,
+  prefetchOcrTargetPage: null,
   pdfObserver: null,
   pageObserver: null,
   renderingPages: new Map(),
@@ -130,6 +139,13 @@ const state = {
   lookupMode: false,
   lookupAvailable: true,
   showSavedAnnotations: false,
+  tashkilMode: false,
+  pageTashkilMaps: new Map(),
+  pageTashkilRequests: new Map(),
+  pageBundles: new Map(),
+  pageBundleRequests: new Map(),
+  tashkilTimer: null,
+  tashkilTargetPage: null,
   lookupProvider: "smart",
   documentLanguage: "Arabic",
   translationLanguage: "English",
@@ -283,6 +299,7 @@ const els = {
   cueTimingToggle: document.querySelector("#cueTimingToggle"),
   fullscreenButton: document.querySelector("#fullscreenButton"),
   lookupModeButton: document.querySelector("#lookupModeButton"),
+  tashkilToggleButton: document.querySelector("#tashkilToggleButton"),
   annotationsToggleButton: document.querySelector("#annotationsToggleButton"),
   outlineToggleButton: document.querySelector("#outlineToggleButton"),
   outlineSidebar: document.querySelector("#outlineSidebar"),
@@ -1159,8 +1176,12 @@ function restoreLastReadingPosition() {
     if (targetWrapper) {
       void renderPdfPage(targetPage, targetWrapper);
     }
+    state.zoomAnchorPage = null;
     state.currentPage = targetPage;
     updatePageIndicatorDisplay(targetPage, targetWrapper);
+    if ((state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) {
+      void prefetchPageWordMaps(targetPage);
+    }
     state.pendingRestorePage = 1;
     state.pendingRestoreScrollRatio = 0;
   });
@@ -1323,7 +1344,7 @@ async function removeSrtFromCurrentBook() {
   showToast("Removed subtitles from this book.");
 }
 
-async function startSession({ fromLibrary = false } = {}) {
+async function startSession({ fromLibrary = false, autoScanFirstPage = !fromLibrary } = {}) {
   if (els.startButton) els.startButton.disabled = true;
   if (els.setupMessage) { els.setupMessage.classList.add("is-hidden"); }
 
@@ -1367,6 +1388,10 @@ async function startSession({ fromLibrary = false } = {}) {
     state.ocrCache.clear();
     state.pageWordMaps.clear();
     state.pageWordMapRequests.clear();
+    state.pageTashkilMaps.clear();
+    state.pageTashkilRequests.clear();
+    state.pageBundles.clear();
+    state.pageBundleRequests.clear();
     releaseObjectUrls();
 
     state.pdfUrl = URL.createObjectURL(state.pdfFile);
@@ -1393,7 +1418,7 @@ async function startSession({ fromLibrary = false } = {}) {
 
     els.setupScreen.classList.add("is-hidden");
     els.readerScreen.classList.remove("is-hidden");
-    await loadPdfDocument();
+    await loadPdfDocument({ autoScanFirstPage });
   } catch (error) {
     showToast(error instanceof Error ? error.message : "Could not open the PDF.", { kind: "error" });
     if (els.startButton) els.startButton.disabled = false;
@@ -1404,6 +1429,7 @@ async function startSession({ fromLibrary = false } = {}) {
 function goToPdfPage(pageNumber) {
   const pageCount = getPdfPageCount();
   const target = clampNumber(Number(pageNumber || 1), 1, Math.max(1, pageCount));
+  state.zoomAnchorPage = null;
   const wrapper = getPageWrapper(target);
   if (wrapper) {
     wrapper.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1413,6 +1439,18 @@ function goToPdfPage(pageNumber) {
   updatePageIndicatorDisplay(target, wrapper);
   highlightActiveOutlineItem();
   scheduleProgressSave();
+  if ((state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) {
+    clearTimeout(state.prefetchOcrTimer);
+    state.prefetchOcrTimer = null;
+    state.prefetchOcrTargetPage = target;
+    void prefetchPageWordMaps(target);
+  }
+  if (state.tashkilMode) {
+    clearTimeout(state.tashkilTimer);
+    state.tashkilTimer = null;
+    state.tashkilTargetPage = target;
+    void ensurePageTashkil(target, wrapper);
+  }
 }
 
 function highlightActiveOutlineItem() {
@@ -1478,7 +1516,7 @@ function setLookupAvailability(available) {
   if (!available) setLookupMode(false);
 }
 
-async function loadPdfDocument() {
+async function loadPdfDocument({ autoScanFirstPage = false } = {}) {
   els.pdfPages.replaceChildren();
   els.zoomOutButton.disabled = false;
   els.zoomInButton.disabled = false;
@@ -1531,11 +1569,18 @@ async function loadPdfDocument() {
   }
   if (state.pdfBackend && pageCount > 0) {
     els.pdfStatus.classList.add("is-hidden");
+    const initialTargetPage = clampNumber(Number(state.pendingRestorePage || 1), 1, Math.max(1, pageCount));
     buildPagePlaceholders();
     updatePageIndicatorDisplay(1);
     void loadPdfOutline();
     restoreLastReadingPosition();
     scheduleProgressSave();
+    if (autoScanFirstPage && !state.preparedBook && pageOcrModeEnabled()) {
+      const scanPage = initialTargetPage || 1;
+      void ensurePageWordMap(scanPage, getPageWrapper(scanPage), { silent: false }).catch(() => {});
+    } else if (initialTargetPage <= 1 && (state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) {
+      void prefetchPageWordMaps(1);
+    }
     showToast(state.preparedBook ? "Prepared book ready · word selection is available offline." : "Document ready.", { duration: 2200 });
     return;
   }
@@ -1588,6 +1633,129 @@ function pruneRenderedPages(centerPage, keepRadius = 4) {
     state.pageText.delete(pageNumber);
     state.pdfObserver?.observe(wrapper);
   }
+}
+
+function computeActivePageFromViewport() {
+  if (!els.pdfScroll || !els.pdfPages) return null;
+  const scrollRect = els.pdfScroll.getBoundingClientRect();
+  if (!scrollRect.width || !scrollRect.height) return null;
+
+  const sheets = els.pdfPages.children;
+  if (!sheets.length) return null;
+
+  const focusX = scrollRect.left + scrollRect.width * 0.5;
+  const focusY = scrollRect.top + scrollRect.height * 0.42;
+  let best = null;
+  let bestScore = -1;
+
+  for (let i = 0; i < sheets.length; i += 1) {
+    const el = sheets[i];
+    if (!el.classList.contains("pdf-page")) continue;
+    const rect = el.getBoundingClientRect();
+    const overlapX = Math.max(0, Math.min(rect.right, scrollRect.right) - Math.max(rect.left, scrollRect.left));
+    const overlapY = Math.max(0, Math.min(rect.bottom, scrollRect.bottom) - Math.max(rect.top, scrollRect.top));
+    const visibleArea = overlapX * overlapY;
+    if (visibleArea <= 0) continue;
+
+    // Primary metric: actual visible pixel area inside the scroll viewport.
+    // Small 12% bonus for the page covering the upper-center reading focal point so
+    // an exact 50/50 split doesn't jitter between two adjacent pages.
+    const coversFocus = focusY >= rect.top && focusY <= rect.bottom && focusX >= rect.left && focusX <= rect.right;
+    const score = visibleArea * (coversFocus ? 1.12 : 1.0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+  return best;
+}
+
+function syncActivePageFromViewport({ triggerPrefetch = true, immediatePrefetch = false } = {}) {
+  const bestEl = computeActivePageFromViewport();
+  if (!bestEl) return;
+  const isBlank = bestEl.classList.contains("blank-note-page");
+  let page = isBlank
+    ? Number(bestEl.dataset.afterPage)
+    : Number(bestEl.dataset.pageNumber);
+  if (!Number.isFinite(page)) return;
+
+  if (state.zoomAnchorPage) {
+    const anchorWrapper = getPageWrapper(state.zoomAnchorPage);
+    const anchorRect = anchorWrapper?.getBoundingClientRect();
+    const scrollRect = els.pdfScroll.getBoundingClientRect();
+    const anchorStillVisible = anchorRect
+      && anchorRect.bottom > scrollRect.top + 8
+      && anchorRect.top < scrollRect.bottom - 8;
+    if (anchorStillVisible) page = state.zoomAnchorPage;
+    else state.zoomAnchorPage = null;
+  }
+
+  const pageChanged = state.currentPage !== page;
+  state.currentPage = page;
+  updatePageIndicatorDisplay(page, isBlank ? bestEl : null);
+  highlightActiveOutlineItem();
+  if (pageChanged) {
+    scheduleProgressSave();
+    window.requestAnimationFrame(() => pruneRenderedPages(page));
+  }
+
+  if ((state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) {
+    const activeWrapper = getPageWrapper(page);
+    if (state.pageWordMaps.has(page)) {
+      if (activeWrapper && activeWrapper.dataset.rendered === "true" && !activeWrapper.querySelector(".page-ocr-word-layer")) {
+        renderPageWordMapLayer(page, state.pageWordMaps.get(page), activeWrapper);
+      }
+    } else if (triggerPrefetch) {
+      if (immediatePrefetch) {
+        clearTimeout(state.prefetchOcrTimer);
+        state.prefetchOcrTimer = null;
+        state.prefetchOcrTargetPage = page;
+        void prefetchPageWordMaps(page);
+      } else if (state.prefetchOcrTargetPage !== page || state.prefetchOcrTimer === null) {
+        clearTimeout(state.prefetchOcrTimer);
+        state.prefetchOcrTargetPage = page;
+        state.prefetchOcrTimer = window.setTimeout(() => {
+          state.prefetchOcrTimer = null;
+          if (state.currentPage === page && (state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) {
+            void prefetchPageWordMaps(page);
+          }
+        }, 120);
+      }
+    }
+  }
+
+  if (state.tashkilMode) {
+    const activeWrapper = getPageWrapper(page);
+    if (state.pageTashkilMaps.has(page)) {
+      if (activeWrapper?.dataset.rendered === "true" && !activeWrapper.querySelector(".page-tashkil-layer")) {
+        renderPageTashkilLayer(page, activeWrapper);
+      }
+    } else if (triggerPrefetch) {
+      if (immediatePrefetch) {
+        clearTimeout(state.tashkilTimer);
+        state.tashkilTimer = null;
+        state.tashkilTargetPage = page;
+        void ensurePageTashkil(page, activeWrapper);
+      } else if (state.tashkilTargetPage !== page || state.tashkilTimer === null) {
+        clearTimeout(state.tashkilTimer);
+        state.tashkilTargetPage = page;
+        state.tashkilTimer = window.setTimeout(() => {
+          state.tashkilTimer = null;
+          if (state.currentPage === page && state.tashkilMode) {
+            void ensurePageTashkil(page, getPageWrapper(page));
+          }
+        }, 180);
+      }
+    }
+  }
+}
+
+function scheduleActivePageSync() {
+  if (state.activePageRaf !== null) return;
+  state.activePageRaf = window.requestAnimationFrame(() => {
+    state.activePageRaf = null;
+    syncActivePageFromViewport({ triggerPrefetch: true, immediatePrefetch: false });
+  });
 }
 
 function buildPagePlaceholders() {
@@ -1654,35 +1822,10 @@ function buildPagePlaceholders() {
     );
 
     state.pageObserver = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-        if (!visible.length) return;
-        const topTarget = visible[0].target;
-        const isBlank = topTarget.classList.contains("blank-note-page");
-        let page = isBlank
-          ? Number(topTarget.dataset.afterPage)
-          : Number(topTarget.dataset.pageNumber);
-        if (!Number.isFinite(page)) return;
-        if (state.zoomAnchorPage) {
-          const anchorWrapper = getPageWrapper(state.zoomAnchorPage);
-          const anchorRect = anchorWrapper?.getBoundingClientRect();
-          const scrollRect = els.pdfScroll.getBoundingClientRect();
-          const anchorStillVisible = anchorRect
-            && anchorRect.bottom > scrollRect.top + 8
-            && anchorRect.top < scrollRect.bottom - 8;
-          if (anchorStillVisible) page = state.zoomAnchorPage;
-          else state.zoomAnchorPage = null;
-        }
-        state.currentPage = page;
-        updatePageIndicatorDisplay(page, isBlank ? topTarget : null);
-        highlightActiveOutlineItem();
-        scheduleProgressSave();
-        if ((state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) void prefetchPageWordMaps(page);
-        window.requestAnimationFrame(() => pruneRenderedPages(page));
+      () => {
+        scheduleActivePageSync();
       },
-      { root: els.pdfScroll, threshold: [0.15, 0.4, 0.7] },
+      { root: els.pdfScroll, threshold: [0.05, 0.25, 0.5, 0.75] },
     );
 
     for (const page of els.pdfPages.children) {
@@ -2594,7 +2737,11 @@ function resetPageWordMaps() {
   state.wordMapGeneration++;
   state.pageWordMaps.clear();
   state.pageWordMapRequests.clear();
-  document.querySelectorAll(".page-ocr-word-layer, .page-word-map-status").forEach((element) => element.remove());
+  state.pageTashkilMaps.clear();
+  state.pageTashkilRequests.clear();
+  state.pageBundles.clear();
+  state.pageBundleRequests.clear();
+  document.querySelectorAll(".page-ocr-word-layer, .page-word-map-status, .page-tashkil-layer").forEach((element) => element.remove());
   document.querySelectorAll(".pdf-page").forEach((page) => {
     delete page.dataset.pageOcr;
   });
@@ -2861,10 +3008,11 @@ async function ensurePageWordMap(pageNumber, wrapper = getPageWrapper(pageNumber
 
   const requestKey = `${pageNumber}:${state.pageOcrProvider}:${getPageOcrLanguageHints().join(",")}`;
   if (!force && state.pageWordMapRequests.has(requestKey)) {
+    if (!silent) setPageWordMapStatus(getPageWrapper(pageNumber) || wrapper, "loading", "Preparing word selection…");
     return state.pageWordMapRequests.get(requestKey);
   }
 
-  if (!silent) setPageWordMapStatus(wrapper, "loading", "Preparing word selection…");
+  if (!silent) setPageWordMapStatus(getPageWrapper(pageNumber) || wrapper, "loading", "Preparing word selection…");
   const generation = state.wordMapGeneration;
   const task = (async () => {
     const response = await requestPageWordMap(pageNumber, { force });
@@ -2878,7 +3026,12 @@ async function ensurePageWordMap(pageNumber, wrapper = getPageWrapper(pageNumber
     state.pageOcrAvailable = true;
     state.pageWordMaps.set(pageNumber, payload);
     if (payload.text) state.pageText.set(pageNumber, String(payload.text).replace(/\s+/g, " ").trim());
-    renderPageWordMapLayer(pageNumber, payload, getPageWrapper(pageNumber) || wrapper);
+    const targetWrapper = getPageWrapper(pageNumber) || wrapper;
+    if (targetWrapper && targetWrapper.dataset.rendered !== "true") {
+      void renderPdfPage(pageNumber, targetWrapper);
+    } else {
+      renderPageWordMapLayer(pageNumber, payload, targetWrapper);
+    }
     return payload;
   })();
 
@@ -3066,17 +3219,32 @@ async function selectPageOcrWord(wrapper, pageNumber, word) {
 async function prefetchPageWordMaps(centerPage) {
   if (!(state.lookupMode || state.sentenceMode) || !pageOcrModeEnabled()) return;
   const pageCount = getPdfPageCount();
-  const pages = (isPublicWeb() ? [centerPage] : [centerPage, centerPage + 1]).filter((page) => page >= 1 && page <= pageCount);
+  if (!Number.isFinite(centerPage) || centerPage < 1 || centerPage > pageCount) return;
   const generation = state.wordMapGeneration;
-  for (const pageNumber of pages) {
-    if (generation !== state.wordMapGeneration) break;
+  try {
+    await ensurePageWordMap(centerPage, getPageWrapper(centerPage), { silent: false });
+  } catch (error) {
+    if (generation === state.wordMapGeneration && state.currentPage === centerPage && (state.preparedBook || state.extractionMode === "page_ocr")) {
+      showToast(error instanceof Error ? error.message : "Page OCR is unavailable.", { duration: 6500, kind: "warning" });
+    }
+    return;
+  }
+
+  // Only pre-scan the next page if the user is still reading centerPage (prevents queue pile-up during fast scrolling)
+  const nextPage = centerPage + 1;
+  if (
+    !isPublicWeb()
+    && generation === state.wordMapGeneration
+    && state.currentPage === centerPage
+    && (state.lookupMode || state.sentenceMode)
+    && pageOcrModeEnabled()
+    && nextPage <= pageCount
+    && !state.pageWordMaps.has(nextPage)
+  ) {
     try {
-      await ensurePageWordMap(pageNumber, getPageWrapper(pageNumber), { silent: pageNumber !== centerPage });
-    } catch (error) {
-      if (generation === state.wordMapGeneration && pageNumber === centerPage && (state.preparedBook || state.extractionMode === "page_ocr")) {
-        showToast(error instanceof Error ? error.message : "Page OCR is unavailable.", { duration: 6500, kind: "warning" });
-      }
-      break;
+      await ensurePageWordMap(nextPage, getPageWrapper(nextPage), { silent: true });
+    } catch {
+      // Background next-page prefetch errors stay silent until the user scrolls to that page.
     }
   }
 }
@@ -3230,12 +3398,20 @@ async function renderPdfPage(pageNumber, wrapper) {
       wrapper.dataset.rendered = "true";
       captureBookCover(pageNumber, wrapper);
       renderSavedAnnotationsForPage(pageNumber, wrapper);
+      if (state.tashkilMode) {
+        if (state.pageTashkilMaps.has(pageNumber)) renderPageTashkilLayer(pageNumber, wrapper);
+        else if (pageNumber === (state.currentPage || 1)) void ensurePageTashkil(pageNumber, wrapper);
+      }
       renderDrawLayerForPage(`p-${pageNumber}`, wrapper);
       renderTextNotesForPage(`p-${pageNumber}`, wrapper);
       const cachedWordMap = state.pageWordMaps.get(pageNumber);
       if (cachedWordMap) renderPageWordMapLayer(pageNumber, cachedWordMap, wrapper);
-      else if ((state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) {
-        void ensurePageWordMap(pageNumber, wrapper, { silent: true }).catch(() => {});
+      else if (
+        (state.lookupMode || state.sentenceMode)
+        && pageOcrModeEnabled()
+        && pageNumber === (state.currentPage || 1)
+      ) {
+        void prefetchPageWordMaps(pageNumber);
       }
       state.pdfObserver?.unobserve(wrapper);
     } catch (error) {
@@ -3350,6 +3526,8 @@ function setLookupMode(enabled) {
     els.settingsPanel?.classList.add("is-hidden");
     els.dictionaryPanel?.classList.add("is-hidden");
     // Keep transcript sidebar docked & open when lookup is toggled!
+    state.zoomAnchorPage = null;
+    syncActivePageFromViewport({ triggerPrefetch: false });
     if (pageOcrModeEnabled()) {
       void prefetchPageWordMaps(state.currentPage);
     }
@@ -3378,26 +3556,87 @@ function setShowSavedAnnotations(enabled) {
   }
 }
 
+function layoutPageMarginNotes(rail, noteItems) {
+  if (!rail || !noteItems.length) return;
+  const railHeight = rail.clientHeight || Math.max(320, (rail.parentElement?.clientHeight || 800) - 12);
+  const gap = rail.classList.contains("is-ultra-compact")
+    ? 4
+    : (rail.classList.contains("is-compact") ? 5 : 6);
+
+  // Measure natural rendered height of every card inside the rail
+  rail.classList.remove("is-positioned", "is-scrollable");
+  const heights = noteItems.map(({ note }) => {
+    note.style.top = "";
+    return Math.max(30, Math.ceil(note.offsetHeight || 46));
+  });
+  const totalNeeded = heights.reduce((sum, h) => sum + h, 0) + gap * Math.max(0, heights.length - 1);
+
+  if (totalNeeded > railHeight) {
+    // Dense page: keep every card strictly inside this page's own scrollable margin rail
+    rail.classList.add("is-scrollable");
+    return;
+  }
+
+  // All cards fit inside this page! Use a 2-pass word-aligned layout bounded strictly to [0, railHeight]
+  const tops = new Array(noteItems.length).fill(0);
+  for (let i = 0; i < noteItems.length; i += 1) {
+    const desired = clampNumber(
+      noteItems[i].yRatio * railHeight - heights[i] * 0.2,
+      0,
+      Math.max(0, railHeight - heights[i]),
+    );
+    const minTop = i === 0 ? 0 : tops[i - 1] + heights[i - 1] + gap;
+    tops[i] = Math.max(desired, minTop);
+  }
+
+  // Backward pass: pull overflowing bottom cards up so nothing ever extends past this page
+  const lastIdx = noteItems.length - 1;
+  if (tops[lastIdx] + heights[lastIdx] > railHeight) {
+    tops[lastIdx] = Math.max(0, railHeight - heights[lastIdx]);
+    for (let i = lastIdx - 1; i >= 0; i -= 1) {
+      const maxTop = tops[i + 1] - gap - heights[i];
+      if (tops[i] > maxTop) tops[i] = Math.max(0, maxTop);
+    }
+  }
+
+  rail.classList.add("is-positioned");
+  for (let i = 0; i < noteItems.length; i += 1) {
+    noteItems[i].note.style.top = `${Math.round(tops[i])}px`;
+  }
+}
+
 function renderSavedAnnotationsForPage(pageNumber, wrapper = getPageWrapper(pageNumber)) {
   if (!wrapper || wrapper.dataset.rendered !== "true") return;
   wrapper.querySelector(".saved-annotations-layer")?.remove();
   if (!state.showSavedAnnotations) return;
 
   const docName = state.pdfFile?.name || "";
+  const isRtlBook = isRtlSpreadBook();
   const matches = state.dictionary
     .filter((entry) =>
       Number(entry.pageNumber) === Number(pageNumber)
       && entry.bboxRatio
+      && (entry.translation || entry.meaning)
       && (!entry.documentName || !docName || entry.documentName === docName),
     )
-    .sort((a, b) => Number(a.bboxRatio.y0) - Number(b.bboxRatio.y0));
+    .sort((a, b) => {
+      const dy = Number(a.bboxRatio.y0) - Number(b.bboxRatio.y0);
+      if (Math.abs(dy) > 0.016) return dy;
+      return isRtlBook
+        ? Number(b.bboxRatio.x1) - Number(a.bboxRatio.x1)
+        : Number(a.bboxRatio.x0) - Number(b.bboxRatio.x0);
+    });
   if (!matches.length) return;
 
   const layer = document.createElement("div");
   layer.className = "saved-annotations-layer";
-  const pageHeight = wrapper.clientHeight || 800;
-  let lastBottomPx = -Infinity;
-  const minNoteSpacingPx = 92;
+
+  const rail = document.createElement("div");
+  rail.className = "saved-margin-rail";
+  if (matches.length >= 13) rail.classList.add("is-ultra-compact");
+  else if (matches.length >= 8) rail.classList.add("is-compact");
+
+  const noteItems = [];
 
   for (const entry of matches) {
     const box = entry.bboxRatio;
@@ -3423,15 +3662,9 @@ function renderSavedAnnotationsForPage(pageNumber, wrapper = getPageWrapper(page
     underline.addEventListener("click", openEntry);
     layer.appendChild(underline);
 
-    // Margin note in the dark left gutter, collision-avoided vertically
-    const desiredTopPx = Number(box.y0) * pageHeight;
-    const placedTopPx = Math.max(desiredTopPx, lastBottomPx + 14);
-    lastBottomPx = placedTopPx + minNoteSpacingPx;
-
     const note = document.createElement("button");
     note.type = "button";
     note.className = "saved-margin-note";
-    note.style.top = `${placedTopPx}px`;
 
     const wordSpan = document.createElement("span");
     wordSpan.className = "saved-margin-word";
@@ -3443,10 +3676,32 @@ function renderSavedAnnotationsForPage(pageNumber, wrapper = getPageWrapper(page
 
     note.append(wordSpan, meaningSpan);
     note.addEventListener("click", openEntry);
-    layer.appendChild(note);
+
+    // Cross-highlight between underlined word on page and its margin meaning card
+    underline.addEventListener("pointerenter", () => {
+      note.classList.add("is-linked-hover");
+      if (rail.classList.contains("is-scrollable")) {
+        note.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    });
+    underline.addEventListener("pointerleave", () => note.classList.remove("is-linked-hover"));
+    note.addEventListener("pointerenter", () => underline.classList.add("is-linked-hover"));
+    note.addEventListener("pointerleave", () => underline.classList.remove("is-linked-hover"));
+
+    rail.appendChild(note);
+    noteItems.push({ note, yRatio: clampNumber(Number(box.y0 || 0), 0, 1) });
   }
 
+  layer.appendChild(rail);
   wrapper.appendChild(layer);
+
+  if (rail.clientHeight > 0) {
+    layoutPageMarginNotes(rail, noteItems);
+  } else {
+    requestAnimationFrame(() => {
+      if (rail.isConnected) layoutPageMarginNotes(rail, noteItems);
+    });
+  }
 }
 
 function renderAllSavedAnnotations() {
@@ -3454,6 +3709,969 @@ function renderAllSavedAnnotations() {
     const pageNumber = Number(wrapper.dataset.pageNumber);
     if (Number.isFinite(pageNumber)) renderSavedAnnotationsForPage(pageNumber, wrapper);
   }
+}
+
+function simpleTextDigest(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function readTashkilStore() {
+  try {
+    const parsed = JSON.parse(storageGet(TASHKIL_STORAGE_KEY, "{}"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveTashkilToStore(cacheKey, vocalizedLines) {
+  try {
+    const store = readTashkilStore();
+    delete store[cacheKey];
+    store[cacheKey] = vocalizedLines;
+    const keys = Object.keys(store);
+    if (keys.length > 120) {
+      for (const oldKey of keys.slice(0, keys.length - 120)) delete store[oldKey];
+    }
+    storageSet(TASHKIL_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore localStorage quota errors.
+  }
+}
+
+const TASHKIL_AR_BASE_RE = /[\u0621-\u063A\u0641-\u064A\u0671]/;
+const TASHKIL_NON_LEFT_JOIN = new Set(["ا", "أ", "إ", "آ", "ٱ", "د", "ذ", "ر", "ز", "و", "ؤ", "ة", "ء"]);
+const TASHKIL_MARKS_SET = new Set(["\u064B", "\u064C", "\u064D", "\u064E", "\u064F", "\u0650", "\u0651", "\u0652", "\u0670"]);
+const TASHKIL_SUN_LETTERS = new Set(["ت", "ث", "د", "ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط", "ظ", "ل", "ن"]);
+
+function getTashkilThemeInkColor() {
+  const theme = state.themeMode || document.body.dataset.theme || "light";
+  switch (theme) {
+    case "dark":
+      return "#f2f5f2";
+    case "dim":
+      return "#efe9dc";
+    case "navy":
+      return "#f0f3fb";
+    case "sepia":
+      return "#24170b";
+    case "emerald":
+      return "#0d1d17";
+    default:
+      return "#0d0d0d";
+  }
+}
+
+function refreshTashkilThemeColor() {
+  const color = getTashkilThemeInkColor();
+  document.querySelectorAll(".page-tashkil-layer").forEach((layer) => {
+    layer.style.filter = "none";
+    const svg = layer.querySelector(".page-tashkil-svg");
+    if (svg) svg.style.color = color;
+  });
+}
+
+function tashkilWordSkeleton(word) {
+  return String(word || "")
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/gu, "")
+    .replace(/[أإآٱ]/gu, "ا")
+    .replace(/ى/gu, "ي")
+    .replace(/ة/gu, "ه")
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .trim();
+}
+
+function tashkilCharNorm(ch) {
+  if ("أإآٱ".includes(ch)) return "ا";
+  if (ch === "ى") return "ي";
+  if (ch === "ة") return "ه";
+  return ch;
+}
+
+function tashkilLetterWeight(ch, form) {
+  if ("اأإآٱ".includes(ch)) return 0.42;
+  if (ch === "ل") return (form === "init" || form === "med") ? 0.50 : 0.92;
+  if ("رز".includes(ch)) return 0.62;
+  if ("دذ".includes(ch)) return 0.68;
+  if ("وؤ".includes(ch)) return 0.78;
+  if ("بتثنيئ".includes(ch)) return (form === "init" || form === "med") ? 0.58 : 1.12;
+  if ("فق".includes(ch)) return (form === "init" || form === "med") ? 0.85 : 1.18;
+  if ("هة".includes(ch)) return 0.76;
+  if ("جحخعغ".includes(ch)) return (form === "init" || form === "med") ? 0.95 : 1.08;
+  if (ch === "م") return (form === "init" || form === "med") ? 0.82 : 0.92;
+  if (ch === "ك") return (form === "init" || form === "med") ? 0.92 : 1.15;
+  if ("سش".includes(ch)) return (form === "init" || form === "med") ? 1.38 : 1.62;
+  if ("صض".includes(ch)) return (form === "init" || form === "med") ? 1.32 : 1.56;
+  if ("طظ".includes(ch)) return 1.22;
+  if (ch === "ء") return 0.55;
+  return 0.85;
+}
+
+function sanitizeArabicSlotsMarks(slots) {
+  const n = slots.length;
+  if (!n) return slots;
+
+  // 1. Move tanwin fath placed on trailing silent alif (اً) onto the preceding consonant
+  if (n >= 2 && slots[n - 1].ch === "ا" && slots[n - 1].marks.includes("\u064B")) {
+    slots[n - 1].marks = slots[n - 1].marks.filter((m) => m !== "\u064B");
+    if (!slots[n - 2].marks.includes("\u064B")) {
+      slots[n - 2].marks = slots[n - 2].marks.filter((m) => m === "\u0651");
+      slots[n - 2].marks.push("\u064B");
+    }
+  }
+
+  // 2. Clean definite article ال (including prefixed و/ف/ب/ك/ل + ال):
+  //    hamzat-wasl alif stays bare, and shamsiyyah lam never carries a sukun.
+  let alIdx = -1;
+  if (n >= 3 && slots[0].ch === "ا" && slots[1].ch === "ل") alIdx = 0;
+  else if (n >= 4 && "وفبك".includes(slots[0].ch) && slots[1].ch === "ا" && slots[2].ch === "ل") alIdx = 1;
+  if (alIdx >= 0) {
+    slots[alIdx].marks = [];
+    const nextCh = slots[alIdx + 2]?.ch || "";
+    if (TASHKIL_SUN_LETTERS.has(nextCh)) {
+      slots[alIdx + 1].marks = slots[alIdx + 1].marks.filter((m) => m !== "\u0652");
+    }
+  }
+
+  // 3. Strip redundant sukuns on long-vowel madd letters (ا، ى، و، ي) and silent alif-al-fariqah (وا)
+  for (let i = 0; i < n; i += 1) {
+    const cur = slots[i];
+    if (!cur.marks.length) continue;
+    const prevMarks = i > 0 ? slots[i - 1].marks : [];
+    const hasOnlySukun = cur.marks.length === 1 && cur.marks[0] === "\u0652";
+
+    if (cur.ch === "ا" || cur.ch === "ى") {
+      // Bare alif / alif maqsurah is never vocalized except rare dagger alif
+      cur.marks = cur.marks.filter((m) => m === "\u0670");
+    } else if (cur.ch === "و" && hasOnlySukun && prevMarks.includes("\u064F")) {
+      cur.marks = [];
+    } else if (cur.ch === "ي" && hasOnlySukun && prevMarks.includes("\u0650")) {
+      cur.marks = [];
+    }
+  }
+
+  return slots;
+}
+
+function parseArabicTashkilSlots(word, { sanitize = false } = {}) {
+  const str = String(word || "");
+  let leadW = 0;
+  let trailW = 0;
+  let i = 0;
+  let j = str.length - 1;
+
+  while (i <= j && !TASHKIL_AR_BASE_RE.test(str[i])) {
+    if (!TASHKIL_MARKS_SET.has(str[i]) && str[i] !== "\u0640") {
+      leadW += "«»\"'()[]".includes(str[i]) ? 0.55 : 0.38;
+    }
+    i += 1;
+  }
+  while (j >= i && !TASHKIL_AR_BASE_RE.test(str[j]) && !TASHKIL_MARKS_SET.has(str[j])) {
+    if (str[j] !== "\u0640") {
+      trailW += "«»\"'()[]؟!".includes(str[j]) ? 0.55 : 0.38;
+    }
+    j -= 1;
+  }
+
+  const core = str.slice(i, j + 1);
+  const rawLetters = [];
+  for (const ch of core) {
+    if (ch === "\u0640") {
+      if (rawLetters.length) rawLetters[rawLetters.length - 1].extraW += 0.5;
+    } else if (TASHKIL_MARKS_SET.has(ch)) {
+      if (rawLetters.length && !rawLetters[rawLetters.length - 1].marks.includes(ch)) {
+        rawLetters[rawLetters.length - 1].marks.push(ch);
+      }
+    } else if (TASHKIL_AR_BASE_RE.test(ch)) {
+      rawLetters.push({ ch, marks: [], extraW: 0 });
+    }
+  }
+
+  const slots = [];
+  const n = rawLetters.length;
+  let idx = 0;
+  while (idx < n) {
+    const prevJoins = idx > 0 && !TASHKIL_NON_LEFT_JOIN.has(rawLetters[idx - 1].ch);
+    const cur = rawLetters[idx];
+    // Handle لا / لأ / لإ / لآ ligature compactly so following letters stay aligned
+    if (cur.ch === "ل" && idx + 1 < n && "اأإآ".includes(rawLetters[idx + 1].ch)) {
+      const nxt = rawLetters[idx + 1];
+      slots.push({ ch: cur.ch, marks: [...cur.marks], w: 0.60 + cur.extraW });
+      slots.push({ ch: nxt.ch, marks: [...nxt.marks], w: 0.50 + nxt.extraW });
+      idx += 2;
+      continue;
+    }
+    const nextJoins = idx + 1 < n && !TASHKIL_NON_LEFT_JOIN.has(cur.ch);
+    const form = prevJoins && nextJoins ? "med" : prevJoins ? "fin" : nextJoins ? "init" : "iso";
+    slots.push({ ch: cur.ch, marks: [...cur.marks], w: tashkilLetterWeight(cur.ch, form) + cur.extraW });
+    idx += 1;
+  }
+
+  if (sanitize) sanitizeArabicSlotsMarks(slots);
+  return { leadW, slots, trailW };
+}
+
+function mapVocalizedMarksToPrintedSlots(origSlots, vocSlots) {
+  const n = origSlots.length;
+  const m = vocSlots.length;
+  if (!n || !m) return origSlots.map(() => []);
+  if (n === m) {
+    let exactMatch = true;
+    for (let i = 0; i < n; i += 1) {
+      if (tashkilCharNorm(origSlots[i].ch) !== tashkilCharNorm(vocSlots[i].ch)) {
+        exactMatch = false;
+        break;
+      }
+    }
+    if (exactMatch) return vocSlots.map((s) => s.marks);
+  }
+
+  // Character-level alignment so minor OCR/AI spelling diffs never shift harakat onto the wrong letter
+  const dp = Array.from({ length: n + 1 }, () => new Int16Array(m + 1));
+  const bt = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
+  for (let i = 1; i <= n; i += 1) { dp[i][0] = -2 * i; bt[i][0] = 1; }
+  for (let j = 1; j <= m; j += 1) { dp[0][j] = -2 * j; bt[0][j] = 2; }
+
+  for (let i = 1; i <= n; i += 1) {
+    const ca = tashkilCharNorm(origSlots[i - 1].ch);
+    for (let j = 1; j <= m; j += 1) {
+      const cb = tashkilCharNorm(vocSlots[j - 1].ch);
+      const diag = dp[i - 1][j - 1] + (ca === cb ? 4 : -1);
+      const up = dp[i - 1][j] - 2;
+      const left = dp[i][j - 1] - 2;
+      if (diag >= up && diag >= left) {
+        dp[i][j] = diag; bt[i][j] = 0;
+      } else if (up >= left) {
+        dp[i][j] = up; bt[i][j] = 1;
+      } else {
+        dp[i][j] = left; bt[i][j] = 2;
+      }
+    }
+  }
+
+  const out = origSlots.map(() => []);
+  let i = n;
+  let j = m;
+  while (i > 0 && j > 0) {
+    const dir = bt[i][j];
+    if (dir === 0) {
+      if (tashkilCharNorm(origSlots[i - 1].ch) === tashkilCharNorm(vocSlots[j - 1].ch)) {
+        out[i - 1] = vocSlots[j - 1].marks;
+      }
+      i -= 1; j -= 1;
+    } else if (dir === 1) {
+      i -= 1;
+    } else {
+      j -= 1;
+    }
+  }
+  return out;
+}
+
+function alignVocalizedLineToWords(origWords, vocLine) {
+  const vocTokens = String(vocLine || "").trim().split(/\s+/).filter(Boolean);
+  const n = origWords.length;
+  const m = vocTokens.length;
+  if (!n || !m) return new Array(n).fill("");
+  if (n === m) return vocTokens;
+
+  const skA = origWords.map((w) => tashkilWordSkeleton(w.rawText));
+  const skB = vocTokens.map((t) => tashkilWordSkeleton(t));
+
+  const simScore = (a, b) => {
+    if (!a || !b) return 0;
+    if (a === b) return 6;
+    if (a.includes(b) || b.includes(a)) return 3;
+    let common = 0;
+    const minL = Math.min(a.length, b.length);
+    for (let k = 0; k < minL; k += 1) {
+      if (a[k] === b[k]) common += 1;
+    }
+    return (common / Math.max(a.length, b.length)) >= 0.5 ? 2 : -1;
+  };
+
+  // Needleman-Wunsch DP so a single split/dropped token never shifts the rest of the line
+  const dp = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+  const bt = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
+  for (let i = 1; i <= n; i += 1) { dp[i][0] = -2 * i; bt[i][0] = 1; }
+  for (let j = 1; j <= m; j += 1) { dp[0][j] = -2 * j; bt[0][j] = 2; }
+
+  for (let i = 1; i <= n; i += 1) {
+    for (let j = 1; j <= m; j += 1) {
+      const diag = dp[i - 1][j - 1] + simScore(skA[i - 1], skB[j - 1]);
+      const up = dp[i - 1][j] - 2;
+      const left = dp[i][j - 1] - 2;
+      if (diag >= up && diag >= left) {
+        dp[i][j] = diag; bt[i][j] = 0;
+      } else if (up >= left) {
+        dp[i][j] = up; bt[i][j] = 1;
+      } else {
+        dp[i][j] = left; bt[i][j] = 2;
+      }
+    }
+  }
+
+  const aligned = new Array(n).fill("");
+  let i = n;
+  let j = m;
+  while (i > 0 && j > 0) {
+    const dir = bt[i][j];
+    if (dir === 0) {
+      aligned[i - 1] = vocTokens[j - 1];
+      i -= 1; j -= 1;
+    } else if (dir === 1) {
+      i -= 1;
+    } else {
+      j -= 1;
+    }
+  }
+  return aligned;
+}
+
+function buildCanvasInkProbe(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) return null;
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    const w = canvas.width;
+    const h = canvas.height;
+    const data = ctx.getImageData(0, 0, w, h).data;
+
+    const lums = [];
+    const stepX = Math.max(1, Math.floor(w / 48));
+    const stepY = Math.max(1, Math.floor(h / 48));
+    for (let y = 0; y < h; y += stepY) {
+      for (let x = 0; x < w; x += stepX) {
+        const off = (y * w + x) * 4;
+        lums.push(0.299 * data[off] + 0.587 * data[off + 1] + 0.114 * data[off + 2]);
+      }
+    }
+    lums.sort((a, b) => a - b);
+    const bgLum = lums[Math.floor(lums.length * 0.9)] ?? 250;
+    const inkThresh = Math.min(215, Math.max(125, bgLum - 42));
+
+    const isInk = (x, y) => {
+      if (x < 0 || x >= w || y < 0 || y >= h) return false;
+      const off = (y * w + x) * 4;
+      return (0.299 * data[off] + 0.587 * data[off + 1] + 0.114 * data[off + 2]) < inkThresh;
+    };
+
+    const probeColumn = (cx, rad, yMin, yMax) => {
+      const ix0 = clampNumber(Math.floor(cx - rad), 0, w - 1);
+      const ix1 = clampNumber(Math.ceil(cx + rad), ix0, w - 1);
+      const iy0 = clampNumber(Math.floor(yMin), 0, h - 1);
+      const iy1 = clampNumber(Math.ceil(yMax), iy0, h - 1);
+      let topY = -1;
+      let botY = -1;
+      for (let y = iy0; y <= iy1; y += 1) {
+        for (let x = ix0; x <= ix1; x += 1) {
+          if (isInk(x, y)) {
+            topY = y;
+            break;
+          }
+        }
+        if (topY >= 0) break;
+      }
+      if (topY < 0) return null;
+      for (let y = iy1; y >= topY; y -= 1) {
+        for (let x = ix0; x <= ix1; x += 1) {
+          if (isInk(x, y)) {
+            botY = y;
+            break;
+          }
+        }
+        if (botY >= 0) break;
+      }
+      return { topY, botY };
+    };
+
+    const probeHorizontalInk = (xMin, xMax, yMin, yMax) => {
+      const ix0 = clampNumber(Math.floor(xMin), 0, w - 1);
+      const ix1 = clampNumber(Math.ceil(xMax), ix0, w - 1);
+      const iy0 = clampNumber(Math.floor(yMin), 0, h - 1);
+      const iy1 = clampNumber(Math.ceil(yMax), iy0, h - 1);
+      let leftX = -1;
+      let rightX = -1;
+      for (let x = ix0; x <= ix1; x += 1) {
+        for (let y = iy0; y <= iy1; y += 1) {
+          if (isInk(x, y)) { leftX = x; break; }
+        }
+        if (leftX >= 0) break;
+      }
+      if (leftX < 0) return null;
+      for (let x = ix1; x >= leftX; x -= 1) {
+        for (let y = iy0; y <= iy1; y += 1) {
+          if (isInk(x, y)) { rightX = x; break; }
+        }
+        if (rightX >= 0) break;
+      }
+      return { leftX, rightX };
+    };
+
+    return { w, h, probeColumn, probeHorizontalInk };
+  } catch {
+    return null;
+  }
+}
+
+function appendTashkilGlyph(svg, mark, cx, cy, u) {
+  const ns = "http://www.w3.org/2000/svg";
+  const fmt = (v) => v.toFixed(2);
+
+  const addSlash = (x, y) => {
+    const dx = u * 0.68;
+    const dy = u * 0.28;
+    const th = u * 0.165;
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute(
+      "d",
+      `M ${fmt(x - dx)} ${fmt(y + dy - th)} L ${fmt(x + dx)} ${fmt(y - dy - th)} L ${fmt(x + dx)} ${fmt(y - dy + th)} L ${fmt(x - dx)} ${fmt(y + dy + th)} Z`,
+    );
+    path.setAttribute("fill", "currentColor");
+    svg.appendChild(path);
+  };
+
+  const addDamma = (x, y, scale = 1) => {
+    const s = u * scale;
+    const path = document.createElementNS(ns, "path");
+    // Authentic miniature Arabic waw teardrop loop + curved descender tail
+    path.setAttribute(
+      "d",
+      `M ${fmt(x + s * 0.12)} ${fmt(y - s * 0.04)} C ${fmt(x - s * 0.36)} ${fmt(y - s * 0.04)} ${fmt(x - s * 0.38)} ${fmt(y - s * 0.62)} ${fmt(x + s * 0.06)} ${fmt(y - s * 0.62)} C ${fmt(x + s * 0.42)} ${fmt(y - s * 0.62)} ${fmt(x + s * 0.46)} ${fmt(y + s * 0.08)} ${fmt(x + s * 0.18)} ${fmt(y + s * 0.36)} C ${fmt(x - s * 0.04)} ${fmt(y + s * 0.56)} ${fmt(x - s * 0.38)} ${fmt(y + s * 0.64)} ${fmt(x - s * 0.56)} ${fmt(y + s * 0.58)}`,
+    );
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", fmt(Math.max(1.3, s * 0.28)));
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(path);
+  };
+
+  if (mark === "\u064E" || mark === "\u0650") {
+    addSlash(cx, cy);
+  } else if (mark === "\u064B" || mark === "\u064D") {
+    addSlash(cx, cy - u * 0.29);
+    addSlash(cx, cy + u * 0.29);
+  } else if (mark === "\u064F") {
+    addDamma(cx, cy, 1);
+  } else if (mark === "\u064C") {
+    addDamma(cx + u * 0.27, cy + u * 0.06, 0.85);
+    addDamma(cx - u * 0.27, cy - u * 0.10, 0.85);
+  } else if (mark === "\u0652") {
+    const circle = document.createElementNS(ns, "circle");
+    circle.setAttribute("cx", fmt(cx));
+    circle.setAttribute("cy", fmt(cy));
+    circle.setAttribute("r", fmt(u * 0.35));
+    circle.setAttribute("fill", "none");
+    circle.setAttribute("stroke", "currentColor");
+    circle.setAttribute("stroke-width", fmt(Math.max(1.25, u * 0.24)));
+    svg.appendChild(circle);
+  } else if (mark === "\u0651") {
+    // Classic three-tooth calligraphic shadda crown
+    const w = u * 0.58;
+    const h = u * 0.32;
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute(
+      "d",
+      `M ${fmt(cx - w)} ${fmt(cy - h)} C ${fmt(cx - w * 0.95)} ${fmt(cy + h * 1.1)} ${fmt(cx - w * 0.08)} ${fmt(cy + h * 1.1)} ${fmt(cx)} ${fmt(cy - h * 0.72)} C ${fmt(cx + w * 0.08)} ${fmt(cy + h * 1.1)} ${fmt(cx + w * 0.95)} ${fmt(cy + h * 1.1)} ${fmt(cx + w)} ${fmt(cy - h)}`,
+    );
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", fmt(Math.max(1.25, u * 0.25)));
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(path);
+  } else if (mark === "\u0670") {
+    const line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", fmt(cx));
+    line.setAttribute("y1", fmt(cy - u * 0.48));
+    line.setAttribute("x2", fmt(cx));
+    line.setAttribute("y2", fmt(cy + u * 0.48));
+    line.setAttribute("stroke", "currentColor");
+    line.setAttribute("stroke-width", fmt(Math.max(1.25, u * 0.25)));
+    line.setAttribute("stroke-linecap", "round");
+    svg.appendChild(line);
+  }
+}
+
+function extractPageTashkilSegments(pageNumber, wrapper) {
+  const rawTokens = [];
+  const wordMap = state.pageWordMaps.get(pageNumber);
+
+  if (wordMap?.words?.length) {
+    for (const w of wordMap.words) {
+      const rawText = String(w?.text || "").trim();
+      if (!rawText) continue;
+      const bounds = w.bboxRatio || polygonBounds(normalizeMapPolygon(w));
+      rawTokens.push({ rawText, bounds });
+    }
+  } else if (wrapper) {
+    const wRect = wrapper.getBoundingClientRect();
+    if (wRect.width > 0 && wRect.height > 0) {
+      for (const hit of wrapper.querySelectorAll(".native-word-layer .word-hit")) {
+        const rawText = String(hit.dataset.word || "").trim();
+        if (!rawText) continue;
+        const hRect = hit.getBoundingClientRect();
+        rawTokens.push({
+          rawText,
+          bounds: {
+            x0: clampNumber((hRect.left - wRect.left) / wRect.width, 0, 1),
+            y0: clampNumber((hRect.top - wRect.top) / wRect.height, 0, 1),
+            x1: clampNumber((hRect.right - wRect.left) / wRect.width, 0, 1),
+            y1: clampNumber((hRect.bottom - wRect.top) / wRect.height, 0, 1),
+          },
+        });
+      }
+    }
+  }
+
+  if (!rawTokens.length) return [];
+  const visualLines = buildVisualLines(rawTokens);
+  const segments = [];
+
+  for (let li = 0; li < visualLines.length; li += 1) {
+    const ln = visualLines[li];
+    const toks = (ln.tokens || []).filter((t) => !t._isMarginMarker);
+    if (!toks.length) continue;
+
+    const prevLineY1 = li > 0 ? visualLines[li - 1].coreY1 : 0;
+    const nextLineY0 = li + 1 < visualLines.length ? visualLines[li + 1].coreY0 : 1;
+
+    // Split wide column/poetry gaps so 2-column TOCs & poetry stay aligned
+    const colGapThresh = Math.max(0.08, (ln.fontH || 0.018) * 4.5);
+    let cur = [toks[0]];
+    const groups = [];
+    for (let i = 1; i < toks.length; i += 1) {
+      const prev = toks[i - 1];
+      const next = toks[i];
+      const gap = ln.isRtl
+        ? prev.bounds.x0 - next.bounds.x1
+        : next.bounds.x0 - prev.bounds.x1;
+      if (gap > colGapThresh) {
+        groups.push(cur);
+        cur = [next];
+      } else {
+        cur.push(next);
+      }
+    }
+    groups.push(cur);
+
+    for (const grp of groups) {
+      const text = grp.map((t) => t.rawText.trim()).join(" ").trim();
+      if (!isArabicText(text)) continue;
+      segments.push({
+        text,
+        isRtl: ln.isRtl,
+        words: grp.map((t) => ({
+          rawText: t.rawText.trim(),
+          x0: t.bounds.x0,
+          y0: t.bounds.y0,
+          x1: t.bounds.x1,
+          y1: t.bounds.y1,
+        })),
+        x0: Math.min(...grp.map((t) => t.bounds.x0)),
+        x1: Math.max(...grp.map((t) => t.bounds.x1)),
+        y0: Math.min(ln.coreY0, ...grp.map((t) => t.bounds.y0)),
+        y1: Math.max(ln.coreY1, ...grp.map((t) => t.bounds.y1)),
+        fontH: ln.fontH || (ln.coreY1 - ln.coreY0),
+        prevLineY1,
+        nextLineY0,
+      });
+    }
+  }
+  return segments;
+}
+
+function renderPageTashkilLayer(pageNumber, wrapper = getPageWrapper(pageNumber)) {
+  if (!wrapper) return;
+  wrapper.querySelector(".page-tashkil-layer")?.remove();
+  if (!state.tashkilMode || wrapper.dataset.rendered !== "true") return;
+
+  const entry = state.pageTashkilMaps.get(pageNumber);
+  if (!entry?.segments?.length || !entry?.vocalizedLines?.length) return;
+
+  const canvas = wrapper.querySelector("canvas");
+  const probe = buildCanvasInkProbe(canvas);
+  const svgW = probe?.w || canvas?.width || Math.max(1, wrapper.clientWidth || 800);
+  const svgH = probe?.h || canvas?.height || Math.max(1, wrapper.clientHeight || 1100);
+  const inkColor = getTashkilThemeInkColor();
+
+  // Uniform median body line height keeps harakat size harmonious across all body lines
+  const bodyHs = entry.segments
+    .filter((s) => (s.words?.length || 0) >= 3)
+    .map((s) => Math.max(0.008, s.y1 - s.y0));
+  const pageMedianLineH = calcMedian(
+    bodyHs.length ? bodyHs : entry.segments.map((s) => Math.max(0.008, s.y1 - s.y0)),
+    0.022,
+  );
+
+  const ns = "http://www.w3.org/2000/svg";
+  const layer = document.createElement("div");
+  layer.className = "page-tashkil-layer";
+  // Disable CSS theme invert/dim filter so SVG marks render at crisp, exact theme contrast
+  layer.style.filter = "none";
+
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "page-tashkil-svg");
+  svg.setAttribute("viewBox", `0 0 ${svgW} ${svgH}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("shape-rendering", "geometricPrecision");
+  svg.style.position = "absolute";
+  svg.style.inset = "0";
+  svg.style.width = "100%";
+  svg.style.height = "100%";
+  svg.style.display = "block";
+  svg.style.pointerEvents = "none";
+  svg.style.color = inkColor;
+
+  const markExtraGapAbove = (m, uVal) => {
+    if (m === "\u064F" || m === "\u064C" || m === "\u064B") return uVal * 0.14;
+    if (m === "\u0651") return uVal * 0.08;
+    return 0;
+  };
+  const markExtraGapBelow = (m, uVal) => (m === "\u064D" ? uVal * 0.16 : 0);
+
+  for (let si = 0; si < entry.segments.length; si += 1) {
+    const seg = entry.segments[si];
+    const vocLine = String(entry.vocalizedLines[si] || "").trim();
+    if (!vocLine || !seg.words?.length) continue;
+
+    const alignedVocWords = alignVocalizedLineToWords(seg.words, vocLine);
+    const rawLineH = Math.max(0.008, seg.y1 - seg.y0);
+    // Keep body lines uniform while allowing titles & footnotes to scale naturally
+    const normLineH = (rawLineH >= pageMedianLineH * 0.78 && rawLineH <= pageMedianLineH * 1.28)
+      ? pageMedianLineH
+      : rawLineH;
+    const lineHpx = normLineH * svgH;
+    const u = clampNumber(lineHpx * 0.148, 4.0, 14.8);
+
+    const lineY0px = seg.y0 * svgH;
+    const lineY1px = seg.y1 * svgH;
+    const prevY1px = Number.isFinite(seg.prevLineY1) && seg.prevLineY1 > 0
+      ? seg.prevLineY1 * svgH
+      : Math.max(0, lineY0px - lineHpx * 0.65);
+    const nextY0px = Number.isFinite(seg.nextLineY0) && seg.nextLineY0 < 1
+      ? seg.nextLineY0 * svgH
+      : Math.min(svgH, lineY1px + lineHpx * 0.65);
+
+    const interAbove = Math.max(u * 1.4, lineY0px - prevY1px);
+    const interBelow = Math.max(u * 1.4, nextY0px - lineY1px);
+    const safeMinY = Math.max(u * 0.55, prevY1px + interAbove * 0.34);
+    const safeMaxY = Math.min(svgH - u * 0.55, lineY1px + interBelow * 0.66);
+
+    for (let wi = 0; wi < seg.words.length; wi += 1) {
+      const origW = seg.words[wi];
+      const vocW = alignedVocWords[wi];
+      if (!vocW || !isArabicText(vocW)) continue;
+
+      const origParsed = parseArabicTashkilSlots(origW.rawText, { sanitize: false });
+      const vocParsed = parseArabicTashkilSlots(vocW, { sanitize: true });
+      const slots = origParsed.slots.length ? origParsed.slots : vocParsed.slots;
+      if (!slots.length) continue;
+
+      const leadW = origParsed.slots.length ? origParsed.leadW : vocParsed.leadW;
+      const trailW = origParsed.slots.length ? origParsed.trailW : vocParsed.trailW;
+      const mappedMarks = origParsed.slots.length
+        ? mapVocalizedMarksToPrintedSlots(origParsed.slots, vocParsed.slots)
+        : vocParsed.slots.map((s) => s.marks);
+
+      const origHasTanwinFath = origW.rawText.includes("\u064B");
+
+      let wx0 = origW.x0 * svgW;
+      let wx1 = origW.x1 * svgW;
+      const wy0 = Math.min(lineY0px, origW.y0 * svgH);
+      const wy1 = Math.max(lineY1px, origW.y1 * svgH);
+
+      // Snap word left/right edges to exact printed ink on the PDF canvas
+      if (probe) {
+        const hInk = probe.probeHorizontalInk(wx0, wx1, wy0, wy1);
+        if (hInk && (hInk.rightX - hInk.leftX) >= Math.max(4, (wx1 - wx0) * 0.45)) {
+          wx0 = hInk.leftX;
+          wx1 = hInk.rightX;
+        }
+      }
+
+      const wordSpan = Math.max(2, wx1 - wx0);
+      const totalW = leadW + slots.reduce((sum, s) => sum + s.w, 0) + trailW;
+      if (totalW <= 0) continue;
+
+      let cursor = leadW;
+      for (let li = 0; li < slots.length; li += 1) {
+        const slot = slots[li];
+        const uMid = (cursor + slot.w * 0.5) / totalW;
+        const slotPxW = (slot.w / totalW) * wordSpan;
+        cursor += slot.w;
+
+        const targetMarks = mappedMarks[li] || [];
+        if (!targetMarks.length) continue;
+
+        // Avoid double-stamping harakat that are already printed in the original PDF
+        const origSlotMarks = new Set(origParsed.slots[li]?.marks || []);
+        const marksToDraw = targetMarks.filter((m) => {
+          if (m === "\u064B" && origHasTanwinFath) return false;
+          if (origSlotMarks.has(m)) return false;
+          return true;
+        });
+        if (!marksToDraw.length) continue;
+
+        const hasShadda = marksToDraw.includes("\u0651");
+        const aboveVowel = marksToDraw.find((m) => "\u064E\u064F\u0652\u064B\u064C\u0670".includes(m)) || "";
+        const belowVowel = marksToDraw.find((m) => "\u0650\u064D".includes(m)) || "";
+
+        const cx = wx1 - uMid * wordSpan; // RTL inside exact word bbox
+        // Narrow probe radius stays strictly on this letter's own ink (avoids tall neighboring alif/lam)
+        const probeRad = Math.max(1.5, Math.min(slotPxW * 0.28, u * 0.68));
+        const colInk = probe ? probe.probeColumn(cx, probeRad, wy0, wy1) : null;
+
+        const baseTopY = colInk ? colInk.topY : (wy0 + (wy1 - wy0) * 0.28);
+        const baseBotY = colInk ? colInk.botY : (wy0 + (wy1 - wy0) * 0.78);
+        const aboveGap = Math.max(2.6, u * 0.78);
+        const belowGap = Math.max(2.6, u * 0.80);
+
+        if (hasShadda && aboveVowel) {
+          const shaddaGap = aboveGap + markExtraGapAbove("\u0651", u);
+          const shaddaY = clampNumber(baseTopY - shaddaGap, safeMinY + u * 0.82, baseTopY - 2.0);
+          const vowelY = clampNumber(shaddaY - u * 1.02, safeMinY, shaddaY - u * 0.72);
+          appendTashkilGlyph(svg, "\u0651", cx, shaddaY, u * 0.92);
+          appendTashkilGlyph(svg, aboveVowel, cx, vowelY, u * 0.92);
+        } else if (hasShadda) {
+          const shaddaY = clampNumber(baseTopY - (aboveGap + markExtraGapAbove("\u0651", u)), safeMinY, baseTopY - 2.0);
+          appendTashkilGlyph(svg, "\u0651", cx, shaddaY, u);
+        } else if (aboveVowel) {
+          const aboveY = clampNumber(baseTopY - (aboveGap + markExtraGapAbove(aboveVowel, u)), safeMinY, baseTopY - 2.0);
+          appendTashkilGlyph(svg, aboveVowel, cx, aboveY, u);
+        }
+
+        if (belowVowel) {
+          const belowY = clampNumber(baseBotY + belowGap + markExtraGapBelow(belowVowel, u), baseBotY + 2.0, safeMaxY);
+          appendTashkilGlyph(svg, belowVowel, cx, belowY, u);
+        }
+      }
+    }
+  }
+
+  layer.appendChild(svg);
+  wrapper.appendChild(layer);
+}
+
+function makePageGlossaryId(pageNumber, digest, targetLanguage = state.translationLanguage) {
+  return `glossary:v2:${getCurrentBookKey()}:p${pageNumber}:${digest}:${targetLanguage || "English"}`;
+}
+
+function makePageTashkilId(pageNumber, digest) {
+  return `tashkil:v2:${getCurrentBookKey()}:p${pageNumber}:${digest}`;
+}
+
+function findWordInGlossaryMap(wordsMap, word, targetLanguage = state.translationLanguage) {
+  if (!wordsMap || typeof wordsMap !== "object") return null;
+  const clean = cleanWord(word);
+  const norm = normalizeWord(clean);
+  if (!norm) return null;
+  let hit = wordsMap[norm] || null;
+  if (!hit) {
+    const targetSkel = tashkilWordSkeleton(clean);
+    if (targetSkel) {
+      for (const [k, v] of Object.entries(wordsMap)) {
+        if (tashkilWordSkeleton(k) === targetSkel) {
+          hit = v;
+          break;
+        }
+      }
+    }
+  }
+  return hit ? normalizeBundleWordEntry(clean, hit, targetLanguage) : null;
+}
+
+async function getCachedPageGlossary(pageNumber, targetLanguage = state.translationLanguage) {
+  if (!Number.isFinite(Number(pageNumber)) || Number(pageNumber) < 1) return null;
+  const wrapper = getPageWrapper(pageNumber);
+  const segments = wrapper ? extractPageTashkilSegments(pageNumber, wrapper) : [];
+  if (!segments.length) return null;
+
+  const digest = simpleTextDigest(segments.map((s) => s.text).join("\n"));
+  const glossaryId = makePageGlossaryId(pageNumber, digest, targetLanguage);
+
+  const mem = state.pageBundles.get(pageNumber);
+  if (mem && mem.id === glossaryId && mem.words) return mem;
+
+  const stored = await getPageBundle(glossaryId);
+  if (stored && stored.words && typeof stored.words === "object") {
+    state.pageBundles.set(pageNumber, stored);
+    return stored;
+  }
+  return null;
+}
+
+async function ensurePageGlossary(pageNumber, wrapper = getPageWrapper(pageNumber), { signal } = {}) {
+  if (!Number.isFinite(Number(pageNumber)) || Number(pageNumber) < 1) return null;
+  if (state.preparedBook) return null;
+  const targetWrapper = wrapper || getPageWrapper(pageNumber);
+  if (!targetWrapper) return null;
+
+  const segments = extractPageTashkilSegments(pageNumber, targetWrapper);
+  if (!segments.length) return null;
+
+  const rawLines = segments.map((s) => s.text);
+  const digest = simpleTextDigest(rawLines.join("\n"));
+  const targetLanguage = state.translationLanguage || "English";
+  const glossaryId = makePageGlossaryId(pageNumber, digest, targetLanguage);
+
+  const mem = state.pageBundles.get(pageNumber);
+  if (mem && mem.id === glossaryId && mem.words) return mem;
+
+  const stored = await getPageBundle(glossaryId);
+  if (stored && stored.words && typeof stored.words === "object") {
+    state.pageBundles.set(pageNumber, stored);
+    return stored;
+  }
+
+  if (state.pageBundleRequests.has(glossaryId)) {
+    return state.pageBundleRequests.get(glossaryId);
+  }
+
+  const generation = state.wordMapGeneration;
+  const task = (async () => {
+    const words = await translatePageWordsWithAI({
+      lines: rawLines,
+      targetLanguage,
+      sourceLanguage: state.documentLanguage || "Arabic",
+      apiKey: state.geminiApiKey,
+      model: state.geminiModel,
+      signal,
+    });
+    if (generation !== state.wordMapGeneration) return null;
+    const record = {
+      id: glossaryId,
+      kind: "glossary",
+      bookId: getCurrentBookKey(),
+      page: Number(pageNumber),
+      digest,
+      targetLanguage,
+      words: words && typeof words === "object" ? words : {},
+      updatedAt: new Date().toISOString(),
+    };
+    state.pageBundles.set(pageNumber, record);
+    void savePageBundle(record);
+    return record;
+  })();
+
+  state.pageBundleRequests.set(glossaryId, task);
+  try {
+    return await task;
+  } finally {
+    if (state.pageBundleRequests.get(glossaryId) === task) {
+      state.pageBundleRequests.delete(glossaryId);
+    }
+  }
+}
+
+async function ensurePageTashkil(pageNumber, wrapper = getPageWrapper(pageNumber)) {
+  if (!state.tashkilMode || !wrapper) return null;
+  if (!state.pageWordMaps.has(pageNumber) && pageOcrModeEnabled()) {
+    await ensurePageWordMap(pageNumber, wrapper, { silent: false });
+  }
+
+  const segments = extractPageTashkilSegments(pageNumber, wrapper);
+  if (!segments.length) return null;
+
+  const rawLines = segments.map((s) => s.text);
+  const digest = simpleTextDigest(rawLines.join("\n"));
+  const tashkilId = makePageTashkilId(pageNumber, digest);
+  const legacyKey = `${getCurrentBookKey()}:p${pageNumber}:${digest}`;
+
+  const mem = state.pageTashkilMaps.get(pageNumber);
+  if (mem && mem.cacheKey === tashkilId) {
+    renderPageTashkilLayer(pageNumber, wrapper);
+    return mem;
+  }
+
+  // Check IndexedDB first, then localStorage fallback (fast, 0 AI calls!)
+  const storedIdb = await getPageBundle(tashkilId);
+  const cachedLines = (Array.isArray(storedIdb?.vocalizedLines) && storedIdb.vocalizedLines.length === rawLines.length)
+    ? storedIdb.vocalizedLines
+    : (() => {
+        const ls = readTashkilStore()[legacyKey];
+        return Array.isArray(ls) && ls.length === rawLines.length ? ls : null;
+      })();
+
+  if (cachedLines) {
+    const entry = { cacheKey: tashkilId, segments, vocalizedLines: cachedLines };
+    state.pageTashkilMaps.set(pageNumber, entry);
+    renderPageTashkilLayer(pageNumber, wrapper);
+    return entry;
+  }
+
+  if (state.pageTashkilRequests.has(tashkilId)) {
+    return state.pageTashkilRequests.get(tashkilId);
+  }
+
+  els.tashkilToggleButton?.classList.add("is-loading");
+  setPageWordMapStatus(wrapper, "loading", state.uiLang === "ar" ? "جارٍ التشكيل…" : "Adding tashkil…");
+
+  const generation = state.wordMapGeneration;
+  const task = (async () => {
+    // Dedicated, fast Tashkil-only AI request (completely separate from page translation!)
+    const vocalizedLines = await tashkeelPageLinesWithAI({
+      lines: rawLines,
+      apiKey: state.geminiApiKey,
+      model: state.geminiModel,
+    });
+    if (generation !== state.wordMapGeneration) return null;
+    const entry = { cacheKey: tashkilId, segments, vocalizedLines };
+    state.pageTashkilMaps.set(pageNumber, entry);
+    saveTashkilToStore(legacyKey, vocalizedLines);
+    void savePageBundle({
+      id: tashkilId,
+      kind: "tashkil",
+      bookId: getCurrentBookKey(),
+      page: Number(pageNumber),
+      digest,
+      vocalizedLines,
+      updatedAt: new Date().toISOString(),
+    });
+    const targetWrapper = getPageWrapper(pageNumber) || wrapper;
+    if (state.tashkilMode) renderPageTashkilLayer(pageNumber, targetWrapper);
+    const mappedCount = state.pageWordMaps.get(pageNumber)?.wordCount ?? segments.length;
+    const d = typeof getUiDict === "function" ? getUiDict() : {};
+    setPageWordMapStatus(targetWrapper, "ready", typeof d.wordsMapped === "function" ? d.wordsMapped(mappedCount) : `${mappedCount} words mapped`);
+    return entry;
+  })();
+
+  state.pageTashkilRequests.set(tashkilId, task);
+  try {
+    return await task;
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Could not add tashkil to this page.", { kind: "error", duration: 5000 });
+    return null;
+  } finally {
+    if (state.pageTashkilRequests.get(tashkilId) === task) state.pageTashkilRequests.delete(tashkilId);
+    if (state.pageTashkilRequests.size === 0) els.tashkilToggleButton?.classList.remove("is-loading");
+  }
+}
+function setTashkilMode(enabled) {
+  const next = Boolean(enabled);
+  state.tashkilMode = next;
+  els.tashkilToggleButton?.classList.toggle("is-active", next);
+  els.tashkilToggleButton?.setAttribute("aria-pressed", String(next));
+
+  if (!next) {
+    clearTimeout(state.tashkilTimer);
+    state.tashkilTimer = null;
+    state.tashkilTargetPage = null;
+    document.querySelectorAll(".page-tashkil-layer").forEach((el) => el.remove());
+    return;
+  }
+
+  state.zoomAnchorPage = null;
+  syncActivePageFromViewport({ triggerPrefetch: false });
+  const activePage = state.currentPage || 1;
+  state.tashkilTargetPage = activePage;
+  void ensurePageTashkil(activePage, getPageWrapper(activePage));
 }
 
 function clearActiveWordHighlight() {
@@ -4487,8 +5705,8 @@ function closeLookupPanel() {
   clearActiveWordHighlight();
 }
 
-async function resolveWordLookup(word, context, signal, { allowPrepared = true } = {}) {
-  if (allowPrepared && state.preparedBook) {
+async function resolveWordLookup(word, context, signal, { allowPrepared = true, pageNumber = null, forceDeepAi = false } = {}) {
+  if (!forceDeepAi && allowPrepared && state.preparedBook) {
     const candidates = state.preparedBook.vocabulary.filter(e => (e.targetLanguage || "English") === state.translationLanguage && normalizeWord(e.word) === normalizeWord(word));
     const exact = candidates.find(e=>cleanWord(e.word)===cleanWord(word));
     const entry = exact || (candidates.length === 1 ? candidates[0] : null);
@@ -4496,23 +5714,64 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true }
   }
   const cacheKey = `${normalizeWord(word)}:${state.documentLanguage}:${state.translationLanguage}:${state.lookupProvider}`;
   const cached = state.lookupCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached && (!forceDeepAi || !cached.fromPageBundle)) return cached;
 
-  const savedEntry = findSavedEntry(word);
-  if (savedEntry && savedEntry.meaning) {
-    state.lookupCache.set(cacheKey, savedEntry);
-    return savedEntry;
+  const validPage = Number.isFinite(Number(pageNumber)) && Number(pageNumber) >= 1 ? Number(pageNumber) : null;
+
+  if (!forceDeepAi) {
+    const savedEntry = findSavedEntry(word);
+    if (savedEntry && savedEntry.meaning) {
+      state.lookupCache.set(cacheKey, savedEntry);
+      return savedEntry;
+    }
+
+    // 1. Check already-cached page glossary in memory / IndexedDB (0 ms, 0 AI calls!)
+    if (validPage && !state.preparedBook) {
+      const cachedPage = await getCachedPageGlossary(validPage, state.translationLanguage);
+      const hit = findWordInGlossaryMap(cachedPage?.words, word, state.translationLanguage);
+      if (hit && hit.meaning) return hit;
+    }
   }
 
   const provider = state.lookupProvider;
-  const localEntry = lookupLocalEntry(word, state.translationLanguage);
+  const localEntry = !forceDeepAi ? lookupLocalEntry(word, state.translationLanguage) : null;
   const arabicWord = isArabicText(word);
 
   if (provider === "local") {
     return localEntry || createFallbackEntry(word, state.translationLanguage);
   }
 
+  // Built-in stopword lexicon resolves instantly with 0 AI calls
+  if (localEntry && localEntry.translation) {
+    return localEntry;
+  }
+
   const hasGemini = Boolean(state.geminiApiKey || state.geminiConfigured);
+
+  // 2. Single-request Page Glossary optimization:
+  //    On the first uncached word tapped on a page, make ONE request to translate all unique
+  //    content words on that page, store them in IndexedDB, and return this word from it.
+  //    Subsequent words on the same page hit IndexedDB with 0 AI calls!
+  if (
+    !forceDeepAi
+    && hasGemini
+    && !state.preparedBook
+    && validPage
+    && (arabicWord || state.documentLanguage === "Arabic")
+  ) {
+    try {
+      els.lookupLoadingDetail.textContent = state.uiLang === "ar"
+        ? "جارٍ ترجمة كلمات هذه الصفحة وحفظها للاستخدام الفوري…"
+        : "Translating page words (cached for instant lookups on this page)…";
+      const pageGlossary = await ensurePageGlossary(validPage, getPageWrapper(validPage), { signal });
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const hit = findWordInGlossaryMap(pageGlossary?.words, word, state.translationLanguage);
+      if (hit && hit.meaning) return hit;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // If whole-page glossary fails, fall through to single-word lookup below
+    }
+  }
 
   if (provider === "gemini") {
     els.lookupLoadingDetail.textContent = "Asking Mutalaah AI…";
@@ -4578,7 +5837,6 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true }
     return fallback;
   }
 }
-
 async function beginWordLookup({
   word,
   originalWord = word,
@@ -4592,6 +5850,7 @@ async function beginWordLookup({
   documentName = "",
   sourceKind = "",
   preparedWordId = null,
+  forceDeepAi = false,
 }) {
   const clean = cleanWord(word);
   if (!clean) {
@@ -4630,9 +5889,15 @@ async function beginWordLookup({
   state.currentLookupEntry = null;
 
   try {
-    const entry = await resolveWordLookup(clean, context, controller.signal, { allowPrepared:Boolean(preparedWordId) });
+    const entry = await resolveWordLookup(clean, context, controller.signal, {
+      allowPrepared: Boolean(preparedWordId),
+      pageNumber,
+      forceDeepAi: Boolean(forceDeepAi),
+    });
     if (sequence !== state.lookupSequence || controller.signal.aborted) return;
-    state.currentLookupEntry = normalizeEntry(entry, clean, state.translationLanguage);
+    const normalized = normalizeEntry(entry, clean, state.translationLanguage);
+    if (entry?.fromPageBundle) normalized.fromPageBundle = true;
+    state.currentLookupEntry = normalized;
     renderLookupEntry(state.currentLookupEntry, state.currentLookupContext);
   } catch (error) {
     if (controller.signal.aborted) return;
@@ -4753,6 +6018,31 @@ function renderLookupEntry(entry, contextInfo = {}) {
   els.lookupSaveButton.innerHTML = saved
     ? `<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg> ${savedLbl}`
     : `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> ${addLbl}`;
+
+  // Offer optional deep morphology/examples fetch for compact Page Bundle entries
+  const actionsWrap = els.lookupSaveButton?.parentElement;
+  if (actionsWrap) {
+    let deepBtn = actionsWrap.querySelector("#lookupDeepMorphologyBtn");
+    if (!deepBtn) {
+      deepBtn = document.createElement("button");
+      deepBtn.id = "lookupDeepMorphologyBtn";
+      deepBtn.type = "button";
+      deepBtn.className = "secondary-button is-hidden";
+      deepBtn.addEventListener("click", () => {
+        if (state.currentLookupContext) {
+          void beginWordLookup({ ...state.currentLookupContext, forceDeepAi: true });
+        }
+      });
+      actionsWrap.insertBefore(deepBtn, els.lookupSaveButton);
+    }
+    const canFetchDeep = Boolean(entry?.fromPageBundle && !state.preparedBook && (state.geminiApiKey || state.geminiConfigured));
+    deepBtn.textContent = state.uiLang === "ar"
+      ? "تصريف وأمثلة"
+      : state.uiLang === "ur"
+        ? "مکمل صرف و مثالیں"
+        : "Full morphology";
+    deepBtn.classList.toggle("is-hidden", !canFetchDeep);
+  }
 }
 
 function saveCurrentLookup() {
@@ -5021,14 +6311,21 @@ async function testPageOcrProvider() {
     const selected = state.pageOcrProvider === "auto" ? payload.defaultProvider : state.pageOcrProvider;
     const provider = payload.providers?.[selected];
     if (!provider?.packageInstalled) {
-      throw new Error("The cloud recognition service is not installed.");
+      throw new Error(
+        selected === "surya"
+          ? "Surya OCR is not installed. Run 'pip install surya-ocr' in the backend."
+          : "The cloud recognition service is not installed.",
+      );
     }
     if (!provider?.configured) {
-      throw new Error("Cloud recognition is not configured. Check the service configuration.");
+      throw new Error("Page recognition is not configured. Check the service configuration.");
     }
+    const isLocalProvider = provider.cloud === false || selected === "surya";
     const used = Object.values(payload.usage || {}).reduce((sum, value) => sum + Number(value || 0), 0);
     const limit = Number(payload.monthlyPageLimit || 0);
-    const usageLabel = limit > 0 ? `${used}/${limit} cloud pages this month` : `${used} cloud pages this month`;
+    const usageLabel = isLocalProvider
+      ? "local (no cloud limit)"
+      : (limit > 0 ? `${used}/${limit} cloud pages this month` : `${used} cloud pages this month`);
     state.pageOcrAvailable = true;
     els.pageOcrStatus.textContent = isPublicWeb() ? "Ready · Mutalaah AI" : `Ready · ${publicProviderLabel(provider.label)} · ${usageLabel}`;
     els.pageOcrStatus.dataset.kind = "success";
@@ -5108,6 +6405,13 @@ async function testGeminiConnection() {
 
 function returnToSetup() {
   clearTimeout(state.progressSaveTimer);
+  clearTimeout(state.prefetchOcrTimer);
+  state.prefetchOcrTimer = null;
+  state.prefetchOcrTargetPage = null;
+  clearTimeout(state.tashkilTimer);
+  state.tashkilTimer = null;
+  state.tashkilTargetPage = null;
+  if (state.activePageRaf !== null) { cancelAnimationFrame(state.activePageRaf); state.activePageRaf = null; }
   const finalProgress = saveCurrentReadingProgress();
   state.currentBookId = null;
   state.preparedBook = null;
@@ -5128,6 +6432,7 @@ function returnToSetup() {
   resetPageWordMaps();
   void terminateOcrWorker();
   setLookupMode(false);
+  setTashkilMode(false);
   setDrawMode(false);
   clearAbLoop();
   closeLookupPanel();
@@ -5348,6 +6653,7 @@ els.cueTimingToggle?.addEventListener("change", () => {
 els.fullscreenButton.addEventListener("click", toggleFullscreen);
 
 els.lookupModeButton.addEventListener("click", () => setLookupMode(!state.lookupMode));
+els.tashkilToggleButton?.addEventListener("click", () => setTashkilMode(!state.tashkilMode));
 els.annotationsToggleButton?.addEventListener("click", () => setShowSavedAnnotations(!state.showSavedAnnotations));
 els.outlineToggleButton?.addEventListener("click", () => setOutlineOpen(!state.outlineOpen));
 els.closeOutlineButton?.addEventListener("click", () => setOutlineOpen(false));
@@ -5442,10 +6748,17 @@ els.pageOcrProviderSelect.addEventListener("change", () => {
 els.testPageOcrButton.addEventListener("click", testPageOcrProvider);
 els.rescanCurrentPageButton.addEventListener("click", async () => {
   if (state.preparedBook || isPublicWeb()) { showToast(state.preparedBook ? "This page is already prepared. No rescan is needed." : "Cloud page recognition is not enabled in this web release."); return; }
+  state.zoomAnchorPage = null;
+  syncActivePageFromViewport({ triggerPrefetch: false });
   els.rescanCurrentPageButton.disabled = true;
   state.pageWordMaps.delete(state.currentPage);
+  state.pageTashkilMaps.delete(state.currentPage);
+  state.pageBundles.delete(state.currentPage);
   try {
     await ensurePageWordMap(state.currentPage, getPageWrapper(state.currentPage), { force: true });
+    if (state.tashkilMode) {
+      void ensurePageTashkil(state.currentPage, getPageWrapper(state.currentPage));
+    }
     showToast(`Page ${state.currentPage} word map was refreshed.`, { duration: 3200 });
   } catch (error) {
     showToast(error instanceof Error ? error.message : "The page could not be rescanned.", { duration: 6500, kind: "error" });
@@ -5456,6 +6769,9 @@ els.rescanCurrentPageButton.addEventListener("click", async () => {
 els.translationLanguageSelect.addEventListener("change", () => {
   state.translationLanguage = els.translationLanguageSelect.value;
   storageSet("captionReader.translationLanguage", state.translationLanguage);
+  state.pageBundles.clear();
+  state.pageBundleRequests.clear();
+  state.lookupCache.clear();
 });
 els.ocrLanguageSelect.addEventListener("change", () => {
   state.ocrLanguage = els.ocrLanguageSelect.value;
@@ -5505,7 +6821,18 @@ els.testGeminiButton.addEventListener("click", testGeminiConnection);
 // (Unified keyboard handler installed in v36)
 
 
-els.pdfScroll.addEventListener("scroll", scheduleProgressSave, { passive: true });
+els.pdfScroll.addEventListener("wheel", () => { state.zoomAnchorPage = null; }, { passive: true });
+els.pdfScroll.addEventListener("touchstart", () => { state.zoomAnchorPage = null; }, { passive: true });
+els.pdfScroll.addEventListener("pointerdown", () => { state.zoomAnchorPage = null; }, { passive: true });
+window.addEventListener("keydown", (event) => {
+  if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) {
+    state.zoomAnchorPage = null;
+  }
+}, { passive: true });
+els.pdfScroll.addEventListener("scroll", () => {
+  scheduleActivePageSync();
+  scheduleProgressSave();
+}, { passive: true });
 
 window.addEventListener("beforeunload", () => {
   void saveCurrentReadingProgress();
@@ -5610,6 +6937,7 @@ function setThemeMode(mode, { announce = false } = {}) {
   document.body.classList.toggle("dim-mode", valid === "dim");
   document.body.classList.toggle("navy-mode", valid === "navy");
   storageSet("captionReader.themeMode", valid);
+  if (typeof refreshTashkilThemeColor === "function") refreshTashkilThemeColor();
   els.darkModeButton?.classList.toggle("is-active", def.isDark);
   els.darkModeButton?.setAttribute("aria-pressed", String(def.isDark));
   els.homeDarkModeButton?.setAttribute("aria-pressed", String(def.isDark));
@@ -8107,7 +9435,7 @@ newNotebookEls.form?.addEventListener("submit", async (event) => {
   state.mediaFile = null;
   state.srtFile = null;
   state.pendingCoverStyle = selectedNotebookCover || "";
-  await startSession({ fromLibrary: false });
+  await startSession({ fromLibrary: false, autoScanFirstPage: false });
 
   if (startMode === "draw") {
     state.drawTool = "pen";
@@ -9363,6 +10691,7 @@ const UI_STRINGS = {
     viewSpread: "صفحتان متقابلتان",
     viewFlowV: "ورقة متصلة عمودياً",
     viewFlowH: "ورقة متصلة أفقياً",
+    tashkil: "تشكيل",
     meanings: "إظهار المعاني",
     addPageShort: "+ صفحة",
     myDictionary: "معجمي",
@@ -9661,6 +10990,7 @@ const UI_STRINGS = {
     viewSpread: "Two-page spread",
     viewFlowV: "Smooth paper (Vertical)",
     viewFlowH: "Smooth paper (Horizontal)",
+    tashkil: "Tashkil",
     meanings: "Show meanings",
     addPageShort: "+ Page",
     myDictionary: "My Dictionary",
@@ -9946,6 +11276,7 @@ const UI_STRINGS = {
     viewSpread: "دو صفحات",
     viewFlowV: "مسلسل عمودی صفحہ",
     viewFlowH: "مسلسل افقی صفحہ",
+    tashkil: "اعراب",
     meanings: "معانی دکھائیں",
     addPageShort: "+ صفحہ",
     myDictionary: "میری لغت",
@@ -10603,6 +11934,8 @@ function setSentenceMode(enabled) {
     if (state.drawMode) setDrawMode(false);
     els.settingsPanel?.classList.add("is-hidden");
     els.dictionaryPanel?.classList.add("is-hidden");
+    state.zoomAnchorPage = null;
+    syncActivePageFromViewport({ triggerPrefetch: false });
     if (pageOcrModeEnabled()) {
       void prefetchPageWordMaps(state.currentPage);
     }
@@ -11032,6 +12365,10 @@ window.addEventListener("keydown", (event) => {
     case "KeyH":
       event.preventDefault();
       setViewMode(state.viewMode === "flow-horizontal" ? "single" : "flow-horizontal");
+      break;
+    case "KeyK":
+      event.preventDefault();
+      setTashkilMode(!state.tashkilMode);
       break;
     case "KeyM":
       event.preventDefault();

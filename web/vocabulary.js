@@ -3,11 +3,19 @@ export const DEFAULT_OPENAI_MODEL = "gpt-4.1-mini";
 export const DEFAULT_GEMINI_MODEL = DEFAULT_OPENAI_MODEL;
 
 const OPENAI_CHAT_ENDPOINT = "https://api.openai.com/v1/chat/completions";
+const AI_PERSISTENT_CACHE_KEY = "mutalaah.aiLookupCache.v1";
+const AI_PERSISTENT_CACHE_MAX = 400;
 
 const FALLBACK_MODELS = [
   "gpt-4.1-mini",
   "gpt-4o-mini",
 ];
+
+const REASONING_MODEL_RE = /^(?:gpt-5|o1|o3|o4)(?:$|[-_])/i;
+
+export function isReasoningModel(model) {
+  return REASONING_MODEL_RE.test(String(model || "").trim());
+}
 
 export function normalizeAiModel(model) {
   const candidate = String(model || "").trim();
@@ -15,6 +23,40 @@ export function normalizeAiModel(model) {
     return DEFAULT_OPENAI_MODEL;
   }
   return candidate;
+}
+
+function readPersistentAiCache() {
+  try {
+    const raw = localStorage.getItem(AI_PERSISTENT_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getPersistentAiEntry(key) {
+  const store = readPersistentAiCache();
+  const entry = store[key];
+  return entry && typeof entry === "object" ? entry : null;
+}
+
+function setPersistentAiEntry(key, value) {
+  try {
+    const store = readPersistentAiCache();
+    delete store[key];
+    store[key] = value;
+    const keys = Object.keys(store);
+    if (keys.length > AI_PERSISTENT_CACHE_MAX) {
+      for (const oldKey of keys.slice(0, keys.length - AI_PERSISTENT_CACHE_MAX)) {
+        delete store[oldKey];
+      }
+    }
+    localStorage.setItem(AI_PERSISTENT_CACHE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore storage quota errors in restricted browsing contexts.
+  }
 }
 
 function extractAiResponseText(payload) {
@@ -35,7 +77,8 @@ async function callOpenAiTextOrVision({
   imageBase64 = "",
   apiKey = "",
   model = DEFAULT_OPENAI_MODEL,
-  maxOutputTokens = 1000,
+  temperature = 1,
+  maxOutputTokens = 650,
   jsonMode = true,
   signal,
 }) {
@@ -48,6 +91,7 @@ async function callOpenAiTextOrVision({
   let lastError = null;
 
   for (const candidateModel of modelsToTry) {
+    const reasoning = isReasoningModel(candidateModel);
     let endpoint;
     let headers;
     let requestBody;
@@ -60,15 +104,21 @@ async function callOpenAiTextOrVision({
       };
       const userContent = cleanImage
         ? [
-            { type: "image_url", image_url: { url: `data:image/png;base64,${cleanImage}` } },
+            { type: "image_url", image_url: { url: `data:image/png;base64,${cleanImage}`, detail: "auto" } },
             { type: "text", text: prompt },
           ]
         : prompt;
       requestBody = {
         model: candidateModel,
         messages: [{ role: "user", content: userContent }],
-        max_completion_tokens: maxOutputTokens,
       };
+      requestBody.temperature = 1;
+      if (reasoning) {
+        requestBody.reasoning_effort = "minimal";
+        requestBody.max_completion_tokens = Math.max(maxOutputTokens, 500);
+      } else {
+        requestBody.max_completion_tokens = maxOutputTokens;
+      }
       if (jsonMode) {
         requestBody.response_format = { type: "json_object" };
       }
@@ -81,7 +131,11 @@ async function callOpenAiTextOrVision({
             { text: prompt },
           ]
         : [{ text: prompt }];
-      const generationConfig = { maxOutputTokens };
+      const generationConfig = {
+        temperature: 1,
+        maxOutputTokens,
+        reasoningEffort: "minimal",
+      };
       if (jsonMode) generationConfig.responseMimeType = "application/json";
       requestBody = {
         model: candidateModel,
@@ -261,8 +315,105 @@ export function normalizeEntry(raw, fallbackWord, targetLanguage = "English") {
   };
 }
 
-export function lookupLocalEntry() {
-  return null;
+const ARABIC_STOPWORD_GLOSSES = {
+  "في": { v: "فِي", p: "particle", g: "حرف جر", m: "in, at, inside, regarding", ur: "میں", ar: "حرف جر للظرفية" },
+  "من": { v: "مِنْ", p: "particle", g: "حرف جر", m: "from, of, out of, than", ur: "سے", ar: "حرف جر للابتداء أو التبعيض" },
+  "علي": { v: "عَلَى", p: "particle", g: "حرف جر", m: "on, upon, over, against", ur: "پر", ar: "حرف جر للاستعلاء" },
+  "الي": { v: "إِلَى", p: "particle", g: "حرف جر", m: "to, toward, until", ur: "کی طرف، تک", ar: "حرف جر لانتهاء الغاية" },
+  "عن": { v: "عَنْ", p: "particle", g: "حرف جر", m: "about, from, off, concerning", ur: "کے بارے میں، سے", ar: "حرف جر للمجاوزة" },
+  "مع": { v: "مَعَ", p: "adverb", g: "ظرف مكان/زمان", m: "with, together with, alongside", ur: "کے ساتھ", ar: "اسم يدل على المصاحبة" },
+  "بين": { v: "بَيْنَ", p: "adverb", g: "ظرف مكان/زمان", m: "between, among, amidst", ur: "کے درمیان", ar: "ظرف يدل على التوسط" },
+  "حتي": { v: "حَتَّى", p: "particle", g: "حرف غاية/جر", m: "until, up to, even, so that", ur: "یہاں تک کہ، تک", ar: "حرف لانتهاء الغاية" },
+  "منذ": { v: "مُنْذُ", p: "particle", g: "حرف جر/ظرف", m: "since, for (time)", ur: "جب سے، سے", ar: "للابتداء في الزمان" },
+  "قبل": { v: "قَبْلَ", p: "adverb", g: "ظرف زمان", m: "before, prior to", ur: "سے پہلے", ar: "ظرف زمان" },
+  "بعد": { v: "بَعْدَ", p: "adverb", g: "ظرف زمان", m: "after, following", ur: "کے بعد", ar: "ظرف زمان" },
+  "عند": { v: "عِنْدَ", p: "adverb", g: "ظرف مكان/زمان", m: "at, near, by, with, in the presence of", ur: "کے پاس، پر", ar: "ظرف للحضور أو القرب" },
+  "لدي": { v: "لَدَى", p: "adverb", g: "ظرف", m: "at, with, in the possession of", ur: "کے پاس", ar: "ظرف بمعنى عند" },
+  "حول": { v: "حَوْلَ", p: "adverb", g: "ظرف مكان", m: "around, about, surrounding", ur: "کے ارد گرد، کے بارے میں", ar: "ظرف مكان للإحاطة" },
+  "دون": { v: "دُونَ", p: "adverb", g: "ظرف", m: "without, beneath, short of", ur: "بغیر، سے کم", ar: "ظرف بمعنى أقل أو بغير" },
+  "تحت": { v: "تَحْتَ", p: "adverb", g: "ظرف مكان", m: "under, beneath, below", ur: "کے نیچے", ar: "ظرف مكان" },
+  "فوق": { v: "فَوْقَ", p: "adverb", g: "ظرف مكان", m: "above, over, on top of", ur: "کے اوپر", ar: "ظرف مكان" },
+  "امام": { v: "أَمَامَ", p: "adverb", g: "ظرف مكان", m: "in front of, before", ur: "کے سامنے", ar: "ظرف مكان" },
+  "خلف": { v: "خَلْفَ", p: "adverb", g: "ظرف مكان", m: "behind, in back of", ur: "کے پیچھے", ar: "ظرف مكان" },
+  "و": { v: "وَ", p: "particle", g: "حرف عطف", m: "and", ur: "اور", ar: "حرف عطف للجمع" },
+  "او": { v: "أَوْ", p: "particle", g: "حرف عطف", m: "or", ur: "یا", ar: "حرف عطف للتخيير" },
+  "ثم": { v: "ثُمَّ", p: "particle", g: "حرف عطف", m: "then, afterwards, moreover", ur: "پھر", ar: "حرف عطف للترتيب والتراخي" },
+  "بل": { v: "بَلْ", p: "particle", g: "حرف عطف وإضراب", m: "rather, nay, instead, in fact", ur: "بلکہ", ar: "حرف إضراب" },
+  "لكن": { v: "لَكِنْ", p: "particle", g: "حرف استدراك", m: "but, however, yet", ur: "لیکن، مگر", ar: "حرف استدراك" },
+  "لا": { v: "لَا", p: "particle", g: "حرف نفي/نهي", m: "no, not, do not", ur: "نہیں، مت", ar: "حرف نفي أو نهي" },
+  "لم": { v: "لَمْ", p: "particle", g: "حرف جزم ونفي", m: "did not (negates past with jussive)", ur: "نہیں (ماضی)", ar: "حرف نفي وجزم وقلب" },
+  "لن": { v: "لَنْ", p: "particle", g: "حرف نصب ونفي", m: "will not, never (future negation)", ur: "ہرگز نہیں", ar: "حرف نفي ونصب للاستقبال" },
+  "ما": { v: "مَا", p: "particle", g: "حرف نفي / اسم موصول", m: "not; what, that which", ur: "نہیں؛ جو، کیا", ar: "أداة نفي أو استفهام أو موصول" },
+  "قد": { v: "قَدْ", p: "particle", g: "حرف تحقيق/تقليل", m: "already, indeed (with past); may, might (with present)", ur: "بے شک، شاید", ar: "حرف للتحقيق أو التقليل" },
+  "هل": { v: "هَلْ", p: "particle", g: "حرف استفهام", m: "question particle (is/do/did...?)", ur: "کیا", ar: "حرف استفهام" },
+  "اذا": { v: "إِذَا", p: "particle", g: "ظرف لما يستقبل من الزمان", m: "when, if, whenever", ur: "جب، اگر", ar: "أداة شرط غير جازمة" },
+  "اذ": { v: "إِذْ", p: "particle", g: "ظرف لما مضى من الزمان", m: "when, since, behold", ur: "جب، چونکہ", ar: "ظرف زمان أو للتعليل" },
+  "لو": { v: "لَوْ", p: "particle", g: "حرف شرط", m: "if (counterfactual/conditional)", ur: "اگر", ar: "حرف امتناع لامتناع" },
+  "ان": { v: "أَنْ / إِنَّ", p: "particle", g: "حرف مصدري / توكيد", m: "that, to; indeed, verily; if", ur: "کہ، بے شک، اگر", ar: "حرف مصدري أو توكيد أو شرط" },
+  "لان": { v: "لِأَنَّ", p: "particle", g: "حرف تعليل", m: "because, since", ur: "کیونکہ", ar: "أداة تعليل" },
+  "كي": { v: "كَيْ", p: "particle", g: "حرف نصب وتعليل", m: "in order to, so that", ur: "تاکہ", ar: "حرف تعليل ونصب" },
+  "لكي": { v: "لِكَيْ", p: "particle", g: "حرف تعليل ونصب", m: "in order that, so that", ur: "تاکہ", ar: "حرف تعليل ونصب" },
+  "هذا": { v: "هَذَا", p: "noun", g: "اسم إشارة للمفرد المذكر", m: "this (masculine singular)", ur: "یہ (مذکر)", ar: "اسم إشارة للقريب المذكر" },
+  "هذه": { v: "هَذِهِ", p: "noun", g: "اسم إشارة للمفردة المؤنثة", m: "this (feminine singular)", ur: "یہ (مؤنث)", ar: "اسم إشارة للقريب المؤنث" },
+  "ذلك": { v: "ذَلِكَ", p: "noun", g: "اسم إشارة للبعيد المذكر", m: "that (masculine singular)", ur: "وہ (مذکر)", ar: "اسم إشارة للبعيد المذكر" },
+  "تلك": { v: "تِلْكَ", p: "noun", g: "اسم إشارة للبعيد المؤنث", m: "that (feminine singular)", ur: "وہ (مؤنث)", ar: "اسم إشارة للبعيد المؤنث" },
+  "هؤلاء": { v: "هَؤُلَاءِ", p: "noun", g: "اسم إشارة للجمع", m: "these (plural)", ur: "یہ سب", ar: "اسم إشارة للجمع القريب" },
+  "هو": { v: "هُوَ", p: "noun", g: "ضمير منفصل للغائب", m: "he, it", ur: "وہ (مذکر)", ar: "ضمير رفع منفصل للمفرد المذكر" },
+  "هي": { v: "هِيَ", p: "noun", g: "ضمير منفصل للغائبة", m: "she, it", ur: "وہ (مؤنث)", ar: "ضمير رفع منفصل للمفردة المؤنثة" },
+  "هم": { v: "هُمْ", p: "noun", g: "ضمير منفصل للغائبين", m: "they (masculine plural)", ur: "وہ سب", ar: "ضمير رفع منفصل لجمع المذكر" },
+  "انا": { v: "أَنَا", p: "noun", g: "ضمير منفصل للمتكلم", m: "I", ur: "میں", ar: "ضمير رفع منفصل للمتكلم" },
+  "نحن": { v: "نَحْنُ", p: "noun", g: "ضمير منفصل للمتكلمين", m: "we", ur: "ہم", ar: "ضمير رفع منفصل للجمع المتكلم" },
+  "انت": { v: "أَنْتَ / أَنْتِ", p: "noun", g: "ضمير منفصل للمخاطب", m: "you (singular)", ur: "آپ، تم", ar: "ضمير رفع منفصل للمخاطب" },
+  "الذي": { v: "الَّذِي", p: "noun", g: "اسم موصول للمفرد المذكر", m: "who, which, that (masc. sing.)", ur: "جو (مذکر)", ar: "اسم موصول للمفرد المذكر" },
+  "التي": { v: "الَّتِي", p: "noun", g: "اسم موصول للمفردة المؤنثة", m: "who, which, that (fem. sing.)", ur: "جو (مؤنث)", ar: "اسم موصول للمفردة المؤنثة" },
+  "الذين": { v: "الَّذِينَ", p: "noun", g: "اسم موصول لجمع المذكر", m: "who, whom, those who (masc. pl.)", ur: "جو لوگ", ar: "اسم موصول لجمع المذكر" },
+  "كان": { v: "كَانَ", p: "verb", g: "فعل ماضٍ ناقص", m: "was, used to be, existed", ur: "تھا", ar: "فعل ماضٍ ناقص ناسخ" },
+  "كانت": { v: "كَانَتْ", p: "verb", g: "فعل ماضٍ ناقص", m: "she/it was", ur: "تھی", ar: "فعل ماضٍ ناقص للتأنيث" },
+  "كانوا": { v: "كَانُوا", p: "verb", g: "فعل ماضٍ ناقص", m: "they were", ur: "وہ تھے", ar: "فعل ماضٍ ناقص للجمع" },
+  "يكون": { v: "يَكُونُ", p: "verb", g: "فعل مضارع ناقص", m: "is, will be, becomes", ur: "ہوتا ہے، ہوگا", ar: "فعل مضارع ناقص" },
+  "ليس": { v: "لَيْسَ", p: "verb", g: "فعل ماضٍ ناقص جامد", m: "is not", ur: "نہیں ہے", ar: "فعل ناسخ للنفي" },
+  "كل": { v: "كُلّ", p: "noun", g: "اسم يفيد الشمول", m: "every, each, all", ur: "ہر، سب", ar: "لفظ يفيد العموم والشمول" },
+  "بعض": { v: "بَعْض", p: "noun", g: "اسم", m: "some, a part of, certain", ur: "کچھ، بعض", ar: "جزء من الشيء" },
+  "غير": { v: "غَيْر", p: "noun", g: "اسم للاستثناء/النفي", m: "other than, non-, without", ur: "غیر، کے سوا", ar: "اسم يفيد المغايرة" },
+  "ايضا": { v: "أَيْضًا", p: "adverb", g: "مفعول مطلق / ظرف", m: "also, too, as well", ur: "بھی", ar: "كذلك، زيادةً على ذلك" },
+  "هنا": { v: "هُنَا", p: "adverb", g: "ظرف مكان", m: "here", ur: "یہاں", ar: "اسم إشارة للمكان القريب" },
+  "هناك": { v: "هُنَاكَ", p: "adverb", g: "ظرف مكان", m: "there, over there; there is/are", ur: "وہاں", ar: "اسم إشارة للمكان البعيد" },
+};
+
+export function isCommonArabicStopword(word) {
+  const norm = normalizeWord(cleanWord(word));
+  return Boolean(norm && Object.prototype.hasOwnProperty.call(ARABIC_STOPWORD_GLOSSES, norm));
+}
+
+export function lookupLocalEntry(word, targetLanguage = "English") {
+  const clean = cleanWord(word);
+  const norm = normalizeWord(clean);
+  if (!norm) return null;
+  const hit = ARABIC_STOPWORD_GLOSSES[norm];
+  if (!hit) return null;
+  const lang = String(targetLanguage || "English").trim();
+  let translation = "";
+  if (lang === "English") translation = hit.m;
+  else if (lang === "Urdu") translation = hit.ur || hit.m;
+  else if (lang === "Arabic") translation = hit.ar || hit.m;
+  else return null; // Let AI translate stopwords into other languages (Hindi, French, etc.)
+
+  return normalizeEntry(
+    {
+      word: clean,
+      vocalizedForm: hit.v || clean,
+      lemma: hit.v || clean,
+      language: "Arabic",
+      direction: "rtl",
+      partOfSpeech: hit.p,
+      grammarLabel: hit.g,
+      meaning: hit.m,
+      translation,
+      source: "Built-in Arabic lexicon",
+    },
+    clean,
+    targetLanguage,
+  );
 }
 
 export async function lookupFreeDictionary(word, targetLanguage = "English", signal) {
@@ -412,7 +563,7 @@ function parseJsonText(text) {
   throw new Error(lastError instanceof Error ? lastError.message : "Mutalaah AI returned invalid JSON.");
 }
 
-export async function lookupWithAI({
+export async function lookupWithGemini({
   word,
   context = "",
   targetLanguage = "English",
@@ -426,38 +577,35 @@ export async function lookupWithAI({
 
   const detected = detectTextLanguage(clean);
   const lang = detected !== "Unknown" ? detected : (sourceLanguage !== "auto" ? sourceLanguage : "Auto");
+  const isAr = lang === "Arabic" || isArabicText(clean);
+  const trimmedCtx = String(context || "").replace(/\s+/g, " ").trim().slice(0, 220);
+  const persistentKey = `w:${normalizeWord(clean)}:${lang}:${targetLanguage}:${normalizeAiModel(model)}`;
+  const cached = getPersistentAiEntry(persistentKey);
+  if (cached) {
+    return normalizeEntry({ ...cached, word: clean, source: "Mutalaah AI" }, clean, targetLanguage);
+  }
 
-  const prompt = `Concise learner dictionary. Analyze ${JSON.stringify(clean)} (${lang}) in context: ${JSON.stringify(String(context || "").slice(0, 300))}.
-Translate to: ${targetLanguage}.
-Return ONLY strict RFC-8259 valid JSON (no trailing commas, no markdown) with these keys (omit empty/inapplicable keys):
-{
-  "language": "Arabic|English|...",
-  "direction": "rtl|ltr",
-  "word": "surface form",
-  "vocalizedForm": "vocalized Arabic if applicable",
-  "lemma": "dictionary lemma",
-  "pronunciation": "transliteration or IPA",
-  "partOfSpeech": "noun|verb|adjective|adverb|...",
-  "grammarLabel": "e.g. فعل مضارع",
-  "meaning": "short contextual definition in English",
-  "translation": "concise translation in ${targetLanguage}",
-  "examples": ["1 short example in source language"],
-  "synonyms": ["up to 3 synonyms"],
-  "arabicMorphology": { "root":"", "pattern":"", "form":"", "tense":"", "past":"", "present":"", "imperative":"", "verbalNoun":"", "singular":"", "plural":"", "gender":"" },
-  "verbForms": { "base":"", "past":"", "pastParticiple":"", "presentParticiple":"", "thirdPerson":"" }
-}
-Rules: For Arabic, omit verbForms and fill only known arabicMorphology fields. For non-Arabic, omit arabicMorphology.`;
+  const schemaHint = isAr
+    ? `{"language":"Arabic","direction":"rtl","word":"...","vocalizedForm":"with harakat","lemma":"...","pronunciation":"...","partOfSpeech":"noun|verb|adjective|particle","grammarLabel":"e.g. فعل مضارع","meaning":"concise English contextual meaning","translation":"concise ${targetLanguage} translation","examples":["1 short Arabic example"],"synonyms":["up to 2"],"arabicMorphology":{"root":"","pattern":"","form":"","tense":"","past":"","present":"","imperative":"","verbalNoun":"","singular":"","plural":"","gender":""}}`
+    : `{"language":"${lang}","direction":"ltr","word":"...","lemma":"...","pronunciation":"IPA","partOfSpeech":"noun|verb|adjective|adverb","meaning":"concise English contextual meaning","translation":"concise ${targetLanguage} translation","examples":["1 short example"],"synonyms":["up to 2"],"verbForms":{"base":"","past":"","pastParticiple":"","presentParticiple":"","thirdPerson":""}}`;
+
+  const prompt = `Fast learner dictionary JSON for ${JSON.stringify(clean)} (${lang})${trimmedCtx ? ` in context ${JSON.stringify(trimmedCtx)}` : ""}. Target language: ${targetLanguage}. Omit empty keys. Return ONLY minified JSON matching: ${schemaHint}`;
 
   const { text } = await callOpenAiTextOrVision({
     prompt,
     apiKey,
     model,
-    maxOutputTokens: 900,
+    temperature: 1,
+    maxOutputTokens: 450,
     jsonMode: true,
     signal,
   });
-  return normalizeEntry({ ...parseJsonText(text), source: "Mutalaah AI" }, clean, targetLanguage);
+  const parsed = parseJsonText(text);
+  setPersistentAiEntry(persistentKey, parsed);
+  return normalizeEntry({ ...parsed, source: "Mutalaah AI" }, clean, targetLanguage);
 }
+
+export const lookupWithAI = lookupWithGemini;
 
 export async function recognizeArabicWordWithGemini({ imageBase64, apiKey, model = DEFAULT_OPENAI_MODEL, signal }) {
   const key = String(apiKey || "").trim();
@@ -470,6 +618,7 @@ export async function recognizeArabicWordWithGemini({ imageBase64, apiKey, model
     imageBase64: image,
     apiKey: key,
     model,
+    temperature: 1,
     maxOutputTokens: 96,
     jsonMode: false,
     signal,
@@ -586,7 +735,8 @@ Return ONLY valid JSON with these keys:
     imageBase64: image,
     apiKey,
     model,
-    maxOutputTokens: 1200,
+    temperature: 1,
+    maxOutputTokens: 700,
     jsonMode: true,
     signal,
   });
@@ -629,7 +779,8 @@ Return ONLY valid JSON:
     imageBase64: image,
     apiKey,
     model,
-    maxOutputTokens: 1000,
+    temperature: 1,
+    maxOutputTokens: 500,
     jsonMode: true,
     signal,
   });
@@ -672,7 +823,8 @@ Keep keyWords to at most 6 useful vocabulary items.`;
     prompt,
     apiKey,
     model,
-    maxOutputTokens: 1600,
+    temperature: 1,
+    maxOutputTokens: 850,
     jsonMode: true,
     signal,
   });
@@ -694,4 +846,177 @@ Keep keyWords to at most 6 useful vocabulary items.`;
       : [],
     source: "Mutalaah AI",
   };
+}
+
+export function normalizeBundleWordEntry(word, rawItem, targetLanguage = "English") {
+  const clean = cleanWord(word);
+  if (!rawItem || typeof rawItem !== "object") return null;
+  const vocalizedForm = String(rawItem.v || rawItem.vocalizedForm || clean).trim();
+  const lemma = String(rawItem.l || rawItem.lemma || vocalizedForm || clean).trim();
+  const root = String(rawItem.r || rawItem.root || "").trim();
+  const partOfSpeech = String(rawItem.p || rawItem.partOfSpeech || "unknown").trim();
+  const grammarLabel = String(rawItem.g || rawItem.grammarLabel || "").trim();
+  const meaning = String(rawItem.m || rawItem.meaning || rawItem.t || rawItem.translation || "").trim();
+  const translation = String(rawItem.t || rawItem.translation || (targetLanguage === "English" ? meaning : "")).trim();
+  const isAr = isArabicText(clean) || isArabicText(vocalizedForm);
+
+  const entry = normalizeEntry(
+    {
+      word: clean,
+      vocalizedForm,
+      lemma,
+      language: isAr ? "Arabic" : detectTextLanguage(clean),
+      direction: isAr ? "rtl" : "ltr",
+      partOfSpeech,
+      grammarLabel,
+      meaning: meaning || translation,
+      translation,
+      arabicMorphology: root ? { root } : null,
+      source: "Mutalaah AI · Page Bundle",
+    },
+    clean,
+    targetLanguage,
+  );
+  entry.fromPageBundle = true;
+  return entry;
+}
+
+export async function tashkeelPageLinesWithAI({
+  lines,
+  apiKey = "",
+  model = DEFAULT_GEMINI_MODEL,
+  signal,
+}) {
+  const inputLines = Array.isArray(lines)
+    ? lines.map((l) => String(l || "").replace(/\s+/g, " ").trim())
+    : [];
+  if (!inputLines.length) return [];
+
+  const BATCH_SIZE = 45;
+  const outputLines = [];
+
+  for (let start = 0; start < inputLines.length; start += BATCH_SIZE) {
+    const batch = inputLines.slice(start, start + BATCH_SIZE);
+    const prevContext = start > 0 ? inputLines.slice(Math.max(0, start - 3), start).join(" ") : "";
+    const prompt = `You are a specialist in Classical and Modern Standard Arabic Nahw (النحو), Sarf (الصرف), and editorial book vocalization (الضبط بالشكل التام).
+Read the entire page as continuous prose first so you track every sentence across line breaks (فاعل، مفعول، مضاف إليه، نعت، خبر كان/إن، نواصب وجوازم المضارع، والمبني للمجهول), then add accurate Arabic harakat to every word.
+${prevContext ? `\nPreceding context (do NOT include in output): ${JSON.stringify(prevContext)}\n` : ""}
+Strict rules:
+- Return ONLY valid JSON: { "lines": [ ... ] }
+- "lines" MUST have the EXACT same length (${batch.length}) and exact line/word order as the input.
+- NEVER add, delete, split, merge, or rewrite any word—only add accurate harakat (َ ِ ُ ْ ّ ً ٍ ٌ) on existing words.
+- Follow authentic printed Arabic book conventions:
+  • Do NOT place a sukun on long-vowel madd letters (ا، ى، و after ضمة، ي after كسرة) or on silent alif-al-fariqah (كانُوا not كانُواْ).
+  • Do NOT place a vowel or sukun on the hamzat-wasl alif of ال; put sukun on ل before moon letters (الْكِتَابِ) and shadda on sun letters without sukun on ل (الشَّمْسِ).
+  • Place tanwin fath (ً) on the consonant BEFORE the final alif (كِتَابًا، حَسَنًا).
+  • Keep punctuation, quotes, and numbers unchanged.
+
+Input lines JSON:
+${JSON.stringify(batch)}`;
+
+    const { text: raw } = await callOpenAiTextOrVision({
+      prompt,
+      apiKey,
+      model,
+      temperature: 1,
+      maxOutputTokens: 3200,
+      jsonMode: true,
+      signal,
+    });
+
+    const parsed = parseJsonText(raw);
+    const returned = Array.isArray(parsed?.lines) ? parsed.lines : [];
+    for (let i = 0; i < batch.length; i += 1) {
+      const candidate = typeof returned[i] === "string" ? returned[i].trim() : "";
+      outputLines.push(candidate || batch[i]);
+    }
+  }
+
+  return outputLines;
+}
+
+export async function translatePageWordsWithAI({
+  lines,
+  targetLanguage = "English",
+  sourceLanguage = "Arabic",
+  apiKey = "",
+  model = DEFAULT_GEMINI_MODEL,
+  signal,
+}) {
+  const inputLines = Array.isArray(lines)
+    ? lines.map((l) => String(l || "").replace(/\s+/g, " ").trim()).filter(Boolean)
+    : [];
+  if (!inputLines.length) return {};
+
+  const localLangSupported = ["English", "Urdu", "Arabic"].includes(String(targetLanguage || "English").trim());
+  const uniqueWords = [];
+  const seenNorm = new Set();
+  for (const ln of inputLines) {
+    for (const rawTok of ln.split(/\s+/)) {
+      const cleaned = cleanWord(rawTok);
+      if (!cleaned || !/\p{L}/u.test(cleaned)) continue;
+      const norm = normalizeWord(cleaned);
+      if (!norm || seenNorm.has(norm)) continue;
+      if (localLangSupported && isCommonArabicStopword(cleaned)) continue;
+      seenNorm.add(norm);
+      uniqueWords.push(cleaned);
+      if (uniqueWords.length >= 180) break;
+    }
+    if (uniqueWords.length >= 180) break;
+  }
+  if (!uniqueWords.length) return {};
+
+  const pageContext = inputLines.join(" ").slice(0, 3200);
+  const needSeparateTranslation = String(targetLanguage || "English").trim() !== "English";
+  const wordSchema = needSeparateTranslation
+    ? `{"v":"vocalized","l":"lemma","r":"Arabic root","p":"verb|noun|adjective|adverb|particle","g":"short Arabic grammar label","m":"brief English contextual meaning","t":"brief ${targetLanguage} translation"}`
+    : `{"v":"vocalized","l":"lemma","r":"Arabic root","p":"verb|noun|adjective|adverb|particle","g":"short Arabic grammar label","m":"brief English contextual meaning"}`;
+
+  const prompt = `You are a specialist in ${sourceLanguage} contextual lexicography.
+Read the page passage below for context, then return a concise contextual glossary for EVERY word in Target Words JSON.
+Do NOT repeat or return the passage lines—return ONLY the "words" object.
+
+Page passage (for context only):
+${JSON.stringify(pageContext)}
+
+Target words JSON (${uniqueWords.length} words):
+${JSON.stringify(uniqueWords)}
+
+Format each value matching: ${wordSchema}
+Keep "m"${needSeparateTranslation ? ' and "t"' : ""} short (2-6 words) and specific to this passage's context. Omit empty keys (e.g. omit "r" for particles or non-Arabic words).
+Return ONLY minified valid RFC-8259 JSON: {"words":{"<exact target word>":{...}}}`;
+
+  const { text: raw } = await callOpenAiTextOrVision({
+    prompt,
+    apiKey,
+    model,
+    temperature: 1,
+    maxOutputTokens: 4800,
+    jsonMode: true,
+    signal,
+  });
+
+  const parsed = parseJsonText(raw);
+  const returnedWords = parsed?.words && typeof parsed.words === "object" ? parsed.words : parsed;
+  const wordGlossary = {};
+  if (returnedWords && typeof returnedWords === "object") {
+    for (const [rawKey, rawVal] of Object.entries(returnedWords)) {
+      if (!rawVal || typeof rawVal !== "object") continue;
+      const normKey = normalizeWord(cleanWord(rawKey));
+      if (!normKey) continue;
+      const compact = {
+        v: String(rawVal.v || rawVal.vocalizedForm || rawKey).trim(),
+        l: String(rawVal.l || rawVal.lemma || "").trim(),
+        r: String(rawVal.r || rawVal.root || "").trim(),
+        p: String(rawVal.p || rawVal.partOfSpeech || "").trim(),
+        g: String(rawVal.g || rawVal.grammarLabel || "").trim(),
+        m: String(rawVal.m || rawVal.meaning || "").trim(),
+        t: String(rawVal.t || rawVal.translation || (!needSeparateTranslation ? (rawVal.m || rawVal.meaning || "") : "")).trim(),
+      };
+      if (compact.m || compact.t) {
+        wordGlossary[normKey] = compact;
+      }
+    }
+  }
+  return wordGlossary;
 }

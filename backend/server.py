@@ -6,6 +6,7 @@ import atexit
 import base64
 import hashlib
 import http.client
+import urllib.parse
 import json
 import os
 import re
@@ -14,7 +15,6 @@ import ssl
 import sys
 import tempfile
 import threading
-import urllib.parse
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -94,12 +94,7 @@ MAX_RENDER_SCALE = 4.0
 MIN_RENDER_SCALE = 0.25
 UPLOAD_CHUNK_SIZE = 1024 * 1024
 
-DEFAULT_OLLAMA_URL = os.environ.get("CAPTIONREADER_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-DEFAULT_NUQTA_MODEL = os.environ.get(
-    "CAPTIONREADER_NUQTA_MODEL",
-    "hf.co/SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF:Q4_K_M",
-)
-NUQTA_PROMPT = (
+ARABIC_WORD_OCR_PROMPT = (
     "The image contains exactly one printed Arabic vocabulary word. "
     "Some Arabic letters are correctly disconnected because letters such as ا د ذ ر ز و do not join to the following letter. "
     "Treat every Arabic glyph on the same baseline as ONE word even when visible gaps appear between letters. "
@@ -148,7 +143,6 @@ class WordRereadRequest(BaseModel):
     provider: str = "smart"
     gemini_api_key: str | None = None
     gemini_model: str = DEFAULT_GEMINI_MODEL
-    nuqta_model: str = DEFAULT_NUQTA_MODEL
     padding_ratio: float = Field(default=0.25, ge=0.0, le=1.0)
 
 
@@ -158,7 +152,6 @@ class OcrWordRequest(BaseModel):
     provider: str = "smart"
     gemini_api_key: str | None = None
     gemini_model: str = DEFAULT_GEMINI_MODEL
-    nuqta_model: str = DEFAULT_NUQTA_MODEL
 
 
 class GeminiGenerateRequest(BaseModel):
@@ -714,7 +707,7 @@ def _request_json(
     payload: dict[str, Any] | None = None,
     *,
     headers: dict[str, str] | None = None,
-    timeout: float = 20.0,
+    timeout: float = 65.0,
 ) -> dict[str, Any]:
     body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
     request_headers = {"Accept": "application/json"}
@@ -792,49 +785,6 @@ def _clean_recognized_arabic(value: str) -> str:
     return best
 
 
-def _ollama_models() -> tuple[bool, list[str], str | None]:
-    try:
-        payload = _request_json(f"{DEFAULT_OLLAMA_URL}/api/tags", timeout=2.5)
-        names = [str(item.get("name") or item.get("model") or "") for item in payload.get("models", [])]
-        return True, [name for name in names if name], None
-    except Exception as exc:
-        return False, [], str(exc)
-
-
-def _recognize_with_nuqta(image_png: bytes, model: str) -> tuple[str, str]:
-    image_b64 = base64.b64encode(image_png).decode("ascii")
-    payload = {
-        "model": model or DEFAULT_NUQTA_MODEL,
-        "stream": False,
-        "think": False,
-        "messages": [
-            {
-                "role": "user",
-                "content": NUQTA_PROMPT,
-                "images": [image_b64],
-            }
-        ],
-        "options": {
-            "temperature": 0,
-            "top_k": 1,
-            "repeat_penalty": 1.0,
-            "num_ctx": 8192,
-            "num_predict": 128,
-        },
-    }
-    try:
-        response = _request_json(f"{DEFAULT_OLLAMA_URL}/api/chat", payload, timeout=150.0)
-    except RuntimeError as first_error:
-        # Older Ollama builds may not know the top-level `think` field.
-        payload.pop("think", None)
-        try:
-            response = _request_json(f"{DEFAULT_OLLAMA_URL}/api/chat", payload, timeout=150.0)
-        except Exception:
-            raise first_error
-    raw = str(response.get("message", {}).get("content") or response.get("response") or "").strip()
-    return _clean_recognized_arabic(raw), raw
-
-
 def _resolve_openai_model(model: str | None) -> str:
     candidate = (model or "").strip()
     if not candidate or candidate.lower().startswith(("gemini", "gemma")):
@@ -903,7 +853,7 @@ def _call_openai_chat(
     model: str,
     messages: list[dict[str, Any]],
     generation_config: dict[str, Any] | None = None,
-    timeout: float = 25.0,
+    timeout: float = 65.0,
 ) -> dict[str, Any]:
     cfg = generation_config or {}
     resolved_model = _resolve_openai_model(model)
@@ -912,16 +862,19 @@ def _call_openai_chat(
         "model": resolved_model,
         "messages": messages,
     }
-    max_completion_tokens = cfg.get("maxOutputTokens") or cfg.get("max_completion_tokens")
+    max_tokens = (
+        cfg.get("max_completion_tokens")
+        or cfg.get("maxOutputTokens")
+        or cfg.get("max_tokens")
+    )
+    payload["temperature"] = 1
     if reasoning:
         payload["reasoning_effort"] = str(cfg.get("reasoningEffort") or cfg.get("reasoning_effort") or "minimal")
-        if max_completion_tokens is not None:
-            payload["max_completion_tokens"] = max(int(max_completion_tokens), 500)
+        if max_tokens is not None:
+            payload["max_completion_tokens"] = max(int(max_tokens), 500)
     else:
-        if "temperature" in cfg and cfg["temperature"] is not None:
-            payload["temperature"] = float(cfg["temperature"])
-        if max_completion_tokens is not None:
-            payload["max_completion_tokens"] = int(max_completion_tokens)
+        if max_tokens is not None:
+            payload["max_completion_tokens"] = int(max_tokens)
     if cfg.get("responseMimeType") == "application/json" or cfg.get("response_format"):
         payload["response_format"] = cfg.get("response_format") or {"type": "json_object"}
 
@@ -966,7 +919,7 @@ def _recognize_with_openai(image_png: bytes, api_key: str, model: str) -> tuple[
                     "type": "image_url",
                     "image_url": {"url": f"data:image/png;base64,{image_b64}"},
                 },
-                {"type": "text", "text": NUQTA_PROMPT},
+                {"type": "text", "text": ARABIC_WORD_OCR_PROMPT},
             ],
         }
     ]
@@ -974,7 +927,7 @@ def _recognize_with_openai(image_png: bytes, api_key: str, model: str) -> tuple[
         api_key=api_key,
         model=_resolve_openai_model(model),
         messages=messages,
-        generation_config={"temperature": 0, "maxOutputTokens": 96},
+        generation_config={"temperature": 1, "maxOutputTokens": 96},
         timeout=25.0,
     )
     raw = result.get("text", "").strip()
@@ -989,35 +942,21 @@ def _recognize_word_crop(
     request: OcrWordRequest,
 ) -> tuple[str, str, list[str]]:
     provider = request.provider.strip().lower()
-    if provider not in {"smart", "nuqta", "gemini", "openai"}:
+    if provider not in {"smart", "gemini", "openai"}:
         raise ValueError("Unsupported OCR provider.")
 
     attempts: list[str] = []
     gemini_api_key = (request.gemini_api_key or GEMINI_API_KEY).strip()
-    if provider in {"smart", "nuqta"}:
-        try:
-            text, _ = _recognize_with_nuqta(image_png, request.nuqta_model)
-            return text, "Nuqta 0.8B · local Ollama", attempts
-        except Exception as exc:
-            attempts.append(f"Nuqta: {exc}")
-            if provider == "nuqta":
-                raise RuntimeError(attempts[-1]) from exc
-
-    if provider in {"smart", "gemini", "openai"} and gemini_api_key:
-        resolved_model = _resolve_openai_model(request.gemini_model)
-        try:
-            text, _ = _recognize_with_openai(image_png, gemini_api_key, resolved_model)
-            return text, f"OpenAI Vision · {resolved_model}", attempts
-        except Exception as exc:
-            attempts.append(f"OpenAI: {exc}")
-            if provider in {"gemini", "openai"}:
-                raise RuntimeError(attempts[-1]) from exc
-
-    if provider in {"gemini", "openai"} and not gemini_api_key:
+    if not gemini_api_key:
         raise RuntimeError("OpenAI Vision requires OPENAI_API_KEY in .env or an API key in Vocabulary settings.")
 
-    detail = " | ".join(attempts) if attempts else "Nuqta is not available and no OpenAI key is configured."
-    raise RuntimeError(detail)
+    resolved_model = _resolve_openai_model(request.gemini_model)
+    try:
+        text, _ = _recognize_with_openai(image_png, gemini_api_key, resolved_model)
+        return text, f"OpenAI Vision · {resolved_model}", attempts
+    except Exception as exc:
+        attempts.append(f"OpenAI: {exc}")
+        raise RuntimeError(attempts[-1]) from exc
 
 
 @app.get("/api/config")
@@ -1062,7 +1001,7 @@ async def gemini_generate(request: GeminiGenerateRequest) -> JSONResponse:
             model=model,
             messages=messages,
             generation_config=request.generation_config or {},
-            timeout=25.0,
+            timeout=65.0,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"OpenAI request failed: {exc}") from exc
@@ -1076,42 +1015,13 @@ async def health() -> dict[str, Any]:
         "renderer": "PyMuPDF",
         "rendererVersion": getattr(fitz, "VersionBind", "unknown"),
         "wordSelection": "cached page OCR word polygons",
-        "lowConfidenceRereader": "Nuqta/OpenAI exact polygon crop",
-    }
-
-
-@app.get("/api/ocr/status")
-async def ocr_status() -> dict[str, Any]:
-    reachable, models, error = await asyncio.to_thread(_ollama_models)
-    normalized_default = DEFAULT_NUQTA_MODEL.lower()
-    installed = any(
-        normalized_default == model.lower()
-        or "nuqta-arabic-ocr-0.8b" in model.lower()
-        for model in models
-    )
-    return {
-        "ok": True,
-        "ollamaReachable": reachable,
-        "nuqtaInstalled": installed,
-        "ollamaUrl": DEFAULT_OLLAMA_URL,
-        "defaultModel": DEFAULT_NUQTA_MODEL,
-        "models": models,
-        "error": error,
+        "lowConfidenceRereader": "OpenAI Vision exact polygon crop",
     }
 
 
 @app.get("/api/ocr/providers/status")
 async def ocr_providers_status() -> dict[str, Any]:
-    page_status = await asyncio.to_thread(page_ocr_service.status)
-    reachable, models, error = await asyncio.to_thread(_ollama_models)
-    page_status["nuqta"] = {
-        "ollamaReachable": reachable,
-        "installed": any("nuqta-arabic-ocr" in model.lower() for model in models),
-        "defaultModel": DEFAULT_NUQTA_MODEL,
-        "models": models,
-        "error": error,
-    }
-    return page_status
+    return await asyncio.to_thread(page_ocr_service.status)
 
 
 @app.post("/api/pdf/open")
@@ -1349,7 +1259,6 @@ async def reread_word(
             provider=request.provider,
             gemini_api_key=request.gemini_api_key,
             gemini_model=request.gemini_model,
-            nuqta_model=request.nuqta_model,
         )
         text, used_provider, attempts = await asyncio.to_thread(_recognize_word_crop, crop_png, ocr_request)
     except ValueError as exc:
@@ -1388,8 +1297,7 @@ async def ocr_word(session_id: str, page_number: int, request: OcrWordRequest) -
             str(cell_x),
             str(cell_y),
             provider,
-            request.gemini_model if provider in {"smart", "gemini"} else "",
-            request.nuqta_model if provider in {"smart", "nuqta"} else "",
+            request.gemini_model if provider in {"smart", "gemini", "openai"} else "",
         ]
     )
     with _ocr_cache_lock:
@@ -1433,7 +1341,7 @@ async def ocr_word(session_id: str, page_number: int, request: OcrWordRequest) -
             detail={
                 "message": str(exc),
                 "fallback": "tesseract",
-                "setup": "Run setup-nuqta-windows.bat, or enter a Gemini API key and select Smart/Gemini Vision.",
+                "setup": "Add OPENAI_API_KEY in .env or enter an API key in Vocabulary settings.",
             },
         ) from exc
 
@@ -1533,7 +1441,6 @@ async def reread_uploaded_word_image(
     provider: str = Form("smart"),
     gemini_api_key: str | None = Form(None),
     gemini_model: str = Form(DEFAULT_GEMINI_MODEL),
-    nuqta_model: str = Form(DEFAULT_NUQTA_MODEL),
 ) -> JSONResponse:
     """Reread an exact word crop supplied by a mobile or browser client."""
 
@@ -1549,7 +1456,6 @@ async def reread_uploaded_word_image(
         provider=provider,
         gemini_api_key=gemini_api_key,
         gemini_model=gemini_model,
-        nuqta_model=nuqta_model,
     )
     try:
         text, used_provider, attempts = await asyncio.to_thread(_recognize_word_crop, image_bytes, request)

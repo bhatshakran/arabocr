@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'backend'))
-from cloud_server import Settings, TokenVerifier, QuotaStore, create_app, MAX_BODY
+from cloud_server import MAX_BODY, QuotaStore, Settings, TokenVerifier, create_app
 from page_ocr import PageOcrService
 
 A=str(uuid.uuid4()); B=str(uuid.uuid4())
@@ -53,7 +53,7 @@ class CloudTest(unittest.TestCase):
     def page(self,user=A,number=1,data=None):
         return self.client.post('/api/ocr/page-image',headers=self.headers(user),files={'image':('page.png',data if data is not None else png(),'image/png')},data={'pdf_hash':'a'*64,'page_number':str(number),'provider':'arbitrary','force':'true','render_scale':'3'})
     def ai(self,user=A,text='Explain this word',**extra):
-        return self.client.post('/api/gemini/generate',headers=self.headers(user),json={'model':'expensive-client-model','contents':[{'role':'user','parts':[{'text':text}]}],'generation_config':{'maxOutputTokens':99999,'temperature':.2,'tools':[{'bad':True}]},**extra})
+        return self.client.post('/api/gemini/generate',headers=self.headers(user),json={'model':'expensive-client-model','contents':[{'role':'user','parts':[{'text':text}]}],'generation_config':{'maxOutputTokens':99999,'temperature':1,'tools':[{'bad':True}]},**extra})
     def test_auth_and_route_allowlist(self):
         self.assertEqual(self.client.get('/api/health').status_code,200)
         self.assertEqual(self.client.get('/api/config').status_code,401)

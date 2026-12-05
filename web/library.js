@@ -1,7 +1,9 @@
 const DB_NAME = "MutaalaLibrary";
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const PREPARED_STORE = "preparedBooks";
 const CORRECTIONS_STORE = "preparedCorrections";
+const PAGE_BUNDLES_STORE = "pageBundles";
+const MAX_PAGE_BUNDLES = 600;
 const STORE_NAME = "books";
 const MAX_STORED_BLOB_BYTES = 25 * 1024 * 1024; // Avoid stuffing 1GB+ media files into IndexedDB
 
@@ -18,6 +20,11 @@ function openDb() {
       if (!db.objectStoreNames.contains(CORRECTIONS_STORE)) {
         const corrections = db.createObjectStore(CORRECTIONS_STORE, { keyPath: ["bookId", "page", "wordId"] });
         corrections.createIndex("bookId", "bookId");
+      }
+      if (!db.objectStoreNames.contains(PAGE_BUNDLES_STORE)) {
+        const bundles = db.createObjectStore(PAGE_BUNDLES_STORE, { keyPath: "id" });
+        bundles.createIndex("bookId", "bookId", { unique: false });
+        bundles.createIndex("updatedAt", "updatedAt", { unique: false });
       }
     };
     request.onsuccess = () => {
@@ -180,8 +187,22 @@ export async function updateBookProgress(id, patch) {
 export async function deleteBook(id) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readwrite");
+    const stores = db.objectStoreNames.contains(PAGE_BUNDLES_STORE)
+      ? [STORE_NAME, PAGE_BUNDLES_STORE]
+      : [STORE_NAME];
+    const tx = db.transaction(stores, "readwrite");
     tx.objectStore(STORE_NAME).delete(id);
+    if (stores.includes(PAGE_BUNDLES_STORE)) {
+      const bundleStore = tx.objectStore(PAGE_BUNDLES_STORE);
+      const req = bundleStore.index("bookId").openKeyCursor(IDBKeyRange.only(id));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          bundleStore.delete(cursor.primaryKey);
+          cursor.continue();
+        }
+      };
+    }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -241,4 +262,84 @@ export async function removePreparedDownload(id) {
     tx.oncomplete=()=>{db.close();resolve();};
     tx.onabort=tx.onerror=()=>{db.close();reject(tx.error || new Error("Could not remove the download."));};
   });
+}
+
+export async function getPageBundle(id) {
+  if (!id) return null;
+  try {
+    const db = await openDb();
+    if (!db.objectStoreNames.contains(PAGE_BUNDLES_STORE)) return null;
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(PAGE_BUNDLES_STORE, "readonly");
+      const req = tx.objectStore(PAGE_BUNDLES_STORE).get(id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function savePageBundle(bundle) {
+  if (!bundle?.id) return null;
+  try {
+    const db = await openDb();
+    if (!db.objectStoreNames.contains(PAGE_BUNDLES_STORE)) return null;
+    const record = {
+      ...bundle,
+      updatedAt: bundle.updatedAt || new Date().toISOString(),
+    };
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(PAGE_BUNDLES_STORE, "readwrite");
+      const store = tx.objectStore(PAGE_BUNDLES_STORE);
+      store.put(record);
+      const countReq = store.count();
+      countReq.onsuccess = () => {
+        const excess = Number(countReq.result || 0) - MAX_PAGE_BUNDLES;
+        if (excess > 0) {
+          let removed = 0;
+          const cursorReq = store.index("updatedAt").openKeyCursor();
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result;
+            if (cursor && removed < excess) {
+              store.delete(cursor.primaryKey);
+              removed += 1;
+              cursor.continue();
+            }
+          };
+        }
+      };
+      tx.oncomplete = () => resolve(record);
+      tx.onabort = tx.onerror = () => {
+        if (isQuotaError(tx.error)) resolve(null);
+        else reject(tx.error || new Error("Could not save page bundle."));
+      };
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteBookPageBundles(bookId) {
+  if (!bookId) return;
+  try {
+    const db = await openDb();
+    if (!db.objectStoreNames.contains(PAGE_BUNDLES_STORE)) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(PAGE_BUNDLES_STORE, "readwrite");
+      const store = tx.objectStore(PAGE_BUNDLES_STORE);
+      const req = store.index("bookId").openKeyCursor(IDBKeyRange.only(bookId));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          store.delete(cursor.primaryKey);
+          cursor.continue();
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Ignore storage cleanup errors.
+  }
 }

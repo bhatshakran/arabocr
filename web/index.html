@@ -206,7 +206,14 @@
               <svg viewBox="0 0 24 24"><path d="m12 20 7-7-4-4-7 7v4h4z"/><path d="m14 6 4 4"/></svg>
               <span class="toolbar-pill-label" data-i18n="draw">رسم</span>
             </button>
-
+            <button id="tashkilToggleButton" class="toolbar-pill-btn" type="button" aria-pressed="false" title="تشكيل الصفحة / Page Tashkil (K)">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 17c2.5 2 6.5 2 9.5 0M15.5 14.5c1.2-.8 2.5-.8 3.5 0"/>
+                <path d="M8 6.5l4-2.5M14.5 7.5c0-1.4 1.8-1.4 1.8 0 0-1.4 1.8-1.4 1.8 0v1.2h-3.6z"/>
+                <path d="M7 12h10"/>
+              </svg>
+              <span class="toolbar-pill-label" data-i18n="tashkil">تشكيل</span>
+            </button>
             <div class="toolbar-dropdown-wrap">
               <button id="viewMenuTrigger" class="toolbar-pill-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Page View & Flow modes">
                 <svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/></svg>
@@ -630,6 +637,7 @@
             <span><strong data-i18n="setPageOcrProv">Page OCR provider</strong><small data-i18n="setPageOcrProvDesc">Runs once per visible page and returns text, confidence, and normalized word polygons</small></span>
             <select id="pageOcrProviderSelect">
               <option value="auto" data-i18n="optAutoGoogle">Automatic recognition</option>
+              <option value="surya">Surya OCR (local)</option>
               <option value="google_vision">Cloud text recognition</option>
               <option value="google_document_ai">Enhanced document recognition</option>
             </select>

@@ -10220,3 +10220,203 @@ body.dim-mode .review-type-feedback.is-wrong,
 body.navy-mode .review-type-feedback.is-wrong {
   color: #fca5a5;
 }
+
+
+/* ==========================================================================
+   PAGE-CONTAINED MEANINGS RAIL (Strictly bounded to each page's own height)
+   ========================================================================== */
+.saved-margin-rail {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: calc(100% + 14px);
+  right: auto;
+  width: 256px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 8;
+}
+
+html[dir="rtl"] .saved-margin-rail {
+  left: auto;
+  right: calc(100% + 14px);
+}
+
+.saved-margin-rail.is-positioned {
+  display: block;
+}
+
+.saved-margin-rail.is-scrollable {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  padding-inline-end: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(158, 197, 172, 0.45) transparent;
+}
+
+.saved-margin-rail .saved-margin-note,
+html[dir="rtl"] .saved-margin-rail .saved-margin-note {
+  position: relative !important;
+  left: auto !important;
+  right: auto !important;
+  width: 100% !important;
+  flex: 0 0 auto;
+  padding: 7px 11px !important;
+  border-radius: 10px !important;
+  font-size: 0.8rem !important;
+  line-height: 1.38 !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26) !important;
+}
+
+.saved-margin-rail.is-positioned .saved-margin-note,
+html[dir="rtl"] .saved-margin-rail.is-positioned .saved-margin-note {
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
+}
+
+.saved-margin-rail .saved-margin-word {
+  font-size: 0.86rem !important;
+  margin-bottom: 2px !important;
+  line-height: 1.3;
+}
+
+.saved-margin-rail .saved-margin-meaning {
+  -webkit-line-clamp: 2 !important;
+}
+
+.saved-margin-rail .saved-margin-note:hover .saved-margin-meaning,
+.saved-margin-rail .saved-margin-note.is-linked-hover .saved-margin-meaning {
+  -webkit-line-clamp: unset !important;
+}
+
+/* Compact density (8–12 saved words on one page) */
+.saved-margin-rail.is-compact {
+  gap: 5px;
+}
+
+.saved-margin-rail.is-compact .saved-margin-note {
+  padding: 5px 10px !important;
+  font-size: 0.76rem !important;
+  line-height: 1.3 !important;
+}
+
+.saved-margin-rail.is-compact .saved-margin-word {
+  font-size: 0.82rem !important;
+  margin-bottom: 1px !important;
+}
+
+/* Ultra-compact density (13+ saved words on one page — fits ~16–20 cards inside one page!) */
+.saved-margin-rail.is-ultra-compact {
+  gap: 4px;
+}
+
+.saved-margin-rail.is-ultra-compact .saved-margin-note {
+  padding: 4px 9px !important;
+  border-radius: 8px !important;
+  font-size: 0.73rem !important;
+  line-height: 1.24 !important;
+}
+
+.saved-margin-rail.is-ultra-compact .saved-margin-word {
+  font-size: 0.78rem !important;
+  margin-bottom: 1px !important;
+}
+
+.saved-margin-rail.is-ultra-compact .saved-margin-meaning {
+  -webkit-line-clamp: 1 !important;
+}
+
+/* Cross-highlight link between underlined word and its margin card */
+.saved-word-underline.is-linked-hover {
+  background: rgba(133, 205, 164, 0.34);
+  border-bottom-color: #7ee2a8;
+  box-shadow: 0 0 0 2px rgba(126, 226, 168, 0.35);
+}
+
+.saved-margin-rail .saved-margin-note.is-linked-hover {
+  z-index: 25;
+  background: #1f2b24 !important;
+  border-color: #8fd9ae !important;
+  box-shadow: 0 0 0 2px rgba(143, 217, 174, 0.35), 0 6px 18px rgba(0, 0, 0, 0.35) !important;
+  transform: translateX(-2px);
+}
+
+@media (max-width: 980px) {
+  .saved-margin-rail,
+  html[dir="rtl"] .saved-margin-rail {
+    left: auto;
+    right: 8px;
+    top: 8px;
+    bottom: 8px;
+    width: min(216px, 66vw);
+  }
+}
+
+/* ==========================================================================
+   PAGE TASHKIL (DIACRITICS) OVERLAY
+   ========================================================================== */
+.page-tashkil-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+/* Match exact PDF canvas filters across all themes so paper blends seamlessly */
+body.dark-mode .page-tashkil-layer {
+  filter: invert(0.88) hue-rotate(180deg) contrast(0.95);
+}
+body.dim-mode .page-tashkil-layer {
+  filter: invert(0.84) sepia(0.18) hue-rotate(180deg) brightness(0.92) contrast(0.9);
+}
+body[data-theme="sepia"] .page-tashkil-layer {
+  filter: sepia(0.28) brightness(0.97) contrast(0.96);
+}
+body.navy-mode .page-tashkil-layer {
+  filter: invert(0.86) hue-rotate(195deg) brightness(0.92) contrast(0.93);
+}
+
+.tashkil-line {
+  position: absolute;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.22em;
+  padding: 0 2px;
+  direction: rtl;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+  background: var(--tashkil-paper, #ffffff);
+  color: #111111;
+  font-family: "Amiri", "Noto Naskh Arabic", "Scheherazade New", serif;
+  font-weight: 500;
+  line-height: 1.15;
+  border-radius: 2px;
+  overflow: visible;
+}
+
+.tashkil-line.is-short {
+  justify-content: flex-start;
+  gap: 0.32em;
+}
+
+.tashkil-line.is-ltr {
+  direction: ltr;
+}
+
+.tashkil-word {
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+#tashkilToggleButton.is-loading {
+  opacity: 0.78;
+  cursor: progress;
+}

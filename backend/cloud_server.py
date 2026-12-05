@@ -45,7 +45,7 @@ MAX_IMAGE = 5 * MIB
 MAX_CROP = 3 * MIB
 MAX_PIXELS = 12_000_000
 MAX_TEXT = 20_000
-MAX_OUTPUT = 4096
+MAX_OUTPUT = 8192
 ROUTES = {
     ('GET', '/api/config'), ('GET', '/api/ocr/providers/status'),
     ('POST', '/api/ocr/page-image'), ('POST', '/api/ocr/reread-image'),
@@ -99,7 +99,7 @@ class Settings:
         if not allowed:
             raise RuntimeError('Set MUTALAAH_ALLOWED_USER_IDS to one or more invited Supabase Auth user UUIDs')
         provider = os.environ.get('MUTALAAH_CLOUD_OCR_PROVIDER','google_vision')
-        if provider not in {'google_vision','google_document_ai'}:
+        if provider not in {'surya','google_vision','google_document_ai'}:
             raise RuntimeError('Unsupported server OCR provider')
         model = (os.environ.get('OPENAI_MODEL') or 'gpt-4.1-mini').strip()
         if not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}', model):
@@ -329,10 +329,10 @@ def sanitize_ai(body: AiBody):
         raise HTTPException(413,'AI text must be between 1 and 20,000 characters.')
     config=body.generation_config
     try:
-        n=int(config.get('maxOutputTokens',2048)); temp=float(config.get('temperature',0.2))
+        n=int(config.get('max_completion_tokens') or config.get('maxOutputTokens') or 2048); temp=float(config.get('temperature',1))
         if not math.isfinite(temp): raise ValueError
     except (ValueError,TypeError,OverflowError): raise HTTPException(400,'Invalid AI options.') from None
-    output={'maxOutputTokens':max(1,min(MAX_OUTPUT,n)), 'temperature':max(0,min(1,temp)), 'candidateCount':1}
+    output={'maxOutputTokens':max(1,min(MAX_OUTPUT,n)), 'temperature':1, 'candidateCount':1}
     if config.get('responseMimeType')=='application/json': output['responseMimeType']='application/json'
     return {'contents':[{'role':'user','parts':sanitized}],'generationConfig':output}
 
@@ -342,7 +342,7 @@ _CLOUD_CONN_LOCK=threading.Lock()
 _CLOUD_CONN_POOL=[]
 _CLOUD_REASONING_RE=re.compile(r'^(?:gpt-5|o1|o3|o4)(?:$|[-_])',re.IGNORECASE)
 
-def _cloud_post_openai(url,body_bytes,api_key,timeout=24):
+def _cloud_post_openai(url,body_bytes,api_key,timeout=65):
     parsed=urlsplit(url)
     host=parsed.hostname or 'api.openai.com'
     port=parsed.port or 443
@@ -406,20 +406,20 @@ def call_ai(settings,payload):
         'model':model,
         'messages':[{'role':'user','content':content_blocks[0]['text'] if len(content_blocks)==1 and content_blocks[0]['type']=='text' else content_blocks}],
     }
+    body['temperature']=1
     if is_reasoning:
         body['reasoning_effort']='minimal'
         body['max_completion_tokens']=max(max_out,500)
     else:
-        body['temperature']=float(gen.get('temperature',0.2))
         body['max_completion_tokens']=max_out
     if gen.get('responseMimeType')=='application/json':
         body['response_format']={'type':'json_object'}
     encoded=json.dumps(body,separators=(',',':')).encode()
     if url.lower().startswith('https://'):
-        raw=_cloud_post_openai(url,encoded,settings.ai_key,timeout=24)
+        raw=_cloud_post_openai(url,encoded,settings.ai_key,timeout=65)
     else:
         request=UrlRequest(url,data=encoded,headers={'Content-Type':'application/json','Authorization':f'Bearer {settings.ai_key}'},method='POST')
-        with urlopen(request,timeout=24) as response:
+        with urlopen(request,timeout=65) as response:
             raw=response.read(2*MIB+1)
     if len(raw)>2*MIB: raise RuntimeError('upstream response too large')
     result=json.loads(raw)
@@ -534,7 +534,7 @@ def create_app(settings=None, *, verifier=None, ocr_service=None, ai_call=call_a
         try: raw=await image.read(MAX_CROP+1)
         finally: await image.close()
         clean,_,_=await asyncio.to_thread(checked_image,raw,MAX_CROP)
-        result=await generate(request.state.user_id,{'contents':[{'role':'user','parts':[{'inline_data':{'mime_type':'image/png','data':base64.b64encode(clean).decode('ascii')}},{'text':'Transcribe exactly the single Arabic word in this crop, preserving visible diacritics. Return only the word.'}]}],'generationConfig':{'temperature':0,'maxOutputTokens':128,'candidateCount':1}})
+        result=await generate(request.state.user_id,{'contents':[{'role':'user','parts':[{'inline_data':{'mime_type':'image/png','data':base64.b64encode(clean).decode('ascii')}},{'text':'Transcribe exactly the single Arabic word in this crop, preserving visible diacritics. Return only the word.'}]}],'generationConfig':{'temperature':1,'maxOutputTokens':128,'candidateCount':1}})
         text=result.get('candidates',[{}])[0].get('content',{}).get('parts',[{}])[0].get('text','').strip()
         if not text or len(text)>150 or not re.fullmatch(r'[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\s]+',text): raise HTTPException(422,'The selected word could not be recognized.')
         return {'text':re.sub(r'\s+','',text),'provider':'Mutalaah AI'}
