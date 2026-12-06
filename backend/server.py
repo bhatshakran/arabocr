@@ -29,7 +29,7 @@ import numpy as np
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from page_ocr import (
     PageOcrError,
@@ -81,11 +81,7 @@ OPENAI_CHAT_URL = (
     os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     + "/chat/completions"
 )
-DEFAULT_OPENAI_MODEL = (
-    os.environ.get("OPENAI_MODEL")
-    or os.environ.get("CAPTIONREADER_OPENAI_MODEL")
-    or "gpt-4.1-mini"
-).strip()
+DEFAULT_OPENAI_MODEL = "gpt-4.1-mini"
 # Legacy aliases kept so existing imports/references continue to work seamlessly.
 GEMINI_API_KEY = OPENAI_API_KEY
 DEFAULT_GEMINI_MODEL = DEFAULT_OPENAI_MODEL
@@ -785,11 +781,8 @@ def _clean_recognized_arabic(value: str) -> str:
     return best
 
 
-def _resolve_openai_model(model: str | None) -> str:
-    candidate = (model or "").strip()
-    if not candidate or candidate.lower().startswith(("gemini", "gemma")):
-        return DEFAULT_OPENAI_MODEL
-    return candidate
+def _resolve_openai_model(_model: str | None) -> str:
+    return DEFAULT_OPENAI_MODEL
 
 
 def _convert_contents_to_openai_messages(
@@ -1006,7 +999,7 @@ async def gemini_generate(request: GeminiGenerateRequest) -> JSONResponse:
             model=model,
             messages=messages,
             generation_config=request.generation_config or {},
-            timeout=90.0,
+            timeout=180.0,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"OpenAI request failed: {exc}") from exc
@@ -1069,6 +1062,16 @@ async def open_pdf(pdf: UploadFile = File(...)) -> JSONResponse:
     )
     with _sessions_lock:
         _sessions[session_id] = session
+    try:
+        await asyncio.to_thread(
+            page_ocr_service.record_pdf_metadata,
+            pdf_hash,
+            original_name,
+            title,
+            len(page_sizes),
+        )
+    except Exception:
+        pass
 
     return JSONResponse(
         {
@@ -1484,8 +1487,113 @@ async def close_pdf(session_id: str) -> dict[str, bool]:
     return {"ok": True}
 
 
+
+@app.get("/api/admin/cache/summary")
+async def admin_cache_summary() -> JSONResponse:
+    with _sessions_lock:
+        session_meta = {
+            s.pdf_hash: {
+                "filename": s.filename,
+                "title": s.title,
+                "pageCount": len(s.page_sizes),
+            }
+            for s in _sessions.values()
+        }
+        active_sessions = [
+            {
+                "sessionId": s.session_id,
+                "filename": s.filename,
+                "title": s.title,
+                "pdfHash": s.pdf_hash,
+                "pageCount": len(s.page_sizes),
+            }
+            for s in _sessions.values()
+        ]
+    with _AI_RESPONSE_CACHE_LOCK:
+        ai_mem_count = len(_AI_RESPONSE_CACHE)
+    with _ocr_cache_lock:
+        tap_ocr_mem_count = len(_ocr_cache)
+
+    summary = await asyncio.to_thread(page_ocr_service.list_cache_directory, session_meta)
+    summary["activeSessions"] = active_sessions
+    summary["memoryCaches"] = {
+        "aiResponses": ai_mem_count,
+        "tapOcrCrops": tap_ocr_mem_count,
+    }
+    return JSONResponse(summary, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/admin/cache/page")
+async def admin_cache_page(
+    pdf_hash: str,
+    page_number: int,
+    provider: str | None = None,
+    provider_version: str | None = None,
+    render_scale: float | None = None,
+) -> JSONResponse:
+    detail = await asyncio.to_thread(
+        page_ocr_service.get_cached_page_detail,
+        pdf_hash=pdf_hash,
+        page_number=page_number,
+        provider=provider,
+        provider_version=provider_version,
+        render_scale=render_scale,
+    )
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Cached OCR page was not found.")
+    return JSONResponse(detail, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/admin/cache/search")
+async def admin_cache_search(q: str = "", limit: int = 80) -> JSONResponse:
+    clean_q = str(q or "").strip()
+    if not clean_q:
+        return JSONResponse({"ok": True, "query": "", "results": []}, headers={"Cache-Control": "no-store"})
+    results = await asyncio.to_thread(page_ocr_service.search_cache, clean_q, min(200, max(1, int(limit))))
+    return JSONResponse({"ok": True, "query": clean_q, "results": results}, headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/admin/cache/page")
+async def admin_cache_delete_page(
+    pdf_hash: str,
+    page_number: int,
+    provider: str | None = None,
+    provider_version: str | None = None,
+    render_scale: float | None = None,
+) -> JSONResponse:
+    deleted = await asyncio.to_thread(
+        page_ocr_service.delete_cached_page,
+        pdf_hash=pdf_hash,
+        page_number=page_number,
+        provider=provider,
+        provider_version=provider_version,
+        render_scale=render_scale,
+    )
+    return JSONResponse({"ok": True, "deleted": deleted}, headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/admin/cache/pdf/{pdf_hash}")
+async def admin_cache_delete_pdf(pdf_hash: str) -> JSONResponse:
+    deleted = await asyncio.to_thread(page_ocr_service.delete_cached_pdf, pdf_hash)
+    return JSONResponse({"ok": True, "deleted": deleted}, headers={"Cache-Control": "no-store"})
+
+
 # Static files are optional. Tauri and Capacitor normally serve the frontend themselves.
 FRONTEND_DIR = Path(os.environ.get("MUTALAAH_FRONTEND_DIR") or APP_DIR).expanduser().resolve()
+
+
+@app.get("/feed")
+@app.get("/feed/")
+async def serve_cache_directory_page() -> Response:
+    feed_file = FRONTEND_DIR / "feed.html"
+    if not feed_file.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="feed.html was not found in the frontend directory.",
+        )
+    return FileResponse(feed_file, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
 if os.environ.get("MUTALAAH_API_ONLY", "0") != "1" and (FRONTEND_DIR / "index.html").is_file():
     app.mount("/", SafeStaticFiles(directory=FRONTEND_DIR, html=True), name="mutalaah")
 

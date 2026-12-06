@@ -6,10 +6,7 @@ const OPENAI_CHAT_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const AI_PERSISTENT_CACHE_KEY = "mutalaah.aiLookupCache.v1";
 const AI_PERSISTENT_CACHE_MAX = 400;
 
-const FALLBACK_MODELS = [
-  "gpt-4.1-mini",
-  "gpt-4o-mini",
-];
+const FALLBACK_MODELS = [];
 
 const REASONING_MODEL_RE = /^(?:gpt-5|o1|o3|o4)(?:$|[-_])/i;
 
@@ -17,12 +14,8 @@ export function isReasoningModel(model) {
   return REASONING_MODEL_RE.test(String(model || "").trim());
 }
 
-export function normalizeAiModel(model) {
-  const candidate = String(model || "").trim();
-  if (!candidate || /^(?:gemini|gemma)/i.test(candidate)) {
-    return DEFAULT_OPENAI_MODEL;
-  }
-  return candidate;
+export function normalizeAiModel(_model) {
+  return DEFAULT_OPENAI_MODEL;
 }
 
 function readPersistentAiCache() {
@@ -80,14 +73,12 @@ async function callOpenAiTextOrVision({
   temperature = 1,
   maxOutputTokens = 650,
   jsonMode = true,
-  allowFallbackModels = true,
+  allowFallbackModels = false,
   requestTag = "",
   signal,
 }) {
   const normalizedModel = normalizeAiModel(model);
-  const modelsToTry = (isPublicWeb() || !allowFallbackModels)
-    ? [normalizedModel]
-    : [...new Set([normalizedModel, ...FALLBACK_MODELS])];
+  const modelsToTry = [normalizedModel];
   const hasBrowserKey = Boolean(String(apiKey || "").trim());
   const cleanImage = String(imageBase64 || "").replace(/^data:image\/[a-z+.-]+;base64,/i, "");
   let lastError = null;
@@ -1046,6 +1037,7 @@ export async function translatePageWordsWithAI({
   apiKey = "",
   model = DEFAULT_GEMINI_MODEL,
   requestTag = "page-half",
+  maxOutputTokens = 16000,
   signal,
 }) {
   const inputLines = Array.isArray(lines)
@@ -1071,11 +1063,11 @@ export async function translatePageWordsWithAI({
   const indexedWords = uniqueWords.map((w, idx) => [idx, w]);
 
   const wordSchema = needSeparateTranslation
-    ? `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","fm":"form","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","t":"short ${targetLanguage} translation","tn":"tense","gd":"gender","nm":"number","pa":"الماضي","ps":"المضارع","im":"الأمر","vn":"المصدر","sg":"المفرد","du":"المثنى","pl":"الجمع","df":"المعرّف"}`
-    : `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","fm":"form","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","tn":"tense","gd":"gender","nm":"number","pa":"الماضي","ps":"المضارع","im":"الأمر","vn":"المصدر","sg":"المفرد","du":"المثنى","pl":"الجمع","df":"المعرّف"}`;
+    ? `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","t":"short ${targetLanguage} translation","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`
+    : `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`;
 
   const prompt = `You are a specialist in ${sourceLanguage} contextual lexicography and Arabic morphology (الصرف والنحو).
-Read the passage for context, then return a contextual glossary + morphology entry for EVERY [index, word] pair in Target Words.
+Read the passage for context, then return a compact contextual glossary entry for EVERY [index, word] pair in Target Words.
 Use the string index ("0", "1", "2", ...) as the JSON key inside "words". Do NOT skip any index.
 
 Passage:
@@ -1086,18 +1078,18 @@ ${JSON.stringify(indexedWords)}
 
 Value format: ${wordSchema}
 Rules:
-- EVERY verb MUST include "r", "pt", "tn", "pa" (الماضي), "ps" (المضارع), "im" (الأمر), "vn" (المصدر) with harakat.
-- EVERY noun/adjective MUST include "r", "gd", "nm", "sg" (المفرد), "du" (المثنى), "pl" (الجمع), "df" (المعرّف) with harakat when applicable.
+- For verbs include "r", "pt", "pa" (الماضي), "ps" (المضارع), "vn" (المصدر) with harakat; omit "pl".
+- For nouns/adjectives include "r", "pl" (الجمع) when applicable; omit "pa", "ps", "vn".
 - Keep "m"${needSeparateTranslation ? ' and "t"' : ""} concise (2-6 words) and accurate to the passage context.
-- Omit inapplicable keys (e.g. omit verb keys on nouns, omit noun keys on verbs, omit "r" on particles).
+- Omit inapplicable or empty keys.
 Return ONLY minified valid RFC-8259 JSON: {"words":{"0":{...},"1":{...}}}`;
 
   const { text: raw } = await callOpenAiTextOrVision({
     prompt,
     apiKey,
-    model,
+    model: DEFAULT_OPENAI_MODEL,
     temperature: 1,
-    maxOutputTokens: 14000,
+    maxOutputTokens,
     jsonMode: true,
     allowFallbackModels: false,
     requestTag,

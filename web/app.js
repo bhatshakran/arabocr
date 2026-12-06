@@ -166,6 +166,11 @@ const state = {
   ocrLanguage: "ara+eng",
   nuqtaModel: DEFAULT_NUQTA_MODEL,
   pauseOnLookup: true,
+  autoPrefetchNextPages: false,
+  nextPagesPrefetchTimer: null,
+  nextPagesPrefetchRunning: false,
+  nextPagesPrefetchController: null,
+  nextPagesPrefetchAttempted: new Set(),
   geminiModel: DEFAULT_GEMINI_MODEL,
   geminiApiKey: "",
   geminiConfigured: false,
@@ -336,6 +341,8 @@ const els = {
   testGeminiButton: document.querySelector("#testGeminiButton"),
   geminiStatus: document.querySelector("#geminiStatus"),
   pauseOnLookupToggle: document.querySelector("#pauseOnLookupToggle"),
+  prefetchNext5Toggle: document.querySelector("#prefetchNext5Toggle"),
+  prefetchNext5Status: document.querySelector("#prefetchNext5Status"),
   dictionaryPanel: document.querySelector("#dictionaryPanel"),
   closeDictionaryButton: document.querySelector("#closeDictionaryButton"),
   dictionarySummary: document.querySelector("#dictionarySummary"),
@@ -821,6 +828,39 @@ async function openPdfWithLocalServer() {
   return payload;
 }
 
+let serverPdfReopenPromise = null;
+async function reopenExpiredServerPdfSession(staleSessionId) {
+  if (!state.pdfFile || state.pdfBackend !== "server") return false;
+  if (state.serverPdfSession && state.serverPdfSession !== staleSessionId) return true;
+  if (serverPdfReopenPromise) return serverPdfReopenPromise;
+
+  serverPdfReopenPromise = (async () => {
+    try {
+      if (!await localPdfServerReady(1500)) return false;
+      const formData = new FormData();
+      formData.append("pdf", state.pdfFile, state.pdfFile.name);
+      const response = await apiFetch(`${PDF_SERVER_API}/open`, {
+        method: "POST",
+        body: formData,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.sessionId || !Array.isArray(payload.pageSizes) || !payload.pageSizes.length) {
+        return false;
+      }
+      state.serverPdfSession = payload.sessionId;
+      state.serverPdfHash = payload.pdfHash || state.serverPdfHash;
+      state.serverPageSizes = payload.pageSizes;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      serverPdfReopenPromise = null;
+    }
+  })();
+
+  return serverPdfReopenPromise;
+}
+
 async function openPdfWithPdfJs() {
   const pdfjs = await loadPdfJs();
   const pdfData = new Uint8Array(await state.pdfFile.arrayBuffer());
@@ -918,15 +958,9 @@ async function loadServerConfig() {
     const config = await response.json().catch(() => ({}));
     state.geminiConfigured = config.openaiConfigured === true || config.aiConfigured === true || config.geminiConfigured === true;
     state.geminiConfigLoaded = true;
-    const serverModel = String(config.openaiModel || config.aiModel || config.geminiModel || "").trim();
-    if (serverModel && !/^(?:gemini|gemma)/i.test(serverModel)) {
-      state.geminiModel = serverModel;
-      storageSet("captionReader.geminiModel", state.geminiModel);
-    }
-    if (config.geminiModel && !storageGet("captionReader.geminiModel", "")) {
-      state.geminiModel = String(config.geminiModel).trim();
-      if (els.geminiModelInput) els.geminiModelInput.value = state.geminiModel;
-    }
+    state.geminiModel = DEFAULT_GEMINI_MODEL;
+    storageSet("captionReader.geminiModel", state.geminiModel);
+    if (els.geminiModelInput) els.geminiModelInput.value = state.geminiModel;
     updateGeminiOptionState();
     if (state.geminiConfigured && !state.geminiApiKey && els.geminiStatus) {
       els.geminiStatus.textContent = "Mutalaah AI is configured";
@@ -1400,6 +1434,7 @@ async function startSession({ fromLibrary = false, autoScanFirstPage = !fromLibr
     state.pageBundleRequests.clear();
     state.pageHalfTriggered.clear();
     state.inFlightWordLookups.clear();
+    stopNextPagesPrefetch({ clearAttempted: true });
     releaseObjectUrls();
 
     state.pdfUrl = URL.createObjectURL(state.pdfFile);
@@ -1458,6 +1493,9 @@ function goToPdfPage(pageNumber) {
     state.tashkilTimer = null;
     state.tashkilTargetPage = target;
     void ensurePageTashkil(target, wrapper);
+  }
+  if (state.autoPrefetchNextPages) {
+    scheduleNextPagesPrefetch(target);
   }
 }
 
@@ -1589,6 +1627,9 @@ async function loadPdfDocument({ autoScanFirstPage = false } = {}) {
     } else if (initialTargetPage <= 1 && (state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) {
       void prefetchPageWordMaps(1);
     }
+    if (state.autoPrefetchNextPages) {
+      scheduleNextPagesPrefetch(initialTargetPage || 1, { delayMs: 600 });
+    }
     showToast(state.preparedBook ? "Prepared book ready · word selection is available offline." : "Document ready.", { duration: 2200 });
     return;
   }
@@ -1705,6 +1746,9 @@ function syncActivePageFromViewport({ triggerPrefetch = true, immediatePrefetch 
   if (pageChanged) {
     scheduleProgressSave();
     window.requestAnimationFrame(() => pruneRenderedPages(page));
+    if (state.autoPrefetchNextPages) {
+      scheduleNextPagesPrefetch(page);
+    }
   }
 
   if ((state.lookupMode || state.sentenceMode) && pageOcrModeEnabled()) {
@@ -2751,6 +2795,7 @@ function resetPageWordMaps() {
   state.pageBundleRequests.clear();
   state.pageHalfTriggered.clear();
   state.inFlightWordLookups.clear();
+  stopNextPagesPrefetch({ clearAttempted: true });
   document.querySelectorAll(".page-ocr-word-layer, .page-word-map-status, .page-tashkil-layer").forEach((element) => element.remove());
   document.querySelectorAll(".pdf-page").forEach((page) => {
     delete page.dataset.pageOcr;
@@ -2959,8 +3004,8 @@ async function renderPdfJsPageForOcr(pageNumber, scale = 3) {
 async function requestPageWordMap(pageNumber, { force = false } = {}) {
   if (state.preparedBook) throw new Error("Prepared books never request page OCR.");
   if (state.serverPdfSession) {
-    return apiFetch(
-      `${PDF_SERVER_API}/${encodeURIComponent(state.serverPdfSession)}/page/${pageNumber}/word-map`,
+    const sendWordMapReq = (sessionId) => apiFetch(
+      `${PDF_SERVER_API}/${encodeURIComponent(sessionId)}/page/${pageNumber}/word-map`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2973,6 +3018,12 @@ async function requestPageWordMap(pageNumber, { force = false } = {}) {
         }),
       },
     );
+    const sessionUsed = state.serverPdfSession;
+    const response = await sendWordMapReq(sessionUsed);
+    if (response.status === 404 && await reopenExpiredServerPdfSession(sessionUsed)) {
+      return sendWordMapReq(state.serverPdfSession);
+    }
+    return response;
   }
 
   if (state.pdfBackend !== "pdfjs" || !state.pdfDocument) {
@@ -2993,7 +3044,7 @@ async function requestPageWordMap(pageNumber, { force = false } = {}) {
   return apiFetch("/api/ocr/page-image", { method: "POST", body: form });
 }
 
-async function ensurePageWordMap(pageNumber, wrapper = getPageWrapper(pageNumber), { force = false, silent = false } = {}) {
+async function ensurePageWordMap(pageNumber, wrapper = getPageWrapper(pageNumber), { force = false, silent = false, skipCanvasRender = false } = {}) {
   // This branch runs before every provider/cache selection. Even a force request cannot
   // spend OCR credits on a prepared book. Missing maps fail closed, not to cloud OCR.
   if (state.preparedBook) {
@@ -3037,10 +3088,10 @@ async function ensurePageWordMap(pageNumber, wrapper = getPageWrapper(pageNumber
     state.pageWordMaps.set(pageNumber, payload);
     if (payload.text) state.pageText.set(pageNumber, String(payload.text).replace(/\s+/g, " ").trim());
     const targetWrapper = getPageWrapper(pageNumber) || wrapper;
-    if (targetWrapper && targetWrapper.dataset.rendered !== "true") {
-      void renderPdfPage(pageNumber, targetWrapper);
-    } else {
+    if (targetWrapper && targetWrapper.dataset.rendered === "true") {
       renderPageWordMapLayer(pageNumber, payload, targetWrapper);
+    } else if (targetWrapper && !skipCanvasRender) {
+      void renderPdfPage(pageNumber, targetWrapper);
     }
     return payload;
   })();
@@ -3300,19 +3351,26 @@ async function renderServerPdfPage(pageNumber, wrapper) {
   const viewportHeight = pageSize.height * cssScale;
   const outputScale = Math.min(window.devicePixelRatio || 1, 1.75);
   const renderScale = Math.min(4, Math.max(0.25, cssScale * outputScale));
-  const baseUrl = `${PDF_SERVER_API}/${encodeURIComponent(state.serverPdfSession)}/page/${pageNumber}`;
-
   wrapper.style.width = `${viewportWidth}px`;
   wrapper.style.height = `${viewportHeight}px`;
   wrapper.style.aspectRatio = "auto";
   wrapper.style.marginInline = "auto";
 
-  const imagePromise = apiFetch(`${baseUrl}?scale=${encodeURIComponent(renderScale.toFixed(3))}`, { cache: "force-cache" });
-  const textPromise = apiFetch(`${baseUrl}/text`, { cache: "force-cache" })
-    .then(async (response) => (response.ok ? response.json() : { text: "", words: [] }))
-    .catch(() => ({ text: "", words: [] }));
+  const fetchPageResources = async (sessionId) => {
+    const baseUrl = `${PDF_SERVER_API}/${encodeURIComponent(sessionId)}/page/${pageNumber}`;
+    const imagePromise = apiFetch(`${baseUrl}?scale=${encodeURIComponent(renderScale.toFixed(3))}`, { cache: "force-cache" });
+    const textPromise = apiFetch(`${baseUrl}/text`, { cache: "force-cache" })
+      .then(async (response) => (response.ok ? response.json() : { text: "", words: [] }))
+      .catch(() => ({ text: "", words: [] }));
+    return Promise.all([imagePromise, textPromise]);
+  };
 
-  const [imageResponse, textData] = await Promise.all([imagePromise, textPromise]);
+  let sessionUsed = state.serverPdfSession;
+  let [imageResponse, textData] = await fetchPageResources(sessionUsed);
+  if (imageResponse.status === 404 && await reopenExpiredServerPdfSession(sessionUsed)) {
+    sessionUsed = state.serverPdfSession;
+    [imageResponse, textData] = await fetchPageResources(sessionUsed);
+  }
   if (!imageResponse.ok) {
     const payload = await imageResponse.json().catch(() => ({}));
     throw new Error(payload.detail || `The local renderer returned ${imageResponse.status}.`);
@@ -4904,6 +4962,283 @@ function triggerSplitPageGlossaryPrefetch(pageNumber, { excludeWord = "", wrappe
   state.pageBundleRequests.set(glossaryId, tracker);
   return tracker;
 }
+
+function setPrefetchNext5Status(message = "", kind = "info") {
+  const el = els.prefetchNext5Status;
+  if (!el) return;
+  el.textContent = message;
+  el.dataset.kind = kind;
+  el.classList.toggle("is-hidden", !message);
+}
+
+function stopNextPagesPrefetch({ clearAttempted = false } = {}) {
+  clearTimeout(state.nextPagesPrefetchTimer);
+  state.nextPagesPrefetchTimer = null;
+  if (state.nextPagesPrefetchController) {
+    try {
+      state.nextPagesPrefetchController.abort();
+    } catch {
+      // Ignore abort errors
+    }
+    state.nextPagesPrefetchController = null;
+  }
+  state.nextPagesPrefetchRunning = false;
+  if (clearAttempted) {
+    state.nextPagesPrefetchAttempted.clear();
+  }
+  setPrefetchNext5Status("");
+}
+
+async function ensurePageWordsAvailableForPreload(pageNumber) {
+  const num = Number(pageNumber);
+  const wrapper = getPageWrapper(num);
+
+  // 1. Extract/download the page word map first when Page OCR mode is enabled
+  if (pageOcrModeEnabled() && !state.pageWordMaps.has(num)) {
+    try {
+      await ensurePageWordMap(num, wrapper, { silent: true, skipCanvasRender: true });
+    } catch (err) {
+      console.warn(`[Mutalaah] Preload word-map failed for page ${num}:`, err);
+    }
+  }
+
+  // 2. If page OCR didn't produce words (e.g. pdf_text mode or OCR unavailable), read embedded PDF text directly
+  const wm = state.pageWordMaps.get(num);
+  if (Array.isArray(wm?.words) && wm.words.length) return;
+  if (state.pageText.get(num)?.trim()) return;
+
+  if (state.pdfBackend === "server" && state.serverPdfSession) {
+    try {
+      const fetchText = (sid) => apiFetch(`${PDF_SERVER_API}/${encodeURIComponent(sid)}/page/${num}/text`, { cache: "force-cache" });
+      const sidUsed = state.serverPdfSession;
+      let resp = await fetchText(sidUsed);
+      if (resp.status === 404 && await reopenExpiredServerPdfSession(sidUsed)) {
+        resp = await fetchText(state.serverPdfSession);
+      }
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        const txt = String(data?.text || "").replace(/\s+/g, " ").trim();
+        if (txt) state.pageText.set(num, txt);
+      }
+    } catch {
+      // Ignore background text extraction error
+    }
+  } else if (state.pdfBackend === "pdfjs" && state.pdfDocument) {
+    try {
+      const page = await state.pdfDocument.getPage(num);
+      const tc = await page.getTextContent();
+      const txt = (tc?.items || []).map((it) => String(it?.str || "")).join(" ").replace(/\s+/g, " ").trim();
+      if (txt) state.pageText.set(num, txt);
+    } catch {
+      // Ignore background text extraction error
+    }
+  }
+}
+
+async function preloadSinglePageMeanings(pageNumber, { signal, generation } = {}) {
+  const num = Number(pageNumber);
+  const targetLanguage = state.translationLanguage || "English";
+  const glossaryId = makePageGlossaryId(num, targetLanguage);
+
+  // Step 1: Always ensure the word map (or embedded text) is extracted first
+  await ensurePageWordsAvailableForPreload(num);
+  if (signal?.aborted || !state.autoPrefetchNextPages || generation !== state.wordMapGeneration) {
+    return { status: "aborted" };
+  }
+
+  // Step 2: Check if meanings for this page are already cached in memory or IndexedDB
+  const cached = await getCachedPageGlossary(num, targetLanguage);
+  if (signal?.aborted || !state.autoPrefetchNextPages || generation !== state.wordMapGeneration) {
+    return { status: "aborted" };
+  }
+  if (cached?.complete || (cached?.half1Done && cached?.half2Done)) {
+    state.pageHalfTriggered.add(`${glossaryId}:h1`);
+    state.pageHalfTriggered.add(`${glossaryId}:h2`);
+    return { status: "cached" };
+  }
+
+  // If another request for this page is already in flight (e.g. user clicked a word on it), await it instead of duplicating
+  const existingReq = state.pageBundleRequests.get(glossaryId);
+  if (existingReq?.allPromise) {
+    await existingReq.allPromise.catch(() => {});
+    return { status: "joined" };
+  }
+
+  const hasAi = Boolean(state.geminiApiKey || state.geminiConfigured);
+  if (!hasAi) return { status: "no-ai" };
+
+  const targetWrapper = getPageWrapper(num);
+  const rawLines = extractPageGlossaryLines(num, targetWrapper);
+  const targetWords = extractClickablePageWords(num, targetWrapper, {
+    targetLanguage,
+    existingWordsMap: cached?.words || null,
+    maxWords: 240,
+  });
+
+  if (!targetWords.length) {
+    await mergeWordsIntoPageGlossary(num, {}, targetLanguage, { markComplete: true });
+    state.pageHalfTriggered.add(`${glossaryId}:h1`);
+    state.pageHalfTriggered.add(`${glossaryId}:h2`);
+    return { status: "empty" };
+  }
+
+  // Lock both half latches and expose an in-flight tracker so any word click on this page
+  // seamlessly awaits this exact single preload request (0 duplicate calls)
+  state.pageHalfTriggered.add(`${glossaryId}:h1`);
+  state.pageHalfTriggered.add(`${glossaryId}:h2`);
+  const pageKeys = new Set();
+  addWordKeysToSet(pageKeys, targetWords);
+
+  const reqPromise = (async () => {
+    const wordsMap = await translatePageWordsWithAI({
+      lines: rawLines,
+      targetWords,
+      targetLanguage,
+      sourceLanguage: state.documentLanguage || "Arabic",
+      apiKey: state.geminiApiKey,
+      model: state.geminiModel,
+      requestTag: `p${num}-preload`,
+      maxOutputTokens: 16000,
+      signal,
+    });
+    if (signal?.aborted || generation !== state.wordMapGeneration) {
+      return { count: 0, ok: false };
+    }
+    const count = Object.keys(wordsMap || {}).length;
+    if (count > 0) {
+      await mergeWordsIntoPageGlossary(num, wordsMap, targetLanguage, {
+        preserveExisting: true,
+        markComplete: true,
+      });
+      console.info(`[Mutalaah] Auto-preloaded page ${num} (${count} keys for ${targetWords.length} words, 1 request).`);
+      return { count, ok: true };
+    }
+    return { count: 0, ok: false };
+  })();
+
+  const safeAll = reqPromise
+    .catch((err) => {
+      if (err?.name !== "AbortError") {
+        console.warn(`[Mutalaah] Auto-preload failed for page ${num}:`, err);
+      }
+      return { count: 0, ok: false };
+    })
+    .finally(() => {
+      if (state.pageBundleRequests.get(glossaryId)?.allPromise === safeAll) {
+        state.pageBundleRequests.delete(glossaryId);
+      }
+    });
+
+  state.pageBundleRequests.set(glossaryId, {
+    half1Keys: pageKeys,
+    half2Keys: new Set(),
+    half1Promise: safeAll,
+    half2Promise: Promise.resolve({ count: 0, ok: true }),
+    allPromise: safeAll,
+  });
+
+  const result = await safeAll;
+  if (!result.ok) {
+    // Release latches if aborted/failed so clicking a word on this page later can still fetch it
+    state.pageHalfTriggered.delete(`${glossaryId}:h1`);
+    state.pageHalfTriggered.delete(`${glossaryId}:h2`);
+  }
+  return { status: result.ok ? "fetched" : "failed", count: result.count || 0 };
+}
+
+function scheduleNextPagesPrefetch(anchorPage = state.currentPage || 1, { immediate = false, delayMs = 450 } = {}) {
+  if (!state.autoPrefetchNextPages || state.preparedBook || !state.pdfBackend) return;
+  if (els.readerScreen?.classList.contains("is-hidden")) return;
+
+  clearTimeout(state.nextPagesPrefetchTimer);
+  if (state.nextPagesPrefetchRunning) return;
+
+  const wait = immediate ? 0 : delayMs;
+  state.nextPagesPrefetchTimer = window.setTimeout(() => {
+    state.nextPagesPrefetchTimer = null;
+    void runNextPagesPrefetchLoop();
+  }, wait);
+}
+
+async function runNextPagesPrefetchLoop() {
+  if (state.nextPagesPrefetchRunning) return;
+  if (!state.autoPrefetchNextPages || state.preparedBook || !state.pdfBackend) return;
+  if (els.readerScreen?.classList.contains("is-hidden")) return;
+
+  const generation = state.wordMapGeneration;
+  const controller = new AbortController();
+  state.nextPagesPrefetchController = controller;
+  state.nextPagesPrefetchRunning = true;
+
+  try {
+    while (state.autoPrefetchNextPages && generation === state.wordMapGeneration && !controller.signal.aborted) {
+      if (els.readerScreen?.classList.contains("is-hidden")) break;
+      const pageCount = getPdfPageCount();
+      if (pageCount <= 1) break;
+
+      const basePage = clampNumber(Number(state.currentPage || 1), 1, pageCount);
+      const startPage = basePage + 1;
+      const endPage = Math.min(pageCount, basePage + 5);
+      if (startPage > endPage) {
+        setPrefetchNext5Status("");
+        break;
+      }
+
+      const bookKey = getCurrentBookKey();
+      const lang = state.translationLanguage || "English";
+      let nextTarget = null;
+      let stepIndex = 0;
+      const totalWindow = endPage - startPage + 1;
+
+      for (let p = startPage; p <= endPage; p += 1) {
+        const attemptKey = `${bookKey}:${p}:${lang}`;
+        if (state.nextPagesPrefetchAttempted.has(attemptKey)) continue;
+        nextTarget = p;
+        stepIndex = p - startPage + 1;
+        break;
+      }
+
+      if (nextTarget === null) {
+        setPrefetchNext5Status(
+          state.uiLang === "ar"
+            ? `جاهز: ص ${startPage}–${endPage}`
+            : `Ready: p. ${startPage}–${endPage}`,
+          "success",
+        );
+        break;
+      }
+
+      setPrefetchNext5Status(
+        state.uiLang === "ar"
+          ? `جارٍ تجهيز ص ${nextTarget} (${stepIndex}/${totalWindow})…`
+          : `Preloading p. ${nextTarget} (${stepIndex}/${totalWindow})…`,
+        "info",
+      );
+
+      const attemptKey = `${bookKey}:${nextTarget}:${lang}`;
+      const outcome = await preloadSinglePageMeanings(nextTarget, {
+        signal: controller.signal,
+        generation,
+      });
+
+      if (controller.signal.aborted || !state.autoPrefetchNextPages || generation !== state.wordMapGeneration) {
+        break;
+      }
+
+      state.nextPagesPrefetchAttempted.add(attemptKey);
+
+      if (outcome.status === "fetched" || outcome.status === "failed") {
+        await new Promise((resolve) => window.setTimeout(resolve, outcome.status === "failed" ? 800 : 350));
+      }
+    }
+  } finally {
+    if (state.nextPagesPrefetchController === controller) {
+      state.nextPagesPrefetchController = null;
+    }
+    state.nextPagesPrefetchRunning = false;
+  }
+}
+
 async function ensurePageTashkil(pageNumber, wrapper = getPageWrapper(pageNumber)) {
   if (!state.tashkilMode || !wrapper) return null;
   if (!state.pageWordMaps.has(pageNumber) && pageOcrModeEnabled()) {
@@ -5883,9 +6218,9 @@ function applySettingsFromStorage() {
   state.ocrLanguage = storageGet("captionReader.ocrLanguage", "ara+eng");
   state.nuqtaModel = storageGet("captionReader.nuqtaModel", DEFAULT_NUQTA_MODEL);
   state.pauseOnLookup = storageGet("captionReader.pauseOnLookup", "true") !== "false";
-  const storedModel = storageGet("captionReader.geminiModel", DEFAULT_GEMINI_MODEL);
-  state.geminiModel = (!storedModel || /^(?:gemini|gemma)/i.test(storedModel)) ? DEFAULT_GEMINI_MODEL : storedModel;
-  if (state.geminiModel !== storedModel) storageSet("captionReader.geminiModel", state.geminiModel);
+  state.autoPrefetchNextPages = storageGet("captionReader.autoPrefetchNextPages", "false") === "true";
+  state.geminiModel = DEFAULT_GEMINI_MODEL;
+  storageSet("captionReader.geminiModel", state.geminiModel);
   state.geminiApiKey = sessionGet("captionReader.geminiApiKey", "");
   if (isPublicWeb()) {
     if (!["pdf_text", "tap_ocr"].includes(state.extractionMode)) state.extractionMode = "pdf_text";
@@ -5910,6 +6245,7 @@ function applySettingsFromStorage() {
   els.ocrLanguageSelect.value = state.ocrLanguage;
   els.nuqtaModelInput.value = state.nuqtaModel;
   els.pauseOnLookupToggle.checked = state.pauseOnLookup;
+  if (els.prefetchNext5Toggle) els.prefetchNext5Toggle.checked = state.autoPrefetchNextPages;
   els.geminiModelInput.value = state.geminiModel;
   els.geminiApiKeyInput.value = state.geminiApiKey;
   updateGeminiOptionState();
@@ -6141,7 +6477,7 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
     if (!hasGemini) {
       return localEntry || createFallbackEntry(word, state.translationLanguage);
     }
-    const result = await lookupWithAI({
+    const wordReq = lookupWithAI({
       word,
       context,
       sourceLanguage: state.documentLanguage,
@@ -6150,6 +6486,15 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
       model: state.geminiModel,
       signal,
     });
+    state.inFlightWordLookups.set(cacheKey, wordReq);
+    let result;
+    try {
+      result = await wordReq;
+    } finally {
+      if (state.inFlightWordLookups.get(cacheKey) === wordReq) {
+        state.inFlightWordLookups.delete(cacheKey);
+      }
+    }
     state.lookupCache.set(cacheKey, result);
     if (validPage && !state.preparedBook) void mergeWordIntoPageGlossary(validPage, word, result, state.translationLanguage);
     return result;
@@ -6785,6 +7130,7 @@ function returnToSetup() {
   clearTimeout(state.tashkilTimer);
   state.tashkilTimer = null;
   state.tashkilTargetPage = null;
+  stopNextPagesPrefetch({ clearAttempted: true });
   if (state.activePageRaf !== null) { cancelAnimationFrame(state.activePageRaf); state.activePageRaf = null; }
   const finalProgress = saveCurrentReadingProgress();
   state.currentBookId = null;
@@ -7153,6 +7499,10 @@ els.translationLanguageSelect.addEventListener("change", () => {
   state.pageHalfTriggered.clear();
   state.inFlightWordLookups.clear();
   state.lookupCache.clear();
+  stopNextPagesPrefetch({ clearAttempted: true });
+  if (state.autoPrefetchNextPages && state.pdfBackend) {
+    scheduleNextPagesPrefetch(state.currentPage || 1, { delayMs: 300 });
+  }
 });
 els.ocrLanguageSelect.addEventListener("change", () => {
   state.ocrLanguage = els.ocrLanguageSelect.value;
@@ -7180,6 +7530,29 @@ els.testNuqtaButton.addEventListener("click", testNuqtaConnection);
 els.pauseOnLookupToggle.addEventListener("change", () => {
   state.pauseOnLookup = els.pauseOnLookupToggle.checked;
   storageSet("captionReader.pauseOnLookup", String(state.pauseOnLookup));
+});
+els.prefetchNext5Toggle?.addEventListener("change", () => {
+  state.autoPrefetchNextPages = Boolean(els.prefetchNext5Toggle.checked);
+  storageSet("captionReader.autoPrefetchNextPages", String(state.autoPrefetchNextPages));
+  if (state.autoPrefetchNextPages) {
+    if (state.pdfBackend && !state.preparedBook) {
+      scheduleNextPagesPrefetch(state.currentPage || 1, { immediate: true });
+      showToast(
+        state.uiLang === "ar"
+          ? "تم تفعيل التجهيز التلقائي للـ 5 صفحات القادمة."
+          : "Auto-preloading word maps & meanings for the next 5 pages.",
+        { duration: 2400 },
+      );
+    }
+  } else {
+    stopNextPagesPrefetch({ clearAttempted: false });
+    showToast(
+      state.uiLang === "ar"
+        ? "تم إيقاف التجهيز التلقائي للصفحات القادمة."
+        : "Auto-preload for next 5 pages turned off.",
+      { duration: 1800 },
+    );
+  }
 });
 els.geminiApiKeyInput.addEventListener("input", () => {
   state.geminiApiKey = els.geminiApiKeyInput.value.trim();
@@ -11215,6 +11588,8 @@ const UI_STRINGS = {
     btnTestGemini: "اختبار اتصال Mutalaah AI",
     setPauseLookup: "إيقاف الصوت عند البحث",
     setPauseLookupDesc: "استئناف التشغيل يدوياً بعد إغلاق نافذة الكلمة",
+    setPrefetchNext5: "تجهيز معاني الـ 5 صفحات القادمة تلقائياً",
+    setPrefetchNext5Desc: "استخراج خريطة الكلمات وتحميل المعاني لـ 5 صفحات تالية واحدة تلو الأخرى في الخلفية",
     arabicReadyNote: "للكتب العربية المصوّرة، يمسح النظام الصفحة مرة واحدة ويحفظ إحداثيات كل كلمة محلياً لتصبح النقرات التالية فورية.",
     setExportsSection: "التصدير والنسخ الاحتياطي",
     setExportPdf: "تصدير الدفتر / PDF",
@@ -11510,6 +11885,8 @@ const UI_STRINGS = {
     btnTestGemini: "Test Mutalaah AI connection",
     setPauseLookup: "Pause during lookup",
     setPauseLookupDesc: "Resume manually after saving or closing a word",
+    setPrefetchNext5: "Auto-preload next 5 pages",
+    setPrefetchNext5Desc: "Extract word maps & download meanings for the next 5 pages one by one in the background",
     arabicReadyNote: "For scanned Arabic, page OCR is the primary word locator. It maps all recognized words and polygons once, caches the page, and makes later taps instant.",
     setExportsSection: "Study exports & backup",
     setExportPdf: "Export Notebook / PDF",
@@ -11796,6 +12173,8 @@ const UI_STRINGS = {
     btnTestGemini: "Mutalaah AI کنکشن ٹیسٹ کریں",
     setPauseLookup: "تلاش کے دوران آڈیو روکیں",
     setPauseLookupDesc: "لفظ بند کرنے کے بعد خود دوبارہ چلائیں",
+    setPrefetchNext5: "اگلے 5 صفحات کے معانی خودکار ڈاؤن لوڈ کریں",
+    setPrefetchNext5Desc: "پڑھتے وقت پس منظر میں ایک کے بعد ایک اگلے 5 صفحات کے الفاظ اور معانی محفوظ کریں",
     arabicReadyNote: "اسکین شدہ عربی کتابوں کے لیے صفحہ OCR ہر لفظ کا مقام ایک بار محفوظ کر لیتا ہے تاکہ بعد میں ہر کلک فوری کام کرے۔",
     setExportsSection: "ایکسپورٹ اور بیک اپ",
     setExportPdf: "دفتر / PDF ایکسپورٹ کریں",
@@ -12851,6 +13230,8 @@ const reviewStudio = {
   cursor: 0,
   mode: "flashcard", // "flashcard" | "quiz" | "type"
   scope: "due",      // "due" | "all" | "current-book" | "quran" | "weak"
+  bookFilter: "",    // "" = all books, otherwise exact entry.documentName
+  pageSpec: "",      // e.g. "5", "10-20", "1, 4, 8-12"
   reverse: false,
   revealed: false,
   quizAnswered: false,
@@ -12859,6 +13240,215 @@ const reviewStudio = {
   sessionCounts: { again: 0, hard: 0, good: 0, easy: 0 },
   missedIds: new Set(),
 };
+
+function normalizeReviewDigits(value) {
+  return String(value || "")
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+}
+
+function parseReviewPageSpec(raw) {
+  const normalized = normalizeReviewDigits(raw)
+    .replace(/[،;]/g, ",")
+    .replace(/\s*(?:–|—|\.\.|to|إلى|الى|تا)\s*/gi, "-")
+    .replace(/\s*-\s*/g, "-")
+    .trim();
+
+  if (!normalized) {
+    return { active: false, pages: new Set(), invalid: false };
+  }
+
+  const pages = new Set();
+  let invalid = false;
+  const parts = normalized.split(/[,\s]+/).filter(Boolean);
+
+  for (const part of parts) {
+    const rangeMatch = /^(\d+)-(\d+)$/.exec(part);
+    if (rangeMatch) {
+      let start = Number(rangeMatch[1]);
+      let end = Number(rangeMatch[2]);
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < 1) {
+        invalid = true;
+        continue;
+      }
+      if (start > end) [start, end] = [end, start];
+      const cappedEnd = Math.min(end, start + 5000);
+      for (let p = start; p <= cappedEnd; p += 1) pages.add(p);
+      continue;
+    }
+    if (/^\d+$/.test(part)) {
+      const p = Number(part);
+      if (Number.isInteger(p) && p >= 1) pages.add(p);
+      else invalid = true;
+      continue;
+    }
+    invalid = true;
+  }
+
+  return { active: pages.size > 0 || invalid, pages, invalid };
+}
+
+function formatPageSetCompact(pageSet) {
+  const nums = [...pageSet].filter((n) => Number.isInteger(n) && n >= 1).sort((a, b) => a - b);
+  if (!nums.length) return "";
+  const ranges = [];
+  let start = nums[0];
+  let prev = nums[0];
+  for (let i = 1; i < nums.length; i += 1) {
+    const cur = nums[i];
+    if (cur === prev + 1) {
+      prev = cur;
+    } else {
+      ranges.push(start === prev ? String(start) : `${start}-${prev}`);
+      start = prev = cur;
+    }
+  }
+  ranges.push(start === prev ? String(start) : `${start}-${prev}`);
+  return ranges.join(", ");
+}
+
+function getReviewBookChoices() {
+  const counts = new Map();
+  for (const entry of state.dictionary) {
+    const name = String(entry?.documentName || "").trim();
+    if (!name) continue;
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  const currentDocName = String(state.pdfFile?.name || "").trim();
+  if (currentDocName && !counts.has(currentDocName)) {
+    counts.set(currentDocName, 0);
+  }
+  return [...counts.entries()]
+    .map(([name, count]) => ({
+      name,
+      label: name.replace(/\.pdf$/i, ""),
+      count,
+      isCurrent: Boolean(currentDocName && name === currentDocName),
+    }))
+    .sort((a, b) => {
+      if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+      if (b.count !== a.count) return b.count - a.count;
+      return a.label.localeCompare(b.label);
+    });
+}
+
+function getReviewFilteredPool({ bookFilter = reviewStudio.bookFilter, pageSpec = reviewStudio.pageSpec } = {}) {
+  const effectiveBook = String(bookFilter || "").trim();
+  const bookPool = effectiveBook
+    ? state.dictionary.filter((e) => String(e?.documentName || "").trim() === effectiveBook)
+    : state.dictionary;
+
+  const parsedPages = parseReviewPageSpec(pageSpec);
+  const pool = parsedPages.active
+    ? bookPool.filter((e) => {
+        const p = Number(e?.pageNumber);
+        return Number.isInteger(p) && parsedPages.pages.has(p);
+      })
+    : bookPool;
+
+  return { pool, bookPool, parsedPages };
+}
+
+function populateReviewBookAndPageControls() {
+  const bookSelect = document.querySelector("#reviewBookSelect");
+  const pagesInput = document.querySelector("#reviewPagesInput");
+  const pagesWrap = document.querySelector("#reviewPagesWrap");
+  const clearBtn = document.querySelector("#reviewPagesClearBtn");
+  const curPageBtn = document.querySelector("#reviewCurrentPageBtn");
+  const countPill = document.querySelector("#reviewFilterCount");
+  const chipsContainer = document.querySelector("#reviewPageChips");
+
+  const books = getReviewBookChoices();
+  if (bookSelect) {
+    bookSelect.replaceChildren();
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = `All books / PDFs (${state.dictionary.length})`;
+    bookSelect.appendChild(allOpt);
+    for (const book of books) {
+      const opt = document.createElement("option");
+      opt.value = book.name;
+      opt.textContent = `${book.label} (${book.count})${book.isCurrent ? " · Current" : ""}`;
+      bookSelect.appendChild(opt);
+    }
+    if (reviewStudio.bookFilter && !books.some((b) => b.name === reviewStudio.bookFilter)) {
+      reviewStudio.bookFilter = "";
+    }
+    bookSelect.value = reviewStudio.bookFilter;
+  }
+
+  const { pool, bookPool, parsedPages } = getReviewFilteredPool();
+
+  if (pagesInput && document.activeElement !== pagesInput && pagesInput.value !== reviewStudio.pageSpec) {
+    pagesInput.value = reviewStudio.pageSpec;
+  }
+  pagesWrap?.classList.toggle("is-invalid", parsedPages.invalid);
+  clearBtn?.classList.toggle("is-hidden", !String(reviewStudio.pageSpec || "").trim());
+
+  const currentDocName = String(state.pdfFile?.name || "").trim();
+  const curPageNum = Number(state.currentPage || 0);
+  if (curPageBtn) {
+    const showCurPage = Boolean(currentDocName && Number.isInteger(curPageNum) && curPageNum >= 1);
+    curPageBtn.classList.toggle("is-hidden", !showCurPage);
+    if (showCurPage) {
+      const isActive = reviewStudio.bookFilter === currentDocName
+        && parsedPages.active
+        && !parsedPages.invalid
+        && parsedPages.pages.size === 1
+        && parsedPages.pages.has(curPageNum);
+      curPageBtn.textContent = `This page (p. ${curPageNum})`;
+      curPageBtn.classList.toggle("is-active", isActive);
+      curPageBtn.setAttribute("aria-pressed", String(isActive));
+    }
+  }
+
+  if (countPill) {
+    countPill.textContent = `${pool.length} ${pool.length === 1 ? "word" : "words"}`;
+  }
+
+  if (chipsContainer) {
+    const pageCounts = new Map();
+    for (const entry of bookPool) {
+      const p = Number(entry?.pageNumber);
+      if (Number.isInteger(p) && p >= 1) {
+        pageCounts.set(p, (pageCounts.get(p) || 0) + 1);
+      }
+    }
+    const sortedPages = [...pageCounts.entries()].sort((a, b) => a[0] - b[0]);
+    const showChips = sortedPages.length > 0 && (Boolean(reviewStudio.bookFilter) || sortedPages.length <= 40);
+    chipsContainer.replaceChildren();
+    chipsContainer.classList.toggle("is-hidden", !showChips);
+
+    if (showChips) {
+      for (const [pageNum, cnt] of sortedPages) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        const active = parsedPages.pages.has(pageNum);
+        chip.className = `review-page-chip${active ? " is-active" : ""}`;
+        chip.setAttribute("aria-pressed", String(active));
+        chip.innerHTML = `p. ${pageNum}<small>(${cnt})</small>`;
+        chip.addEventListener("click", () => {
+          const nextSet = new Set(parseReviewPageSpec(reviewStudio.pageSpec).pages);
+          if (nextSet.has(pageNum)) nextSet.delete(pageNum);
+          else nextSet.add(pageNum);
+          reviewStudio.pageSpec = formatPageSetCompact(nextSet);
+          const inputEl = document.querySelector("#reviewPagesInput");
+          if (inputEl) inputEl.value = reviewStudio.pageSpec;
+          restartReviewWithCurrentFilters();
+        });
+        chipsContainer.appendChild(chip);
+      }
+    }
+  }
+}
+
+function restartReviewWithCurrentFilters() {
+  reviewStudio.cursor = 0;
+  reviewStudio.sessionCounts = { again: 0, hard: 0, good: 0, easy: 0 };
+  reviewStudio.missedIds = new Set();
+  buildReviewQueueForScope(reviewStudio.scope);
+  renderReviewCard();
+}
 
 function updateDictionaryReviewBadge() {
   const btn = document.querySelector("#reviewDictionaryButton");
@@ -12892,7 +13482,8 @@ function formatEntryMorphologySummary(entry) {
 }
 
 function refreshReviewStatsBar() {
-  const stats = getReviewStats(state.dictionary);
+  const { pool } = getReviewFilteredPool();
+  const stats = getReviewStats(pool);
   const daily = getDailyReviewStats();
   const setTxt = (id, val) => {
     const el = document.querySelector(id);
@@ -12912,18 +13503,27 @@ function buildReviewQueueForScope(scope, { customEntries = null } = {}) {
     return;
   }
   const currentDocName = state.pdfFile?.name || "";
-  const list = filterReviewEntries(state.dictionary, {
-    scope,
+  const { pool, parsedPages } = getReviewFilteredPool();
+  const effectiveScope = (scope === "current-book" && reviewStudio.bookFilter) ? "all" : scope;
+  const list = filterReviewEntries(pool, {
+    scope: effectiveScope,
     currentDocName,
     isQuranFn: (e) => (typeof isQuranEntry === "function" ? isQuranEntry(e) : e?.sourceKind === "quran"),
   });
-  if (scope === "due" && !list.length && state.dictionary.length) {
-    reviewStudio.queue = getPracticeEntries(state.dictionary);
+
+  if (effectiveScope === "due" && !list.length && pool.length) {
+    reviewStudio.queue = getPracticeEntries(pool);
     reviewStudio.isPracticeMode = true;
-    showToast("All caught up! Starting free practice across your saved words.", { duration: 2200 });
+    const hasFilter = Boolean(reviewStudio.bookFilter || parsedPages.active);
+    showToast(
+      hasFilter
+        ? `No due words in this filter — practicing all ${pool.length} matching words.`
+        : "All caught up! Starting free practice across your saved words.",
+      { duration: 2200 },
+    );
   } else {
     reviewStudio.queue = list;
-    reviewStudio.isPracticeMode = scope !== "due";
+    reviewStudio.isPracticeMode = effectiveScope !== "due";
   }
 }
 
@@ -12940,6 +13540,7 @@ function syncReviewControlsUi() {
     revBtn.classList.toggle("is-active", reviewStudio.reverse);
     revBtn.setAttribute("aria-pressed", String(reviewStudio.reverse));
   }
+  populateReviewBookAndPageControls();
 }
 
 function closeReviewSession() {
@@ -13020,14 +13621,17 @@ function renderReviewSummary() {
   const correct = good + easy;
   const accuracy = total ? Math.round((correct / total) * 100) : 100;
   const daily = getDailyReviewStats();
+  const hasBookOrPageFilter = Boolean(reviewStudio.bookFilter || String(reviewStudio.pageSpec || "").trim());
 
   if (completeHeading) {
-    completeHeading.textContent = total ? "Session Complete!" : "No cards in this deck";
+    completeHeading.textContent = total ? "Session Complete!" : "No matching words";
   }
   if (completeText) {
     completeText.textContent = total
       ? `Reviewed ${total} ${total === 1 ? "card" : "cards"} · ${accuracy}% recall accuracy · ${daily.streak}-day streak`
-      : "Try switching deck scope (e.g., All saved words) to keep practicing.";
+      : (hasBookOrPageFilter
+          ? "No saved words match this book or page filter. Clear the page filter or pick another book."
+          : "Try switching deck scope (e.g., All saved words) to keep practicing.");
   }
   if (summaryGrid) {
     summaryGrid.innerHTML = total
@@ -13269,6 +13873,15 @@ function openReviewSession(options = {}) {
   if (options.practiceAll) reviewStudio.scope = "all";
   else if (options.scope) reviewStudio.scope = options.scope;
 
+  if (Object.prototype.hasOwnProperty.call(options, "book")) {
+    reviewStudio.bookFilter = String(options.book || "").trim();
+  } else if (reviewStudio.scope === "current-book" && state.pdfFile?.name) {
+    reviewStudio.bookFilter = state.pdfFile.name;
+  }
+  if (Object.prototype.hasOwnProperty.call(options, "pages")) {
+    reviewStudio.pageSpec = String(options.pages || "").trim();
+  }
+
   reviewStudio.sessionCounts = { again: 0, hard: 0, good: 0, easy: 0 };
   reviewStudio.missedIds = new Set();
   reviewStudio.cursor = 0;
@@ -13299,10 +13912,21 @@ function gradeCurrentReview(rating) {
 
 function setupReviewUi() {
   updateDictionaryReviewBadge();
-  document.querySelector("#reviewDictionaryButton")?.addEventListener("click", () => openReviewSession({ scope: "due" }));
+  document.querySelector("#reviewDictionaryButton")?.addEventListener("click", () => {
+    const dictFilter = els.dictionaryFilterSelect?.value || "";
+    const openDoc = String(state.pdfFile?.name || "").trim();
+    const preselectBook = dictFilter === "current-book" && openDoc ? openDoc : "";
+    openReviewSession({ scope: "due", book: preselectBook, pages: "" });
+  });
   document.querySelector("#reviewCloseButton")?.addEventListener("click", closeReviewSession);
   document.querySelector("#reviewDoneButton")?.addEventListener("click", closeReviewSession);
-  document.querySelector("#reviewRepeatButton")?.addEventListener("click", () => openReviewSession({ scope: reviewStudio.scope === "due" ? "all" : reviewStudio.scope }));
+  document.querySelector("#reviewRepeatButton")?.addEventListener("click", () => {
+    openReviewSession({
+      scope: reviewStudio.scope === "due" ? "all" : reviewStudio.scope,
+      book: reviewStudio.bookFilter,
+      pages: reviewStudio.pageSpec,
+    });
+  });
   document.querySelector("#reviewMissedButton")?.addEventListener("click", () => {
     const missedEntries = state.dictionary.filter((e) => reviewStudio.missedIds.has(e.id));
     if (missedEntries.length) openReviewSession({ customEntries: missedEntries });
@@ -13332,11 +13956,66 @@ function setupReviewUi() {
 
   document.querySelector("#reviewScopeSelect")?.addEventListener("change", (event) => {
     reviewStudio.scope = event.target.value || "due";
-    reviewStudio.cursor = 0;
-    reviewStudio.sessionCounts = { again: 0, hard: 0, good: 0, easy: 0 };
-    reviewStudio.missedIds = new Set();
-    buildReviewQueueForScope(reviewStudio.scope);
-    renderReviewCard();
+    if (reviewStudio.scope === "current-book" && state.pdfFile?.name) {
+      reviewStudio.bookFilter = state.pdfFile.name;
+    } else if (reviewStudio.scope === "quran" && reviewStudio.bookFilter && !reviewStudio.bookFilter.startsWith("القرآن")) {
+      reviewStudio.bookFilter = "";
+      reviewStudio.pageSpec = "";
+    }
+    restartReviewWithCurrentFilters();
+  });
+
+  document.querySelector("#reviewBookSelect")?.addEventListener("change", (event) => {
+    reviewStudio.bookFilter = String(event.target.value || "").trim();
+    reviewStudio.pageSpec = "";
+    const pagesEl = document.querySelector("#reviewPagesInput");
+    if (pagesEl) pagesEl.value = "";
+    if (reviewStudio.bookFilter && (reviewStudio.scope === "current-book" || reviewStudio.scope === "quran")) {
+      reviewStudio.scope = "due";
+    }
+    restartReviewWithCurrentFilters();
+  });
+
+  let reviewPagesDebounce = null;
+  document.querySelector("#reviewPagesInput")?.addEventListener("input", (event) => {
+    reviewStudio.pageSpec = String(event.target.value || "");
+    clearTimeout(reviewPagesDebounce);
+    reviewPagesDebounce = window.setTimeout(() => restartReviewWithCurrentFilters(), 180);
+  });
+  document.querySelector("#reviewPagesInput")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      clearTimeout(reviewPagesDebounce);
+      reviewStudio.pageSpec = String(event.target.value || "");
+      restartReviewWithCurrentFilters();
+      event.target.blur();
+    }
+  });
+  document.querySelector("#reviewPagesClearBtn")?.addEventListener("click", () => {
+    reviewStudio.pageSpec = "";
+    const pagesEl = document.querySelector("#reviewPagesInput");
+    if (pagesEl) pagesEl.value = "";
+    restartReviewWithCurrentFilters();
+  });
+
+  document.querySelector("#reviewCurrentPageBtn")?.addEventListener("click", () => {
+    const openDoc = String(state.pdfFile?.name || "").trim();
+    const curPageNum = Number(state.currentPage || 0);
+    if (!openDoc || !Number.isInteger(curPageNum) || curPageNum < 1) return;
+    const parsed = parseReviewPageSpec(reviewStudio.pageSpec);
+    const alreadyOnlyCurrentPage = reviewStudio.bookFilter === openDoc
+      && parsed.active
+      && !parsed.invalid
+      && parsed.pages.size === 1
+      && parsed.pages.has(curPageNum);
+    reviewStudio.bookFilter = openDoc;
+    reviewStudio.pageSpec = alreadyOnlyCurrentPage ? "" : String(curPageNum);
+    const pagesEl = document.querySelector("#reviewPagesInput");
+    if (pagesEl) pagesEl.value = reviewStudio.pageSpec;
+    if (reviewStudio.scope === "current-book" || reviewStudio.scope === "quran") {
+      reviewStudio.scope = "due";
+    }
+    restartReviewWithCurrentFilters();
   });
 
   document.querySelector("#reviewReverseToggle")?.addEventListener("click", () => {
@@ -13367,7 +14046,7 @@ function setupReviewUi() {
     const bd = document.querySelector("#reviewBackdrop");
     if (!bd || bd.classList.contains("is-hidden")) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const isInputFocused = document.activeElement?.id === "reviewTypeInput";
+    const isInputFocused = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName || "");
     if (event.key === "Escape") {
       event.preventDefault();
       closeReviewSession();

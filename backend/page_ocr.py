@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html as html_lib
+from html.parser import HTMLParser
 import importlib.util
 import io
 import json
@@ -11,7 +12,6 @@ import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -141,6 +141,14 @@ class PageOcrService:
                     pages INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (month_key, provider)
+                );
+
+                CREATE TABLE IF NOT EXISTS pdf_cache_meta (
+                    pdf_hash TEXT PRIMARY KEY,
+                    filename TEXT NOT NULL DEFAULT '',
+                    title TEXT NOT NULL DEFAULT '',
+                    page_count INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
                 );
                 """
             )
@@ -318,6 +326,346 @@ class PageOcrService:
                 (month,),
             ).fetchall()
         return {str(row["provider"]): int(row["pages"]) for row in rows}
+
+
+    def record_pdf_metadata(
+        self,
+        pdf_hash: str,
+        filename: str = "",
+        title: str = "",
+        page_count: int = 0,
+    ) -> None:
+        clean_hash = str(pdf_hash or "").strip()
+        if not clean_hash:
+            return
+        now = self._utc_timestamp()
+        with self._db_lock, self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO pdf_cache_meta (pdf_hash, filename, title, page_count, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(pdf_hash)
+                DO UPDATE SET
+                    filename = CASE WHEN excluded.filename != '' THEN excluded.filename ELSE pdf_cache_meta.filename END,
+                    title = CASE WHEN excluded.title != '' THEN excluded.title ELSE pdf_cache_meta.title END,
+                    page_count = CASE WHEN excluded.page_count > 0 THEN excluded.page_count ELSE pdf_cache_meta.page_count END,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    clean_hash,
+                    str(filename or "").strip(),
+                    str(title or "").strip(),
+                    max(0, int(page_count or 0)),
+                    now,
+                ),
+            )
+
+    def list_cache_directory(self, session_meta: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Return a structured directory of all cached PDFs, pages, word counts, and providers."""
+        meta_by_hash: dict[str, dict[str, Any]] = {}
+        with self._db_lock, self._connect() as connection:
+            meta_rows = connection.execute(
+                "SELECT pdf_hash, filename, title, page_count, updated_at FROM pdf_cache_meta"
+            ).fetchall()
+            for row in meta_rows:
+                meta_by_hash[str(row["pdf_hash"])] = {
+                    "filename": str(row["filename"] or ""),
+                    "title": str(row["title"] or ""),
+                    "pageCount": int(row["page_count"] or 0),
+                    "updatedAt": str(row["updated_at"] or ""),
+                }
+
+            cache_rows = connection.execute(
+                """
+                SELECT
+                    pdf_hash,
+                    page_number,
+                    provider,
+                    provider_version,
+                    language_key,
+                    render_scale,
+                    image_width,
+                    image_height,
+                    LENGTH(payload_json) AS payload_bytes,
+                    payload_json,
+                    created_at
+                FROM page_ocr_cache
+                ORDER BY pdf_hash ASC, page_number ASC, created_at DESC
+                """
+            ).fetchall()
+
+            usage_rows = connection.execute(
+                "SELECT month_key, provider, pages, updated_at FROM page_ocr_usage ORDER BY month_key DESC, provider ASC"
+            ).fetchall()
+
+        if session_meta:
+            for p_hash, info in session_meta.items():
+                existing = meta_by_hash.setdefault(
+                    p_hash,
+                    {"filename": "", "title": "", "pageCount": 0, "updatedAt": ""},
+                )
+                if not existing["filename"] and info.get("filename"):
+                    existing["filename"] = str(info["filename"])
+                if not existing["title"] and info.get("title"):
+                    existing["title"] = str(info["title"])
+                if not existing["pageCount"] and info.get("pageCount"):
+                    existing["pageCount"] = int(info["pageCount"])
+
+        pdfs_map: dict[str, dict[str, Any]] = {}
+        total_rows = 0
+        total_words = 0
+        total_payload_bytes = 0
+
+        for row in cache_rows:
+            total_rows += 1
+            p_hash = str(row["pdf_hash"])
+            p_bytes = int(row["payload_bytes"] or 0)
+            total_payload_bytes += p_bytes
+
+            word_count = 0
+            text_snippet = ""
+            provider_label = str(row["provider"])
+            try:
+                payload = json.loads(str(row["payload_json"]))
+                words_list = payload.get("words") if isinstance(payload, dict) else None
+                word_count = int(payload.get("wordCount") or (len(words_list) if isinstance(words_list, list) else 0))
+                raw_text = str(payload.get("text") or "").replace("\n", " ").strip()
+                text_snippet = " ".join(raw_text.split())[:180]
+                provider_label = str(payload.get("providerLabel") or provider_label)
+            except Exception:
+                pass
+
+            total_words += word_count
+            meta = meta_by_hash.get(p_hash, {})
+            pdf_entry = pdfs_map.get(p_hash)
+            if pdf_entry is None:
+                pdf_entry = {
+                    "pdfHash": p_hash,
+                    "filename": meta.get("filename") or "",
+                    "title": meta.get("title") or "",
+                    "knownPageCount": int(meta.get("pageCount") or 0),
+                    "cachedPagesCount": 0,
+                    "cachedRowsCount": 0,
+                    "totalWords": 0,
+                    "totalBytes": 0,
+                    "providers": set(),
+                    "versions": set(),
+                    "latestAt": "",
+                    "pages": [],
+                    "_uniquePages": set(),
+                }
+                pdfs_map[p_hash] = pdf_entry
+
+            page_num = int(row["page_number"])
+            created_at = str(row["created_at"] or "")
+            pdf_entry["_uniquePages"].add(page_num)
+            pdf_entry["cachedRowsCount"] += 1
+            pdf_entry["totalWords"] += word_count
+            pdf_entry["totalBytes"] += p_bytes
+            pdf_entry["providers"].add(str(row["provider"]))
+            pdf_entry["versions"].add(str(row["provider_version"]))
+            if created_at > pdf_entry["latestAt"]:
+                pdf_entry["latestAt"] = created_at
+
+            pdf_entry["pages"].append(
+                {
+                    "pageNumber": page_num,
+                    "provider": str(row["provider"]),
+                    "providerLabel": provider_label,
+                    "providerVersion": str(row["provider_version"]),
+                    "languageKey": str(row["language_key"]),
+                    "renderScale": float(row["render_scale"]),
+                    "imageWidth": int(row["image_width"]),
+                    "imageHeight": int(row["image_height"]),
+                    "wordCount": word_count,
+                    "payloadBytes": p_bytes,
+                    "createdAt": created_at,
+                    "textSnippet": text_snippet,
+                }
+            )
+
+        pdfs_out: list[dict[str, Any]] = []
+        for entry in pdfs_map.values():
+            entry["cachedPagesCount"] = len(entry.pop("_uniquePages"))
+            entry["providers"] = sorted(entry["providers"])
+            entry["versions"] = sorted(entry["versions"])
+            entry["pages"].sort(key=lambda p: (p["pageNumber"], p["createdAt"]))
+            pdfs_out.append(entry)
+
+        pdfs_out.sort(key=lambda item: item["latestAt"], reverse=True)
+
+        db_bytes = 0
+        try:
+            if self.db_path.exists():
+                db_bytes = int(self.db_path.stat().st_size)
+        except OSError:
+            pass
+
+        return {
+            "ok": True,
+            "dbPath": str(self.db_path),
+            "dbBytes": db_bytes,
+            "pdfCount": len(pdfs_out),
+            "totalCachedRows": total_rows,
+            "totalWords": total_words,
+            "totalPayloadBytes": total_payload_bytes,
+            "pdfs": pdfs_out,
+            "usage": [
+                {
+                    "month": str(r["month_key"]),
+                    "provider": str(r["provider"]),
+                    "pages": int(r["pages"]),
+                    "updatedAt": str(r["updated_at"]),
+                }
+                for r in usage_rows
+            ],
+        }
+
+    def get_cached_page_detail(
+        self,
+        *,
+        pdf_hash: str,
+        page_number: int,
+        provider: str | None = None,
+        provider_version: str | None = None,
+        render_scale: float | None = None,
+    ) -> dict[str, Any] | None:
+        clauses = ["pdf_hash = ?", "page_number = ?"]
+        params: list[Any] = [str(pdf_hash).strip(), int(page_number)]
+        if provider:
+            clauses.append("provider = ?")
+            params.append(str(provider).strip())
+        if provider_version:
+            clauses.append("provider_version = ?")
+            params.append(str(provider_version).strip())
+        if render_scale is not None:
+            clauses.append("render_scale = ?")
+            params.append(round(float(render_scale), 3))
+
+        sql = f"""
+            SELECT
+                pdf_hash, page_number, provider, provider_version, language_key,
+                render_scale, image_width, image_height, payload_json, created_at
+            FROM page_ocr_cache
+            WHERE {' AND '.join(clauses)}
+            ORDER BY created_at DESC
+            LIMIT 1
+        """
+        with self._db_lock, self._connect() as connection:
+            row = connection.execute(sql, tuple(params)).fetchone()
+        if row is None:
+            return None
+        payload = json.loads(str(row["payload_json"]))
+        return {
+            "ok": True,
+            "pdfHash": str(row["pdf_hash"]),
+            "pageNumber": int(row["page_number"]),
+            "provider": str(row["provider"]),
+            "providerVersion": str(row["provider_version"]),
+            "languageKey": str(row["language_key"]),
+            "renderScale": float(row["render_scale"]),
+            "imageWidth": int(row["image_width"]),
+            "imageHeight": int(row["image_height"]),
+            "createdAt": str(row["created_at"]),
+            "payload": payload,
+        }
+
+    def search_cache(self, query: str, limit: int = 80) -> list[dict[str, Any]]:
+        q = str(query or "").strip()
+        if not q:
+            return []
+        q_lower = q.lower()
+        q_stripped = ARABIC_COMBINING_RE.sub("", q_lower)
+        hits: list[dict[str, Any]] = []
+        with self._db_lock, self._connect() as connection:
+            meta_map = {
+                str(r["pdf_hash"]): (str(r["filename"] or ""), str(r["title"] or ""))
+                for r in connection.execute("SELECT pdf_hash, filename, title FROM pdf_cache_meta").fetchall()
+            }
+            rows = connection.execute(
+                """
+                SELECT pdf_hash, page_number, provider, provider_version, render_scale, payload_json, created_at
+                FROM page_ocr_cache
+                ORDER BY created_at DESC
+                """
+            ).fetchall()
+
+        for row in rows:
+            p_hash = str(row["pdf_hash"])
+            filename, title = meta_map.get(p_hash, ("", ""))
+            raw_json = str(row["payload_json"])
+            try:
+                payload = json.loads(raw_json)
+            except Exception:
+                continue
+            words = payload.get("words") or []
+            matched_words: list[str] = []
+            for w in words:
+                wt = str(w.get("text") or "").strip()
+                if not wt:
+                    continue
+                wt_l = wt.lower()
+                if q_lower in wt_l or (q_stripped and q_stripped in ARABIC_COMBINING_RE.sub("", wt_l)):
+                    matched_words.append(wt)
+                    if len(matched_words) >= 8:
+                        break
+            page_txt = str(payload.get("text") or "")
+            in_meta = q_lower in filename.lower() or q_lower in title.lower() or q_lower in p_hash.lower()
+            in_text = bool(matched_words) or (q_lower in page_txt.lower()) or (
+                bool(q_stripped) and q_stripped in ARABIC_COMBINING_RE.sub("", page_txt.lower())
+            )
+            if in_meta or in_text:
+                hits.append(
+                    {
+                        "pdfHash": p_hash,
+                        "filename": filename,
+                        "title": title,
+                        "pageNumber": int(row["page_number"]),
+                        "provider": str(row["provider"]),
+                        "providerVersion": str(row["provider_version"]),
+                        "renderScale": float(row["render_scale"]),
+                        "wordCount": len(words),
+                        "matchedWords": matched_words,
+                        "snippet": " ".join(page_txt.split())[:180],
+                        "createdAt": str(row["created_at"]),
+                    }
+                )
+                if len(hits) >= max(1, int(limit)):
+                    break
+        return hits
+
+    def delete_cached_page(
+        self,
+        *,
+        pdf_hash: str,
+        page_number: int,
+        provider: str | None = None,
+        provider_version: str | None = None,
+        render_scale: float | None = None,
+    ) -> int:
+        clauses = ["pdf_hash = ?", "page_number = ?"]
+        params: list[Any] = [str(pdf_hash).strip(), int(page_number)]
+        if provider:
+            clauses.append("provider = ?")
+            params.append(str(provider).strip())
+        if provider_version:
+            clauses.append("provider_version = ?")
+            params.append(str(provider_version).strip())
+        if render_scale is not None:
+            clauses.append("render_scale = ?")
+            params.append(round(float(render_scale), 3))
+        with self._db_lock, self._connect() as connection:
+            cur = connection.execute(f"DELETE FROM page_ocr_cache WHERE {' AND '.join(clauses)}", tuple(params))
+            return int(cur.rowcount or 0)
+
+    def delete_cached_pdf(self, pdf_hash: str) -> int:
+        clean_hash = str(pdf_hash or "").strip()
+        if not clean_hash:
+            return 0
+        with self._db_lock, self._connect() as connection:
+            cur = connection.execute("DELETE FROM page_ocr_cache WHERE pdf_hash = ?", (clean_hash,))
+            connection.execute("DELETE FROM pdf_cache_meta WHERE pdf_hash = ?", (clean_hash,))
+            return int(cur.rowcount or 0)
 
     def _increment_usage(self, provider: str) -> None:
         month = self._utc_month()

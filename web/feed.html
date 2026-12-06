@@ -1,0 +1,1843 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mutalaah · Cache Directory (/feed)</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23113B2E%27/%3E%3Ctext x=%2732%27 y=%2742%27 text-anchor=%27middle%27 fill=%27%23FBF0D2%27 font-family=%27serif%27 font-size=%2734%27 font-weight=%27700%27%3E%D9%85%3C/text%3E%3C/svg%3E" />
+    <style>
+      :root {
+        --bg: #f5f3ee;
+        --surface: #ffffff;
+        --surface-2: #faf9f6;
+        --border: rgba(30, 56, 48, 0.13);
+        --text: #182722;
+        --muted: #5c6f68;
+        --accent: #245341;
+        --accent-soft: rgba(36, 83, 65, 0.11);
+        --blue: #2563eb;
+        --blue-soft: rgba(37, 99, 235, 0.12);
+        --amber: #b45309;
+        --amber-soft: rgba(180, 83, 9, 0.12);
+        --danger: #b91c1c;
+        --danger-soft: rgba(185, 28, 28, 0.11);
+        --shadow: 0 2px 10px rgba(18, 36, 30, 0.05);
+        --radius: 12px;
+        --ar-font: "Noto Naskh Arabic", "Amiri", "Geeza Pro", "Traditional Arabic", serif;
+      }
+      body.dark {
+        --bg: #131917;
+        --surface: #1b2421;
+        --surface-2: #161e1b;
+        --border: rgba(255, 255, 255, 0.1);
+        --text: #eef3f0;
+        --muted: #98aba3;
+        --accent: #4aa37e;
+        --accent-soft: rgba(74, 163, 126, 0.16);
+        --blue: #60a5fa;
+        --blue-soft: rgba(96, 165, 250, 0.15);
+        --amber: #fbbf24;
+        --amber-soft: rgba(251, 191, 36, 0.15);
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.16);
+        --shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+      }
+
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+
+      .app-shell {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        overflow: hidden;
+      }
+
+      /* Topbar */
+      .topbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 18px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        color: inherit;
+        flex-shrink: 0;
+      }
+      .brand-mark {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        background: #113b2e;
+        color: #fbf0d2;
+        display: grid;
+        place-items: center;
+        font-family: var(--ar-font);
+        font-size: 19px;
+        font-weight: 700;
+      }
+      .brand h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      .brand small {
+        display: block;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .global-search-wrap {
+        flex: 1 1 320px;
+        max-width: 560px;
+        position: relative;
+        margin-inline: auto;
+      }
+      .global-search {
+        width: 100%;
+        height: 36px;
+        padding: 0 36px 0 34px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        font: inherit;
+        outline: none;
+      }
+      .global-search:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
+      }
+      .search-icon {
+        position: absolute;
+        left: 11px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--muted);
+        pointer-events: none;
+        font-size: 13px;
+      }
+      .search-clear {
+        position: absolute;
+        right: 8px;
+        top: 50%;
+        transform: translateY(-50%);
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 16px;
+        display: none;
+      }
+      .search-clear.show { display: block; }
+
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 34px;
+        padding: 0 12px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .btn:hover { background: var(--surface-2); }
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .btn-primary:hover { filter: brightness(1.06); background: var(--accent); }
+      .btn-danger {
+        color: var(--danger);
+        border-color: rgba(185, 28, 28, 0.25);
+        background: var(--danger-soft);
+      }
+      .btn-danger:hover { filter: brightness(0.96); }
+      .btn-sm { height: 28px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+
+      /* Stats strip */
+      .kpi-strip {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        padding: 10px 18px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+      .kpi-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px 12px;
+        box-shadow: var(--shadow);
+      }
+      .kpi-card small {
+        display: block;
+        color: var(--muted);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .kpi-card strong {
+        display: block;
+        font-size: 18px;
+        margin-top: 2px;
+      }
+      .kpi-card span {
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+
+      /* Main Directory Split */
+      .workspace {
+        display: grid;
+        grid-template-columns: 310px 1fr;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      /* Sidebar Directory Tree */
+      .sidebar {
+        background: var(--surface);
+        border-right: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .sidebar-section-label {
+        padding: 10px 14px 6px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--muted);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .sidebar-scroll {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 0 8px 16px;
+      }
+      .tree-item {
+        width: 100%;
+        text-align: left;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text);
+        border-radius: 9px;
+        padding: 8px 10px;
+        margin-bottom: 3px;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font: inherit;
+      }
+      .tree-item:hover { background: var(--surface-2); }
+      .tree-item.active {
+        background: var(--accent-soft);
+        border-color: var(--accent);
+      }
+      .tree-item-title {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-weight: 600;
+        font-size: 13px;
+        word-break: break-word;
+      }
+      .tree-item-sub {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        font-size: 11px;
+        color: var(--muted);
+        padding-left: 20px;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--muted);
+      }
+      .pill.green { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+      .pill.blue { background: var(--blue-soft); border-color: transparent; color: var(--blue); }
+      .pill.amber { background: var(--amber-soft); border-color: transparent; color: var(--amber); }
+
+      /* Main Inspector Pane */
+      .main-pane {
+        overflow-y: auto;
+        padding: 16px 20px 36px;
+        min-width: 0;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 14px 16px;
+        margin-bottom: 14px;
+        box-shadow: var(--shadow);
+      }
+      .pdf-header {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+      }
+      .pdf-header h2 {
+        margin: 0 0 4px;
+        font-size: 18px;
+      }
+      .hash-line {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        color: var(--muted);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .pdf-header-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      /* Page Directory Grid */
+      .page-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 10px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .dot {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        margin-right: 4px;
+      }
+      .dot-both { background: var(--accent); }
+      .dot-ocr { background: var(--blue); }
+      .dot-gloss { background: var(--amber); }
+
+      .pages-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .page-tile {
+        min-width: 72px;
+        padding: 6px 9px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        cursor: pointer;
+        text-align: left;
+        font: inherit;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .page-tile:hover { border-color: var(--accent); }
+      .page-tile.has-both { border-left: 4px solid var(--accent); }
+      .page-tile.has-ocr { border-left: 4px solid var(--blue); }
+      .page-tile.has-gloss { border-left: 4px solid var(--amber); }
+      .page-tile.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .page-tile.active small { color: rgba(255, 255, 255, 0.85); }
+      .page-tile strong { font-size: 12.5px; }
+      .page-tile small { font-size: 10.5px; color: var(--muted); }
+
+      /* Tabs */
+      .tabs-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 10px;
+        margin-bottom: 12px;
+      }
+      .tabs {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .tab-btn {
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        padding: 6px 12px;
+        border-radius: 8px;
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .tab-btn.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+
+      .local-filter-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .local-filter-input {
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        font: inherit;
+        min-width: 220px;
+        flex: 1 1 220px;
+        max-width: 360px;
+      }
+
+      /* Tables */
+      .table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th, td {
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: var(--surface-2);
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        position: sticky;
+        top: 0;
+      }
+      tr:last-child td { border-bottom: 0; }
+      tr:hover td { background: var(--surface-2); }
+      .ar {
+        font-family: var(--ar-font);
+        font-size: 17px;
+        direction: rtl;
+        unicode-bidi: isolate;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+
+      /* Word Map SVG Visual Preview */
+      .wordmap-split {
+        display: grid;
+        grid-template-columns: minmax(280px, 430px) 1fr;
+        gap: 14px;
+        align-items: start;
+      }
+      .wordmap-canvas-card {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px;
+      }
+      .wordmap-svg-wrap {
+        position: relative;
+        width: 100%;
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      body.dark .wordmap-svg-wrap { background: #101513; }
+      .wordmap-svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .wm-poly {
+        fill: rgba(36, 83, 65, 0.14);
+        stroke: rgba(36, 83, 65, 0.72);
+        stroke-width: 1.2;
+        cursor: pointer;
+        transition: fill 0.12s ease;
+      }
+      body.dark .wm-poly {
+        fill: rgba(74, 163, 126, 0.18);
+        stroke: rgba(74, 163, 126, 0.78);
+      }
+      .wm-poly:hover, .wm-poly.selected {
+        fill: rgba(234, 88, 12, 0.35);
+        stroke: #ea580c;
+        stroke-width: 2.2;
+      }
+      .wm-inspect-bar {
+        margin-top: 8px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        min-height: 44px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      pre.json-view {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 12px;
+        max-height: 480px;
+        overflow: auto;
+        font-size: 12px;
+        line-height: 1.45;
+        margin: 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .empty-state {
+        text-align: center;
+        padding: 36px 20px;
+        color: var(--muted);
+      }
+      .empty-state strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
+
+      .toast {
+        position: fixed;
+        bottom: 18px;
+        right: 18px;
+        background: #182722;
+        color: #fff;
+        padding: 10px 14px;
+        border-radius: 10px;
+        font-size: 13px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(8px);
+        transition: opacity 0.18s ease, transform 0.18s ease;
+        z-index: 999;
+      }
+      .toast.show { opacity: 1; transform: translateY(0); }
+
+      @media (max-width: 960px) {
+        .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .workspace { grid-template-columns: 1fr; overflow-y: auto; }
+        .sidebar { max-height: 260px; border-right: 0; border-bottom: 1px solid var(--border); }
+        .wordmap-split { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <span class="brand-mark">م</span>
+          <div>
+            <h1>Mutalaah Cache Directory</h1>
+            <small>/feed · SQLite OCR + IndexedDB Glossaries + Local Storage</small>
+          </div>
+        </a>
+        <div class="global-search-wrap">
+          <span class="search-icon">🔍</span>
+          <input id="globalSearch" class="global-search" type="search" placeholder="Search PDFs, Arabic/English words, meanings, roots, OCR text…" autocomplete="off" />
+          <button id="globalSearchClear" class="search-clear" type="button" title="Clear search">×</button>
+        </div>
+        <div class="top-actions">
+          <button id="themeToggleBtn" class="btn" type="button" title="Toggle dark/light theme">◐ Theme</button>
+          <button id="refreshBtn" class="btn" type="button">↻ Refresh</button>
+          <a class="btn btn-primary" href="/">← Reader</a>
+        </div>
+      </header>
+
+      <section class="kpi-strip" id="kpiStrip">
+        <div class="kpi-card"><small>Cached PDFs / Books</small><strong id="kpiPdfs">—</strong><span id="kpiPdfsSub">Loading…</span></div>
+        <div class="kpi-card"><small>OCR Word Maps (SQLite)</small><strong id="kpiOcrPages">—</strong><span id="kpiOcrSub">—</span></div>
+        <div class="kpi-card"><small>Page Glossaries (IndexedDB)</small><strong id="kpiGlossPages">—</strong><span id="kpiGlossSub">—</span></div>
+        <div class="kpi-card"><small>Saved Dictionary</small><strong id="kpiDict">—</strong><span id="kpiDictSub">—</span></div>
+        <div class="kpi-card"><small>AI Cache &amp; Tashkil</small><strong id="kpiAi">—</strong><span id="kpiAiSub">—</span></div>
+      </section>
+
+      <div class="workspace">
+        <aside class="sidebar">
+          <div class="sidebar-section-label">
+            <span>Directory</span>
+            <span id="sidebarCount">0</span>
+          </div>
+          <div class="sidebar-scroll" id="sidebarTree"></div>
+        </aside>
+
+        <main class="main-pane" id="mainPane">
+          <div class="empty-state"><strong>Loading cached data…</strong>Inspecting SQLite server cache and browser IndexedDB.</div>
+        </main>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      const DB_NAME = "MutaalaLibrary";
+      const STORE = {
+        books: [],
+        bundles: [],
+        prepared: [],
+        corrections: [],
+        server: null,
+        serverError: "",
+        dictionary: [],
+        aiCache: {},
+        tashkilLs: {},
+        fawaid: [],
+        bookmarks: [],
+        drawings: {},
+        // Unified directory entries: one per logical book/PDF
+        directory: [],
+        selectedKey: "__search_all__", // "__search_all__" | "__local_storage__" | directory item key
+        selectedPage: null,
+        selectedTab: "glossary", // "glossary" | "wordmap" | "extras" | "raw"
+        pageDetailCache: new Map(),
+        globalQuery: "",
+        serverSearchHits: null,
+        serverSearchLoading: false,
+        wordFilter: "",
+      };
+
+      const $ = (sel) => document.querySelector(sel);
+
+      function showToast(msg) {
+        const el = $("#toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.classList.remove("show"), 2400);
+      }
+
+      function esc(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function fmtBytes(n) {
+        const v = Number(n || 0);
+        if (!v) return "0 B";
+        const u = ["B", "KB", "MB", "GB"];
+        const i = Math.min(u.length - 1, Math.floor(Math.log(v) / Math.log(1024)));
+        return `${(v / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
+      }
+
+      function fmtDate(iso) {
+        if (!iso) return "—";
+        try {
+          const d = new Date(iso);
+          if (Number.isNaN(d.getTime())) return iso;
+          return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+        } catch {
+          return iso;
+        }
+      }
+
+      function stripHarakat(s) {
+        return String(s || "")
+          .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
+          .replace(/[أإآٱ]/g, "ا")
+          .replace(/ى/g, "ي")
+          .replace(/ة/g, "ه")
+          .toLowerCase();
+      }
+
+      function matchesQuery(haystack, q) {
+        if (!q) return true;
+        const h = String(haystack || "");
+        const ql = q.toLowerCase();
+        if (h.toLowerCase().includes(ql)) return true;
+        const qs = stripHarakat(ql);
+        return qs ? stripHarakat(h).includes(qs) : false;
+      }
+
+      function isArabic(s) {
+        return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(String(s || ""));
+      }
+
+      async function sha256Blob(blob) {
+        if (!blob || !crypto?.subtle) return "";
+        try {
+          const buf = await blob.arrayBuffer();
+          const digest = await crypto.subtle.digest("SHA-256", buf);
+          return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+        } catch {
+          return "";
+        }
+      }
+
+      function openLibraryDb() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open(DB_NAME);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error || new Error("IndexedDB unavailable"));
+        });
+      }
+
+      async function readAllStore(db, storeName) {
+        if (!db || !db.objectStoreNames.contains(storeName)) return [];
+        return new Promise((resolve) => {
+          const tx = db.transaction(storeName, "readonly");
+          const req = tx.objectStore(storeName).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        });
+      }
+
+      async function deletePageBundleFromIdb(id) {
+        const db = await openLibraryDb();
+        if (!db.objectStoreNames.contains("pageBundles")) return;
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("pageBundles", "readwrite");
+          tx.objectStore("pageBundles").delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      }
+
+      function readJsonLs(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch {
+          return fallback;
+        }
+      }
+
+      async function loadAllData() {
+        // 1. Read localStorage
+        STORE.dictionary = readJsonLs("captionReader.dictionary.v2", []);
+        if (!Array.isArray(STORE.dictionary)) STORE.dictionary = [];
+        STORE.aiCache = readJsonLs("mutalaah.aiLookupCache.v1", {});
+        STORE.tashkilLs = readJsonLs("mutalaah.pageTashkil.v2", {});
+        STORE.fawaid = readJsonLs("captionReader.fawaid.v1", []);
+        STORE.bookmarks = readJsonLs("captionReader.bookmarks.v1", []);
+        STORE.drawings = readJsonLs("captionReader.drawings.v1", {});
+
+        // 2. Read IndexedDB
+        try {
+          const db = await openLibraryDb();
+          STORE.books = await readAllStore(db, "books");
+          STORE.bundles = await readAllStore(db, "pageBundles");
+          STORE.prepared = await readAllStore(db, "preparedBooks");
+          STORE.corrections = await readAllStore(db, "preparedCorrections");
+          db.close();
+        } catch (err) {
+          console.warn("IndexedDB read skipped:", err);
+          STORE.books = [];
+          STORE.bundles = [];
+        }
+
+        // 3. Read Server SQLite cache summary
+        try {
+          const resp = await fetch("/api/admin/cache/summary", { cache: "no-store" });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          STORE.server = await resp.json();
+          STORE.serverError = "";
+        } catch (err) {
+          STORE.server = null;
+          STORE.serverError = err instanceof Error ? err.message : String(err);
+        }
+
+        // 4. Link local books -> pdfHash using dictionary pdfHash, prepared hash, or SHA-256 of stored PDF blob
+        const dictHashByDoc = new Map();
+        for (const d of STORE.dictionary) {
+          if (d?.documentName && d?.pdfHash) {
+            dictHashByDoc.set(String(d.documentName).trim().toLowerCase(), String(d.pdfHash).trim());
+          }
+        }
+        const serverPdfs = Array.isArray(STORE.server?.pdfs) ? STORE.server.pdfs : [];
+        const serverHashByFilename = new Map();
+        for (const sp of serverPdfs) {
+          if (sp.filename) serverHashByFilename.set(sp.filename.trim().toLowerCase(), sp.pdfHash);
+        }
+
+        for (const b of STORE.books) {
+          const lowerName = String(b.pdfName || "").trim().toLowerCase();
+          b._pdfHash =
+            b.prepared?.pdfSha256
+            || dictHashByDoc.get(lowerName)
+            || serverHashByFilename.get(lowerName)
+            || "";
+          if (!b._pdfHash && b.pdfBlob && b.pdfBlob.size <= 35 * 1024 * 1024) {
+            b._pdfHash = await sha256Blob(b.pdfBlob);
+          }
+        }
+
+        buildUnifiedDirectory();
+        renderKpis();
+        renderSidebar();
+        renderMainPane();
+      }
+
+      function buildUnifiedDirectory() {
+        const itemsByKey = new Map();
+        const keyByHash = new Map();
+        const keyByBookId = new Map();
+        const keyByDocName = new Map();
+
+        const ensureItem = (key, seed = {}) => {
+          if (!itemsByKey.has(key)) {
+            itemsByKey.set(key, {
+              key,
+              title: seed.title || "Untitled PDF",
+              pdfName: seed.pdfName || "",
+              bookId: seed.bookId || "",
+              pdfHash: seed.pdfHash || "",
+              pageCount: Number(seed.pageCount || 0),
+              lastPage: Number(seed.lastPage || 0),
+              pdfSize: Number(seed.pdfSize || 0),
+              prepared: Boolean(seed.prepared),
+              ocrPages: new Map(),       // pageNumber -> [ocrRowSummary, ...]
+              glossaryPages: new Map(),  // pageNumber -> bundleRecord
+              tashkilPages: new Map(),   // pageNumber -> bundleRecord
+              dictEntries: [],
+              ocrTotalBytes: 0,
+              ocrTotalWords: 0,
+              glossaryTotalWords: 0,
+              latestAt: seed.latestAt || "",
+            });
+          }
+          const it = itemsByKey.get(key);
+          if (seed.title && (it.title === "Untitled PDF" || it.title.startsWith("PDF #"))) it.title = seed.title;
+          if (seed.pdfName && !it.pdfName) it.pdfName = seed.pdfName;
+          if (seed.bookId && !it.bookId) it.bookId = seed.bookId;
+          if (seed.pdfHash && !it.pdfHash) it.pdfHash = seed.pdfHash;
+          if (seed.pageCount > it.pageCount) it.pageCount = Number(seed.pageCount);
+          if (seed.pdfSize > it.pdfSize) it.pdfSize = Number(seed.pdfSize);
+          if (seed.lastPage > it.lastPage) it.lastPage = Number(seed.lastPage);
+          if (seed.latestAt && seed.latestAt > it.latestAt) it.latestAt = seed.latestAt;
+          return it;
+        };
+
+        // A. Seed from local IndexedDB books
+        for (const b of STORE.books) {
+          const key = b._pdfHash ? `hash:${b._pdfHash}` : `book:${b.id}`;
+          const it = ensureItem(key, {
+            title: b.title || (b.pdfName || "").replace(/\.pdf$/i, "") || b.id,
+            pdfName: b.pdfName || "",
+            bookId: b.id,
+            pdfHash: b._pdfHash || "",
+            pageCount: b.pageCount || 0,
+            lastPage: b.lastPage || 1,
+            pdfSize: b.pdfSize || 0,
+            prepared: Boolean(b.prepared),
+            latestAt: b.lastOpenedAt || "",
+          });
+          if (b._pdfHash) keyByHash.set(b._pdfHash, key);
+          keyByBookId.set(b.id, key);
+          if (b.pdfName) keyByDocName.set(b.pdfName.trim().toLowerCase(), key);
+        }
+
+        // B. Merge Server SQLite OCR PDFs
+        for (const sp of STORE.server?.pdfs || []) {
+          const lowerFn = String(sp.filename || "").trim().toLowerCase();
+          const key =
+            keyByHash.get(sp.pdfHash)
+            || (lowerFn && keyByDocName.get(lowerFn))
+            || `hash:${sp.pdfHash}`;
+          const fallbackTitle = sp.title || (sp.filename ? sp.filename.replace(/\.pdf$/i, "") : `PDF #${sp.pdfHash.slice(0, 10)}`);
+          const it = ensureItem(key, {
+            title: fallbackTitle,
+            pdfName: sp.filename || "",
+            pdfHash: sp.pdfHash,
+            pageCount: sp.knownPageCount || 0,
+            latestAt: sp.latestAt || "",
+          });
+          keyByHash.set(sp.pdfHash, key);
+          if (lowerFn && !keyByDocName.has(lowerFn)) keyByDocName.set(lowerFn, key);
+          it.ocrTotalBytes += Number(sp.totalBytes || 0);
+          it.ocrTotalWords += Number(sp.totalWords || 0);
+          for (const pg of sp.pages || []) {
+            const pNum = Number(pg.pageNumber);
+            if (!it.ocrPages.has(pNum)) it.ocrPages.set(pNum, []);
+            it.ocrPages.get(pNum).push(pg);
+          }
+        }
+
+        // C. Merge IndexedDB Page Bundles (glossary & tashkil)
+        for (const bundle of STORE.bundles) {
+          const bId = String(bundle.bookId || "").trim();
+          const key = keyByBookId.get(bId) || (bId ? `book:${bId}` : "book:unknown");
+          const cleanName = bId.includes("::") ? bId.split("::")[0] : bId;
+          const it = ensureItem(key, {
+            title: cleanName ? cleanName.replace(/\.pdf$/i, "") : "Cached Pages",
+            pdfName: cleanName || "",
+            bookId: bId,
+            latestAt: bundle.updatedAt || "",
+          });
+          if (bId && !keyByBookId.has(bId)) keyByBookId.set(bId, key);
+          const pNum = Number(bundle.page || 0);
+          if (pNum > 0) {
+            if (bundle.kind === "glossary" || String(bundle.id || "").startsWith("glossary:")) {
+              const existing = it.glossaryPages.get(pNum);
+              if (!existing || String(bundle.updatedAt || "") >= String(existing.updatedAt || "")) {
+                it.glossaryPages.set(pNum, bundle);
+              }
+            } else if (bundle.kind === "tashkil" || String(bundle.id || "").startsWith("tashkil:")) {
+              it.tashkilPages.set(pNum, bundle);
+            }
+          }
+        }
+
+        // D. Merge saved dictionary entries
+        for (const entry of STORE.dictionary) {
+          const dHash = String(entry?.pdfHash || "").trim();
+          const dName = String(entry?.documentName || "").trim();
+          const lowerDoc = dName.toLowerCase();
+          const key =
+            (dHash && keyByHash.get(dHash))
+            || (lowerDoc && keyByDocName.get(lowerDoc))
+            || (dName ? `doc:${lowerDoc}` : null);
+          if (key) {
+            const it = ensureItem(key, {
+              title: dName ? dName.replace(/\.pdf$/i, "") : "Saved Vocabulary",
+              pdfName: dName,
+              pdfHash: dHash,
+              latestAt: entry.updatedAt || entry.savedAt || "",
+            });
+            it.dictEntries.push(entry);
+          }
+        }
+
+        // Compute deduplicated glossary word counts per item
+        const list = [...itemsByKey.values()].map((it) => {
+          let gWords = 0;
+          for (const b of it.glossaryPages.values()) {
+            const uniqueEntries = new Set(Object.values(b.words || {}));
+            gWords += uniqueEntries.size;
+          }
+          it.glossaryTotalWords = gWords;
+          const allPages = new Set([
+            ...it.ocrPages.keys(),
+            ...it.glossaryPages.keys(),
+            ...it.tashkilPages.keys(),
+            ...it.dictEntries.map((d) => Number(d.pageNumber)).filter((n) => Number.isInteger(n) && n > 0),
+          ]);
+          it.allCachedPages = [...allPages].sort((a, b) => a - b);
+          return it;
+        });
+
+        list.sort((a, b) => {
+          const scoreA = a.ocrPages.size + a.glossaryPages.size + a.dictEntries.length;
+          const scoreB = b.ocrPages.size + b.glossaryPages.size + b.dictEntries.length;
+          if ((scoreB > 0) !== (scoreA > 0)) return scoreB > 0 ? 1 : -1;
+          return String(b.latestAt).localeCompare(String(a.latestAt));
+        });
+
+        STORE.directory = list;
+        if (STORE.selectedKey === "__search_all__" && list.length && !STORE.globalQuery) {
+          STORE.selectedKey = list[0].key;
+          STORE.selectedPage = list[0].allCachedPages[0] || null;
+        } else if (
+          STORE.selectedKey !== "__search_all__"
+          && STORE.selectedKey !== "__local_storage__"
+          && !itemsByKey.has(STORE.selectedKey)
+        ) {
+          STORE.selectedKey = list[0]?.key || "__search_all__";
+          STORE.selectedPage = list[0]?.allCachedPages?.[0] || null;
+        }
+      }
+
+      function renderKpis() {
+        const ocrPagesTotal = STORE.server?.totalCachedRows || 0;
+        const ocrWordsTotal = STORE.server?.totalWords || 0;
+        const dbSize = fmtBytes(STORE.server?.dbBytes || 0);
+        const glossBundles = STORE.bundles.filter((b) => b.kind === "glossary" || String(b.id || "").startsWith("glossary:"));
+        const tashkilBundles = STORE.bundles.filter((b) => b.kind === "tashkil" || String(b.id || "").startsWith("tashkil:"));
+        let glossWords = 0;
+        for (const b of glossBundles) glossWords += new Set(Object.values(b.words || {})).size;
+        const aiSingleCount = Object.keys(STORE.aiCache || {}).length;
+
+        $("#kpiPdfs").textContent = String(STORE.directory.length);
+        $("#kpiPdfsSub").textContent = `${STORE.books.length} in library · ${STORE.server?.pdfCount ?? 0} in SQLite`;
+
+        $("#kpiOcrPages").textContent = STORE.server ? String(ocrPagesTotal) : "Offline";
+        $("#kpiOcrSub").textContent = STORE.server
+          ? `${ocrWordsTotal.toLocaleString()} mapped words · ${dbSize}`
+          : (STORE.serverError || "Backend unreachable");
+
+        $("#kpiGlossPages").textContent = String(glossBundles.length);
+        $("#kpiGlossSub").textContent = `${glossWords.toLocaleString()} cached word meanings`;
+
+        $("#kpiDict").textContent = String(STORE.dictionary.length);
+        $("#kpiDictSub").textContent = `${STORE.fawaid.length} fawaid · ${STORE.bookmarks.length} bookmarks`;
+
+        $("#kpiAi").textContent = String(aiSingleCount);
+        $("#kpiAiSub").textContent = `${tashkilBundles.length + Object.keys(STORE.tashkilLs || {}).length} tashkil pages · ${STORE.server?.memoryCaches?.aiResponses ?? 0} RAM`;
+      }
+
+      function renderSidebar() {
+        const tree = $("#sidebarTree");
+        const q = STORE.globalQuery.trim();
+        const filtered = STORE.directory.filter((item) => {
+          if (!q) return true;
+          if (matchesQuery(item.title, q) || matchesQuery(item.pdfName, q) || matchesQuery(item.pdfHash, q)) return true;
+          for (const b of item.glossaryPages.values()) {
+            for (const [k, v] of Object.entries(b.words || {})) {
+              if (matchesQuery(k, q) || matchesQuery(v?.v, q) || matchesQuery(v?.m, q) || matchesQuery(v?.t, q) || matchesQuery(v?.r, q)) return true;
+            }
+          }
+          for (const d of item.dictEntries) {
+            if (matchesQuery(d.word, q) || matchesQuery(d.meaning, q) || matchesQuery(d.translation, q)) return true;
+          }
+          return false;
+        });
+
+        $("#sidebarCount").textContent = `${filtered.length} PDFs`;
+        const parts = [];
+
+        parts.push(`
+          <button type="button" class="tree-item ${STORE.selectedKey === "__search_all__" ? "active" : ""}" data-select="__search_all__">
+            <div class="tree-item-title">🔎 All Cached Words &amp; Search</div>
+            <div class="tree-item-sub"><span class="pill">Global Directory</span></div>
+          </button>
+          <button type="button" class="tree-item ${STORE.selectedKey === "__local_storage__" ? "active" : ""}" data-select="__local_storage__">
+            <div class="tree-item-title">🗄️ AI Cache, Usage &amp; Sessions</div>
+            <div class="tree-item-sub">
+              <span class="pill">${Object.keys(STORE.aiCache || {}).length} AI words</span>
+              <span class="pill">${STORE.server?.activeSessions?.length || 0} active PDFs</span>
+            </div>
+          </button>
+        `);
+
+        if (!filtered.length) {
+          parts.push(`<div class="empty-state" style="padding:18px 8px;">No matching PDFs</div>`);
+        } else {
+          for (const item of filtered) {
+            const active = STORE.selectedKey === item.key ? "active" : "";
+            parts.push(`
+              <button type="button" class="tree-item ${active}" data-select="${esc(item.key)}">
+                <div class="tree-item-title">📁 <span class="${isArabic(item.title) ? "ar" : ""}" style="${isArabic(item.title) ? "font-size:15px" : ""}">${esc(item.title)}</span></div>
+                <div class="tree-item-sub">
+                  ${item.ocrPages.size ? `<span class="pill blue">${item.ocrPages.size} OCR</span>` : ""}
+                  ${item.glossaryPages.size ? `<span class="pill green">${item.glossaryPages.size} Meanings</span>` : ""}
+                  ${item.dictEntries.length ? `<span class="pill amber">${item.dictEntries.length} Dict</span>` : ""}
+                  ${!item.ocrPages.size && !item.glossaryPages.size && !item.dictEntries.length ? `<span class="pill">No pages cached yet</span>` : ""}
+                </div>
+              </button>
+            `);
+          }
+        }
+
+        tree.innerHTML = parts.join("");
+        tree.querySelectorAll("[data-select]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            STORE.selectedKey = btn.dataset.select;
+            STORE.wordFilter = "";
+            const found = STORE.directory.find((d) => d.key === STORE.selectedKey);
+            STORE.selectedPage = found?.allCachedPages?.[0] || null;
+            renderSidebar();
+            renderMainPane();
+          });
+        });
+      }
+
+      function renderGlobalSearchView() {
+        const q = STORE.globalQuery.trim();
+        const rows = [];
+
+        for (const item of STORE.directory) {
+          for (const [pNum, bundle] of item.glossaryPages.entries()) {
+            const seenVal = new Set();
+            for (const [k, v] of Object.entries(bundle.words || {})) {
+              if (!v || seenVal.has(v)) continue;
+              seenVal.add(v);
+              const hay = `${item.title} p.${pNum} ${k} ${v.v || ""} ${v.l || ""} ${v.r || ""} ${v.m || ""} ${v.t || ""} ${v.g || ""}`;
+              if (!q || matchesQuery(hay, q)) {
+                rows.push({
+                  source: "Page Glossary",
+                  bookKey: item.key,
+                  bookTitle: item.title,
+                  page: pNum,
+                  word: v.v || k,
+                  root: v.r || "",
+                  grammar: [v.p, v.g].filter(Boolean).join(" · "),
+                  meaning: v.m || "",
+                  translation: v.t || "",
+                });
+              }
+            }
+          }
+        }
+
+        for (const d of STORE.dictionary) {
+          const hay = `${d.documentName || ""} ${d.word || ""} ${d.vocalizedForm || ""} ${d.root || ""} ${d.meaning || ""} ${d.translation || ""}`;
+          if (!q || matchesQuery(hay, q)) {
+            const matchedBook = STORE.directory.find((it) => it.pdfName && it.pdfName === d.documentName);
+            rows.push({
+              source: "Saved Dict",
+              bookKey: matchedBook?.key || "",
+              bookTitle: (d.documentName || "Dictionary").replace(/\.pdf$/i, ""),
+              page: d.pageNumber || 0,
+              word: d.vocalizedForm || d.word || "",
+              root: d.root || d.arabicMorphology?.root || "",
+              grammar: [d.partOfSpeech, d.grammarLabel].filter(Boolean).join(" · "),
+              meaning: d.meaning || "",
+              translation: d.translation || "",
+            });
+          }
+        }
+
+        const limited = rows.slice(0, 250);
+        const serverHits = STORE.serverSearchHits;
+
+        let serverSection = "";
+        if (q) {
+          if (STORE.serverSearchLoading) {
+            serverSection = `<div class="card"><div class="mono">Searching SQLite OCR word maps on server for "${esc(q)}"…</div></div>`;
+          } else if (Array.isArray(serverHits)) {
+            serverSection = `
+              <div class="card">
+                <div class="tabs-bar">
+                  <strong>Server OCR Word-Map Matches (${serverHits.length})</strong>
+                  <span class="mono">SQLite page_ocr_cache</span>
+                </div>
+                ${serverHits.length ? `
+                  <div class="table-wrap">
+                    <table>
+                      <thead><tr><th>PDF</th><th>Page</th><th>Matched OCR Words</th><th>Excerpt</th><th>Action</th></tr></thead>
+                      <tbody>
+                        ${serverHits.map((h) => `
+                          <tr>
+                            <td><strong>${esc(h.title || h.filename || h.pdfHash.slice(0, 12))}</strong><div class="mono">${esc(h.pdfHash.slice(0, 12))}</div></td>
+                            <td>p. ${h.pageNumber}</td>
+                            <td class="ar">${esc((h.matchedWords || []).join(" ، "))}</td>
+                            <td class="${isArabic(h.snippet) ? "ar" : ""}" style="${isArabic(h.snippet) ? "font-size:14px" : ""}">${esc(h.snippet)}</td>
+                            <td><button class="btn btn-sm" type="button" data-jump-hash="${esc(h.pdfHash)}" data-jump-page="${h.pageNumber}">Open Word Map</button></td>
+                          </tr>
+                        `).join("")}
+                      </tbody>
+                    </table>
+                  </div>
+                ` : `<div class="empty-state" style="padding:16px">No OCR word-map matches for "${esc(q)}".</div>`}
+              </div>
+            `;
+          }
+        }
+
+        $("#mainPane").innerHTML = `
+          ${serverSection}
+          <div class="card">
+            <div class="tabs-bar">
+              <strong>Cached Words Directory (${rows.length}${rows.length > 250 ? " · showing first 250" : ""})</strong>
+              <span class="mono">${q ? `Filtered by "${esc(q)}"` : "IndexedDB Page Glossaries + Saved Dictionary"}</span>
+            </div>
+            ${limited.length ? `
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Word</th><th>Root</th><th>Meaning</th><th>Translation</th><th>Book / Page</th><th>Cache</th></tr>
+                  </thead>
+                  <tbody>
+                    ${limited.map((r) => `
+                      <tr>
+                        <td class="${isArabic(r.word) ? "ar" : ""}"><strong>${esc(r.word)}</strong><div class="mono">${esc(r.grammar)}</div></td>
+                        <td class="ar" style="font-size:15px">${esc(r.root || "—")}</td>
+                        <td>${esc(r.meaning || "—")}</td>
+                        <td class="${isArabic(r.translation) ? "ar" : ""}">${esc(r.translation || "—")}</td>
+                        <td>
+                          ${r.bookKey ? `<button class="btn btn-sm" type="button" data-jump-key="${esc(r.bookKey)}" data-jump-page="${r.page}">${esc(r.bookTitle)}${r.page ? ` · p.${r.page}` : ""}</button>` : `${esc(r.bookTitle)}${r.page ? ` · p.${r.page}` : ""}`}
+                        </td>
+                        <td><span class="pill ${r.source === "Saved Dict" ? "amber" : "green"}">${esc(r.source)}</span></td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="empty-state"><strong>No cached words found</strong>${q ? `Try a different search term.` : `Click a word in the reader or turn on "Auto-preload next 5 pages" in Settings.`}</div>`}
+          </div>
+        `;
+
+        $("#mainPane").querySelectorAll("[data-jump-key]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            STORE.selectedKey = btn.dataset.jumpKey;
+            STORE.selectedPage = Number(btn.dataset.jumpPage) || null;
+            STORE.selectedTab = "glossary";
+            renderSidebar();
+            renderMainPane();
+          });
+        });
+        $("#mainPane").querySelectorAll("[data-jump-hash]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const item = STORE.directory.find((d) => d.pdfHash === btn.dataset.jumpHash);
+            if (item) {
+              STORE.selectedKey = item.key;
+              STORE.selectedPage = Number(btn.dataset.jumpPage) || null;
+              STORE.selectedTab = "wordmap";
+              renderSidebar();
+              renderMainPane();
+            }
+          });
+        });
+      }
+
+      function renderLocalStorageView() {
+        const aiEntries = Object.entries(STORE.aiCache || {});
+        const usage = STORE.server?.usage || [];
+        const sessions = STORE.server?.activeSessions || [];
+        const q = STORE.globalQuery.trim();
+        const filteredAi = aiEntries.filter(([k, v]) => !q || matchesQuery(`${k} ${v?.word || ""} ${v?.meaning || ""} ${v?.translation || ""}`, q));
+
+        $("#mainPane").innerHTML = `
+          <div class="card">
+            <div class="tabs-bar">
+              <strong>Server Status &amp; Active PDF Sessions</strong>
+              <span class="mono">${esc(STORE.server?.dbPath || "SQLite offline")}</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+              <span class="pill blue">SQLite DB: ${fmtBytes(STORE.server?.dbBytes || 0)}</span>
+              <span class="pill green">In-Memory AI Cache: ${STORE.server?.memoryCaches?.aiResponses ?? 0}</span>
+              <span class="pill">Tap OCR Crops (RAM): ${STORE.server?.memoryCaches?.tapOcrCrops ?? 0}</span>
+              <span class="pill">Active PDF Sessions: ${sessions.length}</span>
+            </div>
+            ${sessions.length ? `
+              <div class="table-wrap" style="margin-bottom:12px;">
+                <table>
+                  <thead><tr><th>Open PDF</th><th>Pages</th><th>Hash</th><th>Session ID</th></tr></thead>
+                  <tbody>
+                    ${sessions.map((s) => `
+                      <tr>
+                        <td><strong>${esc(s.filename)}</strong></td>
+                        <td>${s.pageCount}</td>
+                        <td class="mono">${esc(s.pdfHash.slice(0, 16))}…</td>
+                        <td class="mono">${esc(s.sessionId.slice(0, 14))}…</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="mono">No active PDF render sessions in backend RAM right now.</div>`}
+            ${usage.length ? `
+              <h3 style="margin:14px 0 8px;font-size:13px;">Monthly OCR Usage</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Month</th><th>Provider</th><th>Pages Scanned</th><th>Updated</th></tr></thead>
+                  <tbody>
+                    ${usage.map((u) => `<tr><td>${esc(u.month)}</td><td>${esc(u.provider)}</td><td><strong>${u.pages}</strong></td><td class="mono">${esc(fmtDate(u.updatedAt))}</td></tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : ""}
+          </div>
+
+          <div class="card">
+            <div class="tabs-bar">
+              <strong>Single-Word Persistent AI Cache (${filteredAi.length} / ${aiEntries.length})</strong>
+              <button id="clearSingleAiCacheBtn" class="btn btn-sm btn-danger" type="button">Clear AI word cache</button>
+            </div>
+            ${filteredAi.length ? `
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Word</th><th>Root</th><th>Meaning</th><th>Translation</th><th>Cache Key</th></tr></thead>
+                  <tbody>
+                    ${filteredAi.slice(0, 200).map(([k, v]) => `
+                      <tr>
+                        <td class="${isArabic(v?.word || k) ? "ar" : ""}"><strong>${esc(v?.vocalizedForm || v?.word || k)}</strong></td>
+                        <td class="ar" style="font-size:15px">${esc(v?.arabicMorphology?.root || v?.root || "—")}</td>
+                        <td>${esc(v?.meaning || "—")}</td>
+                        <td class="${isArabic(v?.translation) ? "ar" : ""}">${esc(v?.translation || "—")}</td>
+                        <td class="mono">${esc(k)}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="empty-state" style="padding:18px;">No single-word AI cache entries in localStorage.</div>`}
+          </div>
+        `;
+
+        $("#clearSingleAiCacheBtn")?.addEventListener("click", () => {
+          if (!confirm("Clear the browser's single-word AI lookup cache (mutalaah.aiLookupCache.v1)?")) return;
+          localStorage.removeItem("mutalaah.aiLookupCache.v1");
+          showToast("Cleared single-word AI cache.");
+          void loadAllData();
+        });
+      }
+
+      function renderPdfView(item) {
+        if (!item) {
+          renderGlobalSearchView();
+          return;
+        }
+        if (STORE.selectedPage && !item.allCachedPages.includes(STORE.selectedPage)) {
+          STORE.selectedPage = item.allCachedPages[0] || null;
+        } else if (!STORE.selectedPage && item.allCachedPages.length) {
+          STORE.selectedPage = item.allCachedPages[0];
+        }
+
+        const providersSet = new Set();
+        const versionsSet = new Set();
+        for (const rows of item.ocrPages.values()) {
+          for (const r of rows) {
+            providersSet.add(r.provider);
+            versionsSet.add(r.providerVersion);
+          }
+        }
+
+        const pageTilesHtml = item.allCachedPages.length
+          ? item.allCachedPages.map((pNum) => {
+              const hasOcr = item.ocrPages.has(pNum);
+              const hasGloss = item.glossaryPages.has(pNum);
+              const cls = hasOcr && hasGloss ? "has-both" : hasOcr ? "has-ocr" : hasGloss ? "has-gloss" : "";
+              const ocrRow = hasOcr ? item.ocrPages.get(pNum)[0] : null;
+              const glossB = hasGloss ? item.glossaryPages.get(pNum) : null;
+              const gCnt = glossB ? new Set(Object.values(glossB.words || {})).size : 0;
+              const subParts = [];
+              if (ocrRow) subParts.push(`${ocrRow.wordCount} map`);
+              if (hasGloss) subParts.push(`${gCnt} def`);
+              return `
+                <button type="button" class="page-tile ${cls} ${STORE.selectedPage === pNum ? "active" : ""}" data-page="${pNum}">
+                  <strong>p. ${pNum}</strong>
+                  <small>${esc(subParts.join(" · ") || "saved")}</small>
+                </button>
+              `;
+            }).join("")
+          : `<div class="empty-state" style="padding:16px;width:100%;">No OCR word maps or page glossaries cached for this PDF yet.</div>`;
+
+        $("#mainPane").innerHTML = `
+          <div class="card">
+            <div class="pdf-header">
+              <div>
+                <h2 class="${isArabic(item.title) ? "ar" : ""}" style="${isArabic(item.title) ? "font-size:22px" : ""}">${esc(item.title)}</h2>
+                <div class="hash-line">
+                  ${item.pdfName ? `<span>📄 ${esc(item.pdfName)}</span>` : ""}
+                  ${item.pdfHash ? `<span title="${esc(item.pdfHash)}">🔑 ${esc(item.pdfHash.slice(0, 16))}…</span>` : ""}
+                  ${item.pageCount ? `<span>📖 ${item.pageCount} pages</span>` : ""}
+                  ${item.ocrTotalBytes ? `<span>💾 ${fmtBytes(item.ocrTotalBytes)} OCR JSON</span>` : ""}
+                  ${versionsSet.size ? `<span>⚙️ ${esc([...versionsSet].join(", "))}</span>` : ""}
+                </div>
+              </div>
+              <div class="pdf-header-actions">
+                ${item.glossaryPages.size ? `<button id="clearPdfGlossBtn" class="btn btn-sm btn-danger" type="button">Clear Meanings (${item.glossaryPages.size}p)</button>` : ""}
+                ${item.pdfHash && item.ocrPages.size ? `<button id="clearPdfOcrBtn" class="btn btn-sm btn-danger" type="button">Clear OCR (${item.ocrPages.size}p)</button>` : ""}
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="page-legend">
+              <strong>Cached Pages (${item.allCachedPages.length})</strong>
+              <span><i class="dot dot-both"></i>Word Map + Meanings</span>
+              <span><i class="dot dot-ocr"></i>Word Map (OCR) only</span>
+              <span><i class="dot dot-gloss"></i>Meanings only</span>
+            </div>
+            <div class="pages-grid" id="pagesGrid">${pageTilesHtml}</div>
+          </div>
+
+          <div id="pageDetailHost"></div>
+        `;
+
+        $("#pagesGrid")?.querySelectorAll("[data-page]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            STORE.selectedPage = Number(btn.dataset.page);
+            STORE.wordFilter = "";
+            renderPdfView(item);
+          });
+        });
+
+        $("#clearPdfOcrBtn")?.addEventListener("click", async () => {
+          if (!confirm(`Delete ALL cached OCR word maps for "${item.title}" from SQLite?`)) return;
+          const resp = await fetch(`/api/admin/cache/pdf/${encodeURIComponent(item.pdfHash)}`, { method: "DELETE" });
+          if (resp.ok) {
+            STORE.pageDetailCache.clear();
+            showToast("Cleared OCR cache for this PDF.");
+            await loadAllData();
+          }
+        });
+
+        $("#clearPdfGlossBtn")?.addEventListener("click", async () => {
+          if (!confirm(`Delete all ${item.glossaryPages.size} cached page glossaries for "${item.title}" from IndexedDB?`)) return;
+          for (const b of item.glossaryPages.values()) {
+            await deletePageBundleFromIdb(b.id);
+          }
+          showToast("Cleared page glossaries for this PDF.");
+          await loadAllData();
+        });
+
+        if (STORE.selectedPage) {
+          void renderSelectedPageDetail(item, STORE.selectedPage);
+        }
+      }
+
+      async function fetchServerPageDetail(pdfHash, pageRow) {
+        const key = `${pdfHash}:${pageRow.pageNumber}:${pageRow.provider}:${pageRow.providerVersion}:${pageRow.renderScale}`;
+        if (STORE.pageDetailCache.has(key)) return STORE.pageDetailCache.get(key);
+        const qs = new URLSearchParams({
+          pdf_hash: pdfHash,
+          page_number: String(pageRow.pageNumber),
+          provider: pageRow.provider,
+          provider_version: pageRow.providerVersion,
+          render_scale: String(pageRow.renderScale),
+        });
+        const resp = await fetch(`/api/admin/cache/page?${qs.toString()}`, { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        STORE.pageDetailCache.set(key, data);
+        return data;
+      }
+
+      async function renderSelectedPageDetail(item, pageNum) {
+        const host = $("#pageDetailHost");
+        if (!host) return;
+        const ocrRows = item.ocrPages.get(pageNum) || [];
+        const glossBundle = item.glossaryPages.get(pageNum) || null;
+        const tashkilBundle = item.tashkilPages.get(pageNum) || null;
+        const pageDict = item.dictEntries.filter((d) => Number(d.pageNumber) === pageNum);
+
+        // Auto-switch tab if selected tab has nothing while the other does
+        if (STORE.selectedTab === "glossary" && !glossBundle && ocrRows.length) {
+          STORE.selectedTab = "wordmap";
+        } else if (STORE.selectedTab === "wordmap" && !ocrRows.length && glossBundle) {
+          STORE.selectedTab = "glossary";
+        }
+
+        const uniqueGlossWords = [];
+        if (glossBundle?.words) {
+          const seenObj = new Set();
+          for (const [k, v] of Object.entries(glossBundle.words)) {
+            if (!v || seenObj.has(v)) continue;
+            seenObj.add(v);
+            uniqueGlossWords.push({ key: k, ...v });
+          }
+        }
+
+        host.innerHTML = `
+          <div class="card">
+            <div class="tabs-bar">
+              <div class="tabs">
+                <button type="button" class="tab-btn ${STORE.selectedTab === "glossary" ? "active" : ""}" data-tab="glossary">
+                  Words &amp; Meanings (${uniqueGlossWords.length})
+                </button>
+                <button type="button" class="tab-btn ${STORE.selectedTab === "wordmap" ? "active" : ""}" data-tab="wordmap">
+                  Word Map / OCR (${ocrRows[0]?.wordCount ?? 0})
+                </button>
+                <button type="button" class="tab-btn ${STORE.selectedTab === "extras" ? "active" : ""}" data-tab="extras">
+                  Tashkil &amp; Dict (${pageDict.length + (tashkilBundle ? 1 : 0)})
+                </button>
+                <button type="button" class="tab-btn ${STORE.selectedTab === "raw" ? "active" : ""}" data-tab="raw">
+                  Raw JSON
+                </button>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="mono">Page ${pageNum}</span>
+                ${glossBundle ? `<button id="delPageGlossBtn" class="btn btn-sm btn-danger" type="button">Delete Meanings</button>` : ""}
+                ${ocrRows.length && item.pdfHash ? `<button id="delPageOcrBtn" class="btn btn-sm btn-danger" type="button">Delete OCR Map</button>` : ""}
+              </div>
+            </div>
+            <div id="tabBody"></div>
+          </div>
+        `;
+
+        host.querySelectorAll("[data-tab]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            STORE.selectedTab = btn.dataset.tab;
+            void renderSelectedPageDetail(item, pageNum);
+          });
+        });
+
+        $("#delPageGlossBtn")?.addEventListener("click", async () => {
+          if (!confirm(`Delete cached glossary meanings for page ${pageNum}?`)) return;
+          await deletePageBundleFromIdb(glossBundle.id);
+          showToast(`Deleted meanings cache for page ${pageNum}.`);
+          await loadAllData();
+        });
+
+        $("#delPageOcrBtn")?.addEventListener("click", async () => {
+          if (!confirm(`Delete cached OCR word map for page ${pageNum}? Next visit will rescan it.`)) return;
+          const qs = new URLSearchParams({ pdf_hash: item.pdfHash, page_number: String(pageNum) });
+          const resp = await fetch(`/api/admin/cache/page?${qs.toString()}`, { method: "DELETE" });
+          if (resp.ok) {
+            STORE.pageDetailCache.clear();
+            showToast(`Deleted OCR word map for page ${pageNum}.`);
+            await loadAllData();
+          }
+        });
+
+        const body = $("#tabBody");
+
+        if (STORE.selectedTab === "glossary") {
+          if (!glossBundle) {
+            body.innerHTML = `<div class="empty-state"><strong>No cached word meanings on page ${pageNum}</strong>Click a word on this page or enable "Auto-preload next 5 pages" in Settings to populate it.</div>`;
+            return;
+          }
+          const statusBadge = glossBundle.complete
+            ? `<span class="pill green">Complete</span>`
+            : `<span class="pill amber">Partial (${glossBundle.half1Done ? "Half 1 ✓" : "Half 1 …"} · ${glossBundle.half2Done ? "Half 2 ✓" : "Half 2 …"})</span>`;
+
+          const drawGlossTable = () => {
+            const wf = STORE.wordFilter.trim() || STORE.globalQuery.trim();
+            const rows = uniqueGlossWords.filter((w) =>
+              !wf || matchesQuery(`${w.key} ${w.v || ""} ${w.l || ""} ${w.r || ""} ${w.m || ""} ${w.t || ""} ${w.g || ""} ${w.pa || ""} ${w.ps || ""} ${w.pl || ""}`, wf)
+            );
+            $("#glossTableHost").innerHTML = rows.length ? `
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>#</th><th>Word</th><th>Root / Pattern</th><th>Grammar</th><th>Meaning</th><th>Translation</th><th>Forms</th></tr>
+                  </thead>
+                  <tbody>
+                    ${rows.map((w, idx) => {
+                      const forms = [w.pa && `ماضٍ: ${w.pa}`, w.ps && `مضارع: ${w.ps}`, w.vn && `مصدر: ${w.vn}`, w.pl && `جمع: ${w.pl}`].filter(Boolean).join(" · ");
+                      return `
+                        <tr>
+                          <td class="mono">${idx + 1}</td>
+                          <td class="${isArabic(w.v || w.key) ? "ar" : ""}"><strong>${esc(w.v || w.key)}</strong>${w.l && w.l !== w.v ? `<div class="mono">${esc(w.l)}</div>` : ""}</td>
+                          <td class="ar" style="font-size:15px">${esc([w.r, w.pt].filter(Boolean).join(" · ") || "—")}</td>
+                          <td>${esc([w.p, w.g].filter(Boolean).join(" · ") || "—")}</td>
+                          <td>${esc(w.m || "—")}</td>
+                          <td class="${isArabic(w.t) ? "ar" : ""}">${esc(w.t || "—")}</td>
+                          <td class="ar" style="font-size:14px">${esc(forms || "—")}</td>
+                        </tr>
+                      `;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="empty-state" style="padding:18px;">No words match "${esc(wf)}".</div>`;
+          };
+
+          body.innerHTML = `
+            <div class="local-filter-row">
+              <input id="pageWordFilter" class="local-filter-input" type="search" value="${esc(STORE.wordFilter)}" placeholder="Filter words on page ${pageNum}…" />
+              ${statusBadge}
+              <span class="pill">${esc(glossBundle.targetLanguage || "English")}</span>
+              <span class="mono">Updated ${esc(fmtDate(glossBundle.updatedAt))}</span>
+            </div>
+            <div id="glossTableHost"></div>
+          `;
+          $("#pageWordFilter").addEventListener("input", (e) => {
+            STORE.wordFilter = e.target.value;
+            drawGlossTable();
+          });
+          drawGlossTable();
+          return;
+        }
+
+        if (STORE.selectedTab === "wordmap" || STORE.selectedTab === "raw") {
+          let serverDetail = null;
+          if (ocrRows.length && item.pdfHash) {
+            body.innerHTML = `<div class="empty-state" style="padding:20px;">Loading full OCR word map for page ${pageNum}…</div>`;
+            try {
+              serverDetail = await fetchServerPageDetail(item.pdfHash, ocrRows[0]);
+            } catch (err) {
+              body.innerHTML = `<div class="empty-state"><strong>Could not load word map</strong>${esc(err.message)}</div>`;
+              return;
+            }
+          }
+
+          if (STORE.selectedTab === "raw") {
+            const rawObj = {
+              page: pageNum,
+              ocrWordMap: serverDetail?.payload || null,
+              glossaryBundle: glossBundle || null,
+              tashkilBundle: tashkilBundle || null,
+            };
+            body.innerHTML = `
+              <div class="local-filter-row">
+                <button id="copyRawJsonBtn" class="btn btn-sm" type="button">Copy JSON</button>
+                <span class="mono">${fmtBytes(JSON.stringify(rawObj).length)}</span>
+              </div>
+              <pre class="json-view">${esc(JSON.stringify(rawObj, null, 2))}</pre>
+            `;
+            $("#copyRawJsonBtn")?.addEventListener("click", async () => {
+              await navigator.clipboard.writeText(JSON.stringify(rawObj, null, 2));
+              showToast("Copied JSON to clipboard.");
+            });
+            return;
+          }
+
+          if (!serverDetail?.payload) {
+            body.innerHTML = `<div class="empty-state"><strong>No server OCR word map cached for page ${pageNum}</strong>Open this page in the reader with Page Word Map enabled to scan it.</div>`;
+            return;
+          }
+
+          const payload = serverDetail.payload;
+          const words = Array.isArray(payload.words) ? payload.words : [];
+          const imgW = Number(serverDetail.imageWidth || payload.imageWidth || 1000);
+          const imgH = Number(serverDetail.imageHeight || payload.imageHeight || 1414);
+          const vbW = 1000;
+          const vbH = Math.round((imgH / Math.max(1, imgW)) * 1000);
+
+          const polyHtml = words.map((w, idx) => {
+            const pts = Array.isArray(w.polygon) && w.polygon.length >= 3
+              ? w.polygon.map((p) => `${(Number(p.x || 0) * vbW).toFixed(1)},${(Number(p.y || 0) * vbH).toFixed(1)}`).join(" ")
+              : (() => {
+                  const b = w.bboxRatio || { x0: 0, y0: 0, x1: 0, y1: 0 };
+                  return `${(b.x0 * vbW).toFixed(1)},${(b.y0 * vbH).toFixed(1)} ${(b.x1 * vbW).toFixed(1)},${(b.y0 * vbH).toFixed(1)} ${(b.x1 * vbW).toFixed(1)},${(b.y1 * vbH).toFixed(1)} ${(b.x0 * vbW).toFixed(1)},${(b.y1 * vbH).toFixed(1)}`;
+                })();
+            return `<polygon class="wm-poly" data-widx="${idx}" points="${pts}"><title>${esc(w.text)}</title></polygon>`;
+          }).join("");
+
+          body.innerHTML = `
+            <div class="local-filter-row">
+              <input id="ocrWordFilter" class="local-filter-input" type="search" value="${esc(STORE.wordFilter)}" placeholder="Filter OCR word map…" />
+              <span class="pill blue">${esc(serverDetail.provider)} · ${esc(serverDetail.providerVersion)}</span>
+              <span class="pill">${imgW}×${imgH}px @ ${serverDetail.renderScale}×</span>
+              <span class="mono">${words.length} polygons · ${esc(fmtDate(serverDetail.createdAt))}</span>
+            </div>
+            <div class="wordmap-split">
+              <div class="wordmap-canvas-card">
+                <div class="wordmap-svg-wrap">
+                  <svg class="wordmap-svg" viewBox="0 0 ${vbW} ${vbH}" id="wmSvg">${polyHtml}</svg>
+                </div>
+                <div class="wm-inspect-bar" id="wmInspectBar">
+                  <span class="mono">Hover or click any bounding box to inspect word &amp; coordinates</span>
+                </div>
+              </div>
+              <div>
+                <div id="ocrWordsTableHost"></div>
+                ${payload.text ? `
+                  <details style="margin-top:12px;">
+                    <summary style="cursor:pointer;font-weight:600;color:var(--muted);">Full Extracted Page Text</summary>
+                    <pre class="json-view ar" style="margin-top:8px;font-size:16px;">${esc(payload.text)}</pre>
+                  </details>
+                ` : ""}
+              </div>
+            </div>
+          `;
+
+          const highlightIdx = (idx) => {
+            const w = words[idx];
+            if (!w) return;
+            $("#wmSvg")?.querySelectorAll(".wm-poly.selected").forEach((el) => el.classList.remove("selected"));
+            $("#wmSvg")?.querySelector(`.wm-poly[data-widx="${idx}"]`)?.classList.add("selected");
+            const b = w.bboxRatio || {};
+            const conf = Math.round(Number(w.confidence || 0) * 100);
+            $("#wmInspectBar").innerHTML = `
+              <strong class="${isArabic(w.text) ? "ar" : ""}" style="${isArabic(w.text) ? "font-size:20px" : ""}">${esc(w.text)}</strong>
+              <span class="mono">#${idx + 1} · ${conf}% · (${Number(b.x0 || 0).toFixed(3)}, ${Number(b.y0 || 0).toFixed(3)}) → (${Number(b.x1 || 0).toFixed(3)}, ${Number(b.y1 || 0).toFixed(3)})</span>
+            `;
+          };
+
+          $("#wmSvg")?.addEventListener("mouseover", (e) => {
+            const poly = e.target.closest?.(".wm-poly");
+            if (poly) highlightIdx(Number(poly.dataset.widx));
+          });
+          $("#wmSvg")?.addEventListener("click", (e) => {
+            const poly = e.target.closest?.(".wm-poly");
+            if (poly) highlightIdx(Number(poly.dataset.widx));
+          });
+
+          const drawOcrTable = () => {
+            const wf = STORE.wordFilter.trim() || STORE.globalQuery.trim();
+            const matched = words
+              .map((w, idx) => ({ w, idx }))
+              .filter(({ w }) => !wf || matchesQuery(w.text, wf));
+
+            $("#ocrWordsTableHost").innerHTML = matched.length ? `
+              <div class="table-wrap" style="max-height:520px;overflow-y:auto;">
+                <table>
+                  <thead><tr><th>#</th><th>Word</th><th>Conf</th><th>BBox Ratio (x0, y0 → x1, y1)</th></tr></thead>
+                  <tbody>
+                    ${matched.map(({ w, idx }) => {
+                      const b = w.bboxRatio || {};
+                      return `
+                        <tr data-row-widx="${idx}" style="cursor:pointer;">
+                          <td class="mono">${idx + 1}</td>
+                          <td class="${isArabic(w.text) ? "ar" : ""}"><strong>${esc(w.text)}</strong></td>
+                          <td class="mono">${Math.round(Number(w.confidence || 0) * 100)}%</td>
+                          <td class="mono">${Number(b.x0 || 0).toFixed(3)}, ${Number(b.y0 || 0).toFixed(3)} → ${Number(b.x1 || 0).toFixed(3)}, ${Number(b.y1 || 0).toFixed(3)}</td>
+                        </tr>
+                      `;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="empty-state" style="padding:18px;">No OCR words match "${esc(wf)}".</div>`;
+
+            $("#ocrWordsTableHost").querySelectorAll("[data-row-widx]").forEach((tr) => {
+              tr.addEventListener("mouseenter", () => highlightIdx(Number(tr.dataset.rowWidx)));
+              tr.addEventListener("click", () => highlightIdx(Number(tr.dataset.rowWidx)));
+            });
+          };
+
+          $("#ocrWordFilter").addEventListener("input", (e) => {
+            STORE.wordFilter = e.target.value;
+            drawOcrTable();
+          });
+          drawOcrTable();
+          return;
+        }
+
+        if (STORE.selectedTab === "extras") {
+          body.innerHTML = `
+            <h3 style="margin:0 0 8px;font-size:13.5px;">Saved Personal Dictionary on Page ${pageNum} (${pageDict.length})</h3>
+            ${pageDict.length ? `
+              <div class="table-wrap" style="margin-bottom:14px;">
+                <table>
+                  <thead><tr><th>Word</th><th>Meaning</th><th>Translation</th><th>Root</th></tr></thead>
+                  <tbody>
+                    ${pageDict.map((d) => `
+                      <tr>
+                        <td class="${isArabic(d.word) ? "ar" : ""}"><strong>${esc(d.vocalizedForm || d.word)}</strong></td>
+                        <td>${esc(d.meaning || "—")}</td>
+                        <td class="${isArabic(d.translation) ? "ar" : ""}">${esc(d.translation || "—")}</td>
+                        <td class="ar" style="font-size:15px">${esc(d.root || d.arabicMorphology?.root || "—")}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="mono" style="margin-bottom:14px;">No personal dictionary words saved on page ${pageNum}.</div>`}
+
+            <h3 style="margin:0 0 8px;font-size:13.5px;">Cached Tashkil Lines</h3>
+            ${tashkilBundle?.vocalizedLines?.length
+              ? `<pre class="json-view ar" style="font-size:17px;">${esc(tashkilBundle.vocalizedLines.join("\n"))}</pre>`
+              : `<div class="mono">No cached Tashkil overlay for page ${pageNum}.</div>`}
+          `;
+        }
+      }
+
+      function renderMainPane() {
+        if (STORE.selectedKey === "__search_all__") {
+          renderGlobalSearchView();
+          return;
+        }
+        if (STORE.selectedKey === "__local_storage__") {
+          renderLocalStorageView();
+          return;
+        }
+        const item = STORE.directory.find((d) => d.key === STORE.selectedKey);
+        renderPdfView(item);
+      }
+
+      // Theme sync with Mutalaah reader
+      const savedTheme = localStorage.getItem("captionReader.themeMode") || "light";
+      if (["dark", "dim", "navy"].includes(savedTheme)) document.body.classList.add("dark");
+      $("#themeToggleBtn").addEventListener("click", () => {
+        document.body.classList.toggle("dark");
+      });
+
+      // Global search wiring (filters local caches immediately + queries SQLite server cache debounced)
+      let serverSearchTimer = null;
+      const onGlobalSearchInput = () => {
+        const q = $("#globalSearch").value;
+        STORE.globalQuery = q;
+        $("#globalSearchClear").classList.toggle("show", Boolean(q.trim()));
+        if (q.trim() && STORE.selectedKey !== "__search_all__" && STORE.selectedKey !== "__local_storage__") {
+          STORE.selectedKey = "__search_all__";
+        }
+        renderSidebar();
+        renderMainPane();
+
+        clearTimeout(serverSearchTimer);
+        if (!q.trim()) {
+          STORE.serverSearchHits = null;
+          STORE.serverSearchLoading = false;
+          renderMainPane();
+          return;
+        }
+        STORE.serverSearchLoading = true;
+        renderMainPane();
+        serverSearchTimer = setTimeout(async () => {
+          try {
+            const resp = await fetch(`/api/admin/cache/search?q=${encodeURIComponent(q.trim())}`, { cache: "no-store" });
+            const data = resp.ok ? await resp.json() : { results: [] };
+            if (STORE.globalQuery.trim() === q.trim()) {
+              STORE.serverSearchHits = data.results || [];
+              STORE.serverSearchLoading = false;
+              renderMainPane();
+            }
+          } catch {
+            STORE.serverSearchHits = [];
+            STORE.serverSearchLoading = false;
+            renderMainPane();
+          }
+        }, 240);
+      };
+
+      $("#globalSearch").addEventListener("input", onGlobalSearchInput);
+      $("#globalSearchClear").addEventListener("click", () => {
+        $("#globalSearch").value = "";
+        onGlobalSearchInput();
+        $("#globalSearch").focus();
+      });
+
+      $("#refreshBtn").addEventListener("click", async () => {
+        STORE.pageDetailCache.clear();
+        await loadAllData();
+        showToast("Refreshed cache directory.");
+      });
+
+      void loadAllData();
+    </script>
+  </body>
+</html>
