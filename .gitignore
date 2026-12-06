@@ -12,7 +12,7 @@ backend/.env
 *.pyc
 __pycache__/
 .DS_Store
-
+*/binaries/*
 backend/captionreader_data/
 
 web/public/vendor/
