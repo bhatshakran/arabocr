@@ -20,6 +20,7 @@ import {
   deleteBook,
   getBook,
   getPreparedBook,
+  savePreparedBook,
   savePreparedCorrection,
   removePreparedDownload,
   listBooks,
@@ -144,6 +145,7 @@ const state = {
   lookupMode: false,
   lookupAvailable: true,
   showSavedAnnotations: false,
+  showWordHeatmap: false,
   tashkilMode: false,
   pageTashkilMaps: new Map(),
   pageTashkilRequests: new Map(),
@@ -312,6 +314,8 @@ const els = {
   lookupModeButton: document.querySelector("#lookupModeButton"),
   tashkilToggleButton: document.querySelector("#tashkilToggleButton"),
   annotationsToggleButton: document.querySelector("#annotationsToggleButton"),
+  heatmapToggleButton: document.querySelector("#heatmapToggleButton"),
+  railHeatmapBtn: document.querySelector("#railHeatmapBtn"),
   outlineToggleButton: document.querySelector("#outlineToggleButton"),
   outlineSidebar: document.querySelector("#outlineSidebar"),
   closeOutlineButton: document.querySelector("#closeOutlineButton"),
@@ -1671,7 +1675,18 @@ function createPagePlaceholder(pageNumber) {
   return placeholder;
 }
 
-function pruneRenderedPages(centerPage, keepRadius = 4) {
+function isLowEndMobileDevice() {
+  const narrow = typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 768px)")?.matches);
+  const lowMem = typeof navigator !== "undefined" && Number(navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 4;
+  return narrow || lowMem;
+}
+
+function getOptimalCanvasOutputScale() {
+  const dpr = window.devicePixelRatio || 1;
+  return Math.min(dpr, isLowEndMobileDevice() ? 1.25 : 1.75);
+}
+
+function pruneRenderedPages(centerPage, keepRadius = isLowEndMobileDevice() ? 2 : 4) {
   for (const wrapper of els.pdfPages.querySelectorAll(".pdf-page[data-rendered='true']")) {
     const pageNumber = Number(wrapper.dataset.pageNumber);
     if (!Number.isFinite(pageNumber) || Math.abs(pageNumber - centerPage) <= keepRadius) continue;
@@ -3047,10 +3062,14 @@ async function ensurePageWordMap(pageNumber, wrapper = getPageWrapper(pageNumber
   // This branch runs before every provider/cache selection. Even a force request cannot
   // spend OCR credits on a prepared book. Missing maps fail closed, not to cloud OCR.
   if (state.preparedBook) {
-    const source = state.preparedBook.pages[pageNumber];
+    const source = state.preparedBook.pages?.[pageNumber] || state.preparedBook.pages?.[String(pageNumber)];
     if (!source) {
-      setPageWordMapStatus(wrapper,"error","Prepared map missing. Download the book again.");
-      throw new Error("Prepared map missing. Download the book again.");
+      const msg = state.preparedBook.manifest?.partial
+        ? "Page not scanned in this offline pack"
+        : "Prepared map missing. Download the book again.";
+      setPageWordMapStatus(wrapper, state.preparedBook.manifest?.partial ? "info" : "error", msg);
+      if (state.preparedBook.manifest?.partial) return null;
+      throw new Error(msg);
     }
     const existing = state.pageWordMaps.get(pageNumber);
     const map = existing || applyPreparedCorrections(source,state.preparedBook.corrections.filter(c=>c.page===pageNumber));
@@ -3335,7 +3354,7 @@ async function renderServerPdfPage(pageNumber, wrapper) {
   const cssScale = (availableWidth / pageSize.width) * state.zoom;
   const viewportWidth = pageSize.width * cssScale;
   const viewportHeight = pageSize.height * cssScale;
-  const outputScale = Math.min(window.devicePixelRatio || 1, 1.75);
+  const outputScale = getOptimalCanvasOutputScale();
   const renderScale = Math.min(4, Math.max(0.25, cssScale * outputScale));
   wrapper.style.width = `${viewportWidth}px`;
   wrapper.style.height = `${viewportHeight}px`;
@@ -3391,7 +3410,7 @@ async function renderPdfJsPage(pageNumber, wrapper) {
   const availableWidth = getPageAvailableWidth();
   const cssScale = (availableWidth / unscaled.width) * state.zoom;
   const viewport = page.getViewport({ scale: cssScale });
-  const outputScale = Math.min(window.devicePixelRatio || 1, 1.75);
+  const outputScale = getOptimalCanvasOutputScale();
 
   wrapper.style.width = `${viewport.width}px`;
   wrapper.style.height = `${viewport.height}px`;
@@ -3763,6 +3782,15 @@ function renderAllSavedAnnotations() {
     const pageNumber = Number(wrapper.dataset.pageNumber);
     if (Number.isFinite(pageNumber)) renderSavedAnnotationsForPage(pageNumber, wrapper);
   }
+}
+
+function openDedicatedHeatmapPage() {
+  const params = new URLSearchParams();
+  if (state.serverPdfHash) params.set("hash", state.serverPdfHash);
+  else if (state.pdfFile?.name) params.set("book", state.pdfFile.name);
+  const qs = params.toString();
+  const url = `/feed${qs ? `?${qs}` : ""}#heatmap`;
+  window.open(url, "_blank", "noopener");
 }
 
 function simpleTextDigest(text) {
@@ -6407,10 +6435,26 @@ function recordClientCacheMetric({ tag, cacheHit, pageNumber = 0 }) {
 
 async function resolveWordLookup(word, context, signal, { allowPrepared = true, pageNumber = null, forceDeepAi = false } = {}) {
   if (!forceDeepAi && allowPrepared && state.preparedBook) {
-    const candidates = state.preparedBook.vocabulary.filter(e => (e.targetLanguage || "English") === state.translationLanguage && normalizeWord(e.word) === normalizeWord(word));
-    const exact = candidates.find(e=>cleanWord(e.word)===cleanWord(word));
-    const entry = exact || (candidates.length === 1 ? candidates[0] : null);
-    if (entry) return {...entry,word,source:"Prepared book vocabulary"};
+    const targetNorm = normalizeWord(word);
+    const targetLoose = arabicLooseKey(word);
+    const validPageNum = Number.isFinite(Number(pageNumber)) && Number(pageNumber) >= 1 ? Number(pageNumber) : null;
+    if (validPageNum) {
+      const cachedPage = await getCachedPageGlossary(validPageNum, state.translationLanguage);
+      const bundleHit = findWordInGlossaryMap(cachedPage?.words, word, state.translationLanguage);
+      if (bundleHit && bundleHit.meaning) {
+        return { ...bundleHit, word, source: "Offline Book Pack" };
+      }
+    }
+    const vocabList = Array.isArray(state.preparedBook.vocabulary) ? state.preparedBook.vocabulary : [];
+    const candidates = vocabList.filter((e) => {
+      const langOk = (e.targetLanguage || "English").toLowerCase() === (state.translationLanguage || "English").toLowerCase();
+      const wn = normalizeWord(e.word);
+      const wl = arabicLooseKey(e.word);
+      return langOk && ((targetNorm && wn === targetNorm) || (targetLoose && wl === targetLoose));
+    });
+    const exact = candidates.find((e) => cleanWord(e.word) === cleanWord(word));
+    const entry = exact || candidates[0] || vocabList.find((e) => (targetLoose && arabicLooseKey(e.word) === targetLoose));
+    if (entry) return { ...entry, word, source: entry.source || "Offline Book Pack" };
   }
   const cacheKey = `${normalizeWord(word)}:${state.documentLanguage}:${state.translationLanguage}:${state.lookupProvider}`;
   const cached = state.lookupCache.get(cacheKey);
@@ -7225,13 +7269,279 @@ async function toggleFullscreen() {
   }
 }
 
+
+// --- 1-Click Offline .mutalaah Book Pack Unpacker (pure browser, zero dependencies) ---
+async function inflateRawBytes(compressed) {
+  if (typeof DecompressionStream !== "function") {
+    throw new Error("This browser does not support native ZIP decompression (DecompressionStream).");
+  }
+  const ds = new DecompressionStream("deflate-raw");
+  const writer = ds.writable.getWriter();
+  void writer.write(compressed).then(() => writer.close()).catch(() => {});
+  const outBuf = await new Response(ds.readable).arrayBuffer();
+  return new Uint8Array(outBuf);
+}
+
+async function unpackMutalaahZip(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(arrayBuffer);
+  if (bytes.length < 22) throw new Error("Invalid .mutalaah pack (file is too small).");
+
+  // Locate End of Central Directory (EOCD) signature 0x06054b50 from the tail
+  const minOffset = Math.max(0, bytes.length - 65557);
+  let eocdOffset = -1;
+  for (let off = bytes.length - 22; off >= minOffset; off -= 1) {
+    if (view.getUint32(off, true) === 0x06054b50) {
+      eocdOffset = off;
+      break;
+    }
+  }
+  if (eocdOffset < 0) throw new Error("Not a valid .mutalaah ZIP archive.");
+
+  const entryCount = view.getUint16(eocdOffset + 10, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  const decoder = new TextDecoder("utf-8");
+  const files = new Map();
+
+  let cursor = cdOffset;
+  for (let i = 0; i < entryCount; i += 1) {
+    if (cursor + 46 > bytes.length || view.getUint32(cursor, true) !== 0x02014b50) {
+      throw new Error("Corrupted .mutalaah archive central directory.");
+    }
+    const method = view.getUint16(cursor + 10, true);
+    const compSize = view.getUint32(cursor + 20, true);
+    const nameLen = view.getUint16(cursor + 28, true);
+    const extraLen = view.getUint16(cursor + 30, true);
+    const commentLen = view.getUint16(cursor + 32, true);
+    const localHeaderOffset = view.getUint32(cursor + 42, true);
+    const name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLen));
+    cursor += 46 + nameLen + extraLen + commentLen;
+
+    if (localHeaderOffset + 30 > bytes.length || view.getUint32(localHeaderOffset, true) !== 0x04034b50) {
+      throw new Error(`Corrupted entry header for ${name}.`);
+    }
+    const lhNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const lhExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + lhNameLen + lhExtraLen;
+    const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
+
+    let unpacked;
+    if (method === 0) {
+      unpacked = rawSlice.slice();
+    } else if (method === 8) {
+      unpacked = await inflateRawBytes(rawSlice);
+    } else {
+      throw new Error(`Unsupported ZIP compression method (${method}) for ${name}.`);
+    }
+    files.set(name, unpacked);
+  }
+
+  const manifestBytes = files.get("manifest.json");
+  const pdfBytes = files.get("book.pdf");
+  if (!manifestBytes || !pdfBytes) {
+    throw new Error("Incomplete .mutalaah pack (missing manifest.json or book.pdf).");
+  }
+
+  const manifest = JSON.parse(decoder.decode(manifestBytes));
+  const pages = files.has("pages.json") ? JSON.parse(decoder.decode(files.get("pages.json"))) : {};
+  const vocabulary = files.has("vocabulary.json") ? JSON.parse(decoder.decode(files.get("vocabulary.json"))) : [];
+  const bundles = files.has("bundles.json") ? JSON.parse(decoder.decode(files.get("bundles.json"))) : [];
+  const srtBytes = files.get("lesson.srt") || null;
+
+  let packSha256 = String(manifest.packSha256 || "");
+  if (!packSha256 && globalThis.crypto?.subtle) {
+    const digest = await crypto.subtle.digest("SHA-256", arrayBuffer);
+    packSha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  if (!manifest.pdfSha256 && globalThis.crypto?.subtle) {
+    const digest = await crypto.subtle.digest("SHA-256", pdfBytes);
+    manifest.pdfSha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  return {
+    manifest,
+    packSha256: packSha256 || `local-${Date.now()}`,
+    pdfBlob: new Blob([pdfBytes], { type: "application/pdf" }),
+    srtBlob: srtBytes ? new Blob([srtBytes], { type: "text/plain;charset=utf-8" }) : null,
+    pages,
+    vocabulary: Array.isArray(vocabulary) ? vocabulary : [],
+    bundles: Array.isArray(bundles) ? bundles : [],
+  };
+}
+
+async function importOfflinePackFile(file) {
+  if (!file) return;
+  showToast(`Importing offline pack “${file.name}”…`, { persistent: true });
+  try {
+    const buf = await file.arrayBuffer();
+    const pack = await unpackMutalaahZip(buf);
+    const bookId = await savePreparedBook(pack);
+
+    // Restore bundled page glossaries & tashkil directly into IndexedDB for 0ms offline lookups
+    let restoredBundles = 0;
+    for (const b of pack.bundles || []) {
+      if (!b || typeof b !== "object") continue;
+      const pNum = Number(b.page || 0);
+      if (pNum < 1) continue;
+      if (b.kind === "glossary" && b.words && Object.keys(b.words).length) {
+        const lang = b.targetLanguage || pack.manifest.targetLanguage || "English";
+        await savePageBundle({
+          id: `glossary:v5:${bookId}:p${pNum}:${lang}`,
+          kind: "glossary",
+          bookId,
+          page: pNum,
+          targetLanguage: lang,
+          complete: Boolean(b.complete),
+          words: b.words,
+          updatedAt: b.updatedAt || new Date().toISOString(),
+        });
+        restoredBundles += 1;
+      } else if (b.kind === "tashkil" && Array.isArray(b.vocalizedLines) && b.vocalizedLines.length) {
+        const digest = b.digest || simpleTextDigest(b.vocalizedLines.join("\n"));
+        await savePageBundle({
+          id: `tashkil:v2:${bookId}:p${pNum}:${digest}`,
+          kind: "tashkil",
+          bookId,
+          page: pNum,
+          digest,
+          vocalizedLines: b.vocalizedLines,
+          updatedAt: b.updatedAt || new Date().toISOString(),
+        });
+      }
+    }
+
+    await renderLibrary();
+    const ocrCount = Object.keys(pack.pages || {}).length;
+    showToast(
+      `Imported “${pack.manifest.title}” offline (${ocrCount} OCR pages · ${pack.vocabulary.length} words · ${restoredBundles} page glossaries).`,
+      { kind: "success", duration: 4200 },
+    );
+    await openSavedBook(bookId);
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Could not import offline book pack.", { kind: "error", duration: 6000 });
+  }
+}
+
+async function exportCurrentBookOfflinePack() {
+  if (!state.pdfFile) {
+    showToast("Open a PDF book first to export an offline pack.", { kind: "warning" });
+    return;
+  }
+  const btn = document.querySelector("#exportOfflinePackReaderBtn");
+  const prevLabel = btn?.textContent || "Export Pack";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Packing…";
+  }
+  showToast("Building 1-click offline .mutalaah pack…", { persistent: true });
+  try {
+    const bookKey = getCurrentBookKey();
+    const pageCount = getPdfPageCount();
+    const defaultLang = state.translationLanguage || "English";
+    const bundlesToPack = [];
+    const vocabByKey = new Map();
+
+    const addVocab = (rawWord, rawObj, lang) => {
+      const clean = cleanWord(rawWord || rawObj?.word || rawObj?.v || "");
+      if (!clean || !rawObj || typeof rawObj !== "object") return;
+      const m = String(rawObj.m || rawObj.meaning || "").trim();
+      const t = String(rawObj.t || rawObj.translation || (lang === "English" ? m : "")).trim();
+      if (!m && !t) return;
+      const tLang = String(lang || rawObj.targetLanguage || defaultLang).trim();
+      const k = `${normalizeWord(clean)}::${tLang.toLowerCase()}`;
+      if (vocabByKey.has(k)) return;
+      vocabByKey.set(k, {
+        ...normalizeBundleWordEntry(clean, rawObj, tLang),
+        source: "Offline Book Pack",
+      });
+    };
+
+    for (let p = 1; p <= pageCount; p += 1) {
+      const gb = await getCachedPageGlossary(p, defaultLang);
+      if (gb?.words && Object.keys(gb.words).length) {
+        bundlesToPack.push({
+          kind: "glossary",
+          page: p,
+          targetLanguage: gb.targetLanguage || defaultLang,
+          complete: Boolean(gb.complete),
+          words: gb.words,
+          updatedAt: gb.updatedAt || new Date().toISOString(),
+        });
+        const seen = new Set();
+        for (const [k, v] of Object.entries(gb.words)) {
+          if (!v || seen.has(v)) continue;
+          seen.add(v);
+          addVocab(v.v || k, v, gb.targetLanguage || defaultLang);
+        }
+      }
+    }
+
+    const docName = state.pdfFile.name || "";
+    for (const d of state.dictionary) {
+      if (!d.documentName || d.documentName === docName) {
+        addVocab(d.word, d, d.targetLanguage || defaultLang);
+      }
+    }
+
+    const form = new FormData();
+    form.append("pdf", state.pdfFile, state.pdfFile.name);
+    if (state.srtFile) form.append("srt", state.srtFile, state.srtFile.name);
+    form.append("pdf_hash", state.serverPdfHash || "");
+    form.append("title", (state.pdfFile.name || "book").replace(/\.pdf$/i, ""));
+    form.append("pdf_name", state.pdfFile.name || "book.pdf");
+    form.append("target_language", defaultLang);
+    form.append(
+      "vocabulary_file",
+      new Blob([JSON.stringify([...vocabByKey.values()])], { type: "application/json" }),
+      "vocabulary.json",
+    );
+    form.append(
+      "bundles_file",
+      new Blob([JSON.stringify(bundlesToPack)], { type: "application/json" }),
+      "bundles.json",
+    );
+
+    const resp = await apiFetch("/api/admin/pack/export", { method: "POST", body: form });
+    if (!resp.ok) {
+      const payload = await resp.json().catch(() => ({}));
+      throw new Error(readApiError(payload, `Offline pack export failed (HTTP ${resp.status}).`));
+    }
+    const blob = await resp.blob();
+    const cleanTitle = (state.pdfFile.name || "mutalaah-book").replace(/\.pdf$/i, "");
+    await saveBlobCrossPlatform(`${cleanTitle}.mutalaah`, "application/octet-stream", blob);
+    const ocrPages = resp.headers.get("X-Mutalaah-Pack-Pages") || "0";
+    showToast(`Saved ${cleanTitle}.mutalaah (${formatBytes(blob.size)} · ${ocrPages} OCR pages · ${vocabByKey.size} words).`, { kind: "success", duration: 4200 });
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Could not export offline pack.", { kind: "error", duration: 5500 });
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevLabel;
+    }
+  }
+}
+
 els.addBookButton?.addEventListener("click", () => els.pdfInput?.click());
 els.emptyAddBookButton?.addEventListener("click", () => els.pdfInput?.click());
 document.querySelector("#heroAddBookButton")?.addEventListener("click", () => els.pdfInput?.click());
+const offlinePackInputEl = document.querySelector("#offlinePackInput");
+document.querySelector("#importOfflinePackButton")?.addEventListener("click", () => offlinePackInputEl?.click());
+offlinePackInputEl?.addEventListener("change", (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (file) void importOfflinePackFile(file);
+});
+document.querySelector("#exportOfflinePackReaderBtn")?.addEventListener("click", () => {
+  void exportCurrentBookOfflinePack();
+});
 els.pdfInput?.addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   event.target.value = "";
   if (!file) return;
+  if (/\.mutalaah$/i.test(file.name)) {
+    void importOfflinePackFile(file);
+    return;
+  }
   // Reopening the exact PDF of an installed prepared book must reuse its word maps.
   if (getRuntimeKind() === "web" && file.size <= MAX_PACK_BYTES && globalThis.crypto?.subtle) {
     try {
@@ -7422,6 +7732,8 @@ els.fullscreenButton.addEventListener("click", toggleFullscreen);
 els.lookupModeButton.addEventListener("click", () => setLookupMode(!state.lookupMode));
 els.tashkilToggleButton?.addEventListener("click", () => setTashkilMode(!state.tashkilMode));
 els.annotationsToggleButton?.addEventListener("click", () => setShowSavedAnnotations(!state.showSavedAnnotations));
+els.heatmapToggleButton?.addEventListener("click", () => openDedicatedHeatmapPage());
+els.railHeatmapBtn?.addEventListener("click", () => openDedicatedHeatmapPage());
 els.outlineToggleButton?.addEventListener("click", () => setOutlineOpen(!state.outlineOpen));
 els.closeOutlineButton?.addEventListener("click", () => setOutlineOpen(false));
 els.jumpPageForm?.addEventListener("submit", (event) => {
@@ -13181,6 +13493,10 @@ window.addEventListener("keydown", (event) => {
       event.preventDefault();
       setShowSavedAnnotations(!state.showSavedAnnotations);
       railMeaningsBtn?.classList.toggle("is-active", state.showSavedAnnotations);
+      break;
+    case "KeyW":
+      event.preventDefault();
+      openDedicatedHeatmapPage();
       break;
     case "KeyG":
       event.preventDefault();

@@ -1,0 +1,2048 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mutalaah · OCR Correction Studio (/ocr-studio)</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23113B2E%27/%3E%3Ctext x=%2732%27 y=%2742%27 text-anchor=%27middle%27 fill=%27%23FBF0D2%27 font-family=%27serif%27 font-size=%2734%27 font-weight=%27700%27%3E%D9%85%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/vendor/fonts/fonts.css" />
+    <style>
+      :root {
+        --bg: #f4f1ea;
+        --surface: #ffffff;
+        --surface-2: #faf8f4;
+        --canvas-bg: #e7e3d8;
+        --border: rgba(30, 56, 48, 0.14);
+        --text: #182722;
+        --muted: #5b6e67;
+        --accent: #245341;
+        --accent-soft: rgba(36, 83, 65, 0.12);
+        --blue: #2563eb;
+        --blue-soft: rgba(37, 99, 235, 0.14);
+        --amber: #d97706;
+        --amber-soft: rgba(217, 119, 6, 0.15);
+        --rose: #e11d48;
+        --rose-soft: rgba(225, 29, 72, 0.14);
+        --shadow: 0 4px 20px rgba(18, 36, 30, 0.08);
+        --radius: 11px;
+        --ar-font: "Noto Naskh Arabic", "Amiri", "Geeza Pro", "Traditional Arabic", serif;
+      }
+      body.dark {
+        --bg: #111614;
+        --surface: #19221f;
+        --surface-2: #141c19;
+        --canvas-bg: #0c100f;
+        --border: rgba(255, 255, 255, 0.11);
+        --text: #eef3f0;
+        --muted: #98aba3;
+        --accent: #4aa37e;
+        --accent-soft: rgba(74, 163, 126, 0.18);
+        --blue: #60a5fa;
+        --blue-soft: rgba(96, 165, 250, 0.18);
+        --amber: #f59e0b;
+        --amber-soft: rgba(245, 158, 11, 0.18);
+        --rose: #fb7185;
+        --rose-soft: rgba(251, 113, 133, 0.18);
+        --shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+      }
+
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 13.5px;
+        line-height: 1.4;
+      }
+
+      .studio-shell {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        overflow: hidden;
+      }
+
+      /* Topbar */
+      .topbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 8px 14px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        text-decoration: none;
+        color: inherit;
+        margin-right: 4px;
+      }
+      .brand-mark {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: #113b2e;
+        color: #fbf0d2;
+        display: grid;
+        place-items: center;
+        font-family: var(--ar-font);
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .brand h1 { margin: 0; font-size: 14.5px; font-weight: 700; }
+      .brand small { display: block; font-size: 10.5px; color: var(--muted); }
+
+      .tb-sep {
+        width: 1px;
+        height: 22px;
+        background: var(--border);
+        margin: 0 2px;
+      }
+      .tb-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .tb-spacer { flex: 1 1 auto; }
+
+      .btn, select.ctrl-select, input.ctrl-input {
+        height: 32px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 12.5px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 0 10px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .btn:hover:not(:disabled) { background: var(--surface-2); }
+      .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+      .btn.active {
+        background: var(--accent-soft);
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .btn-primary:hover:not(:disabled) { filter: brightness(1.07); background: var(--accent); }
+      .btn-blue {
+        background: var(--blue-soft);
+        border-color: rgba(37, 99, 235, 0.3);
+        color: var(--blue);
+      }
+      .btn-amber {
+        background: var(--amber-soft);
+        border-color: rgba(217, 119, 6, 0.35);
+        color: var(--amber);
+      }
+      .btn-danger {
+        background: var(--rose-soft);
+        border-color: rgba(225, 29, 72, 0.32);
+        color: var(--rose);
+      }
+      .btn-sm { height: 28px; padding: 0 8px; font-size: 12px; }
+      select.ctrl-select { padding: 0 8px; max-width: 240px; }
+      input.ctrl-input { padding: 0 9px; outline: none; }
+      input.ctrl-input:focus, select.ctrl-select:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2.5px var(--accent-soft);
+      }
+
+      .dirty-badge {
+        display: none;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: var(--amber-soft);
+        color: var(--amber);
+        font-size: 11.5px;
+        font-weight: 700;
+      }
+      .dirty-badge.show { display: inline-flex; }
+
+      /* 3-Column Studio Body */
+      .studio-body {
+        display: grid;
+        grid-template-columns: 245px 1fr 330px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      /* Left Panel: Pages & Bulk Tools */
+      .left-rail {
+        background: var(--surface);
+        border-right: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .panel-sec {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      .panel-sec-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+      .pages-rail-scroll {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 8px 10px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        align-content: start;
+      }
+      .p-chip {
+        padding: 6px 4px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        font: inherit;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1px;
+      }
+      .p-chip:hover { border-color: var(--accent); }
+      .p-chip.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .p-chip strong { font-size: 12.5px; }
+      .p-chip small { font-size: 10px; opacity: 0.78; }
+
+      .mini-form {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .mini-row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      /* Center Interactive Canvas */
+      .canvas-stage {
+        position: relative;
+        background: var(--canvas-bg);
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 18px 20px 44px;
+        min-width: 0;
+      }
+      .stage-banner {
+        width: 100%;
+        max-width: 860px;
+        margin-bottom: 10px;
+        padding: 7px 12px;
+        border-radius: 9px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12px;
+      }
+      .page-viewport {
+        position: relative;
+        background: #ffffff;
+        box-shadow: var(--shadow);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        user-select: none;
+        touch-action: none;
+        transform-origin: top center;
+      }
+      .page-bg-canvas, .page-bg-img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .overlay-svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        overflow: visible;
+      }
+      .overlay-svg.draw-cursor { cursor: crosshair; }
+
+      .word-box {
+        fill: rgba(36, 83, 65, 0.11);
+        stroke: rgba(36, 83, 65, 0.65);
+        stroke-width: 1.25;
+        cursor: pointer;
+        transition: fill 0.08s ease;
+      }
+      .word-box.conf-mid {
+        fill: rgba(217, 119, 6, 0.17);
+        stroke: rgba(217, 119, 6, 0.85);
+      }
+      .word-box.conf-low {
+        fill: rgba(225, 29, 72, 0.20);
+        stroke: rgba(225, 29, 72, 0.92);
+        stroke-width: 1.6;
+      }
+      .word-box.is-edited {
+        fill: rgba(16, 185, 129, 0.14);
+        stroke: rgba(16, 185, 129, 0.82);
+      }
+      .word-box:hover {
+        fill: rgba(37, 99, 235, 0.22);
+        stroke: var(--blue);
+        stroke-width: 1.8;
+      }
+      .word-box.selected {
+        fill: rgba(37, 99, 235, 0.24);
+        stroke: #2563eb;
+        stroke-width: 2.3;
+        cursor: move;
+      }
+      .word-box.dimmed {
+        opacity: 0.18;
+      }
+      .resize-handle {
+        fill: #ffffff;
+        stroke: #2563eb;
+        stroke-width: 1.8;
+        cursor: nwse-resize;
+      }
+      .resize-handle.ne, .resize-handle.sw { cursor: nesw-resize; }
+      .draft-rect {
+        fill: rgba(37, 99, 235, 0.18);
+        stroke: #2563eb;
+        stroke-width: 2;
+        stroke-dasharray: 5 3;
+        pointer-events: none;
+      }
+
+      .labels-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+      .labels-layer.hidden { display: none; }
+      .word-float-label {
+        position: absolute;
+        transform: translateY(-100%);
+        padding: 0 3px;
+        border-radius: 3px;
+        background: rgba(18, 36, 30, 0.82);
+        color: #fff;
+        font-family: var(--ar-font);
+        font-size: 11px;
+        line-height: 1.3;
+        white-space: nowrap;
+        direction: rtl;
+      }
+      .word-float-label.selected {
+        background: #2563eb;
+        z-index: 5;
+      }
+
+      /* Right Inspector & Word List */
+      .right-rail {
+        background: var(--surface);
+        border-left: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .inspector-box {
+        padding: 12px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-2);
+        flex-shrink: 0;
+      }
+      .word-edit-input {
+        width: 100%;
+        height: 44px;
+        padding: 4px 12px;
+        border-radius: 10px;
+        border: 1.5px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-family: var(--ar-font);
+        font-size: 22px;
+        font-weight: 600;
+        outline: none;
+      }
+      .word-edit-input:focus {
+        border-color: var(--blue);
+        box-shadow: 0 0 0 3px var(--blue-soft);
+      }
+      .action-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .meta-strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-top: 8px;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--muted);
+      }
+      .pill.green { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+      .pill.amber { background: var(--amber-soft); border-color: transparent; color: var(--amber); }
+      .pill.rose { background: var(--rose-soft); border-color: transparent; color: var(--rose); }
+      .pill.blue { background: var(--blue-soft); border-color: transparent; color: var(--blue); }
+
+      .wordlist-header {
+        padding: 9px 12px 7px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        flex-shrink: 0;
+      }
+      .filter-tabs {
+        display: flex;
+        gap: 5px;
+      }
+      .filter-tab {
+        flex: 1 1 0;
+        height: 26px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--muted);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .filter-tab.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .wordlist-scroll {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 6px 8px 18px;
+      }
+      .w-row {
+        width: 100%;
+        text-align: left;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text);
+        border-radius: 8px;
+        padding: 6px 9px;
+        margin-bottom: 2px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font: inherit;
+      }
+      .w-row:hover { background: var(--surface-2); }
+      .w-row.selected {
+        background: var(--blue-soft);
+        border-color: rgba(37, 99, 235, 0.45);
+      }
+      .w-row-text {
+        font-family: var(--ar-font);
+        font-size: 18px;
+        direction: rtl;
+        unicode-bidi: isolate;
+      }
+      .w-row-idx {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: var(--muted);
+        min-width: 26px;
+      }
+
+      .kbd-hint {
+        padding: 7px 12px;
+        border-top: 1px solid var(--border);
+        background: var(--surface-2);
+        font-size: 11px;
+        color: var(--muted);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      kbd {
+        padding: 1px 5px;
+        border-radius: 4px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10.5px;
+      }
+
+      .empty-state {
+        text-align: center;
+        padding: 30px 16px;
+        color: var(--muted);
+      }
+      .empty-state strong { display: block; color: var(--text); margin-bottom: 4px; }
+
+      .toast {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%) translateY(10px);
+        background: #182722;
+        color: #fff;
+        padding: 9px 15px;
+        border-radius: 10px;
+        font-size: 12.5px;
+        font-weight: 500;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.16s ease, transform 0.16s ease;
+        z-index: 1000;
+      }
+      .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+      @media (max-width: 1050px) {
+        .studio-body { grid-template-columns: 1fr; overflow-y: auto; }
+        .left-rail, .right-rail { max-height: 360px; border: 0; border-bottom: 1px solid var(--border); }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="studio-shell">
+      <header class="topbar">
+        <a class="brand" href="/ocr-studio">
+          <span class="brand-mark">م</span>
+          <div>
+            <h1>OCR Correction Studio</h1>
+            <small>Visual Polygon Editor · Split / Merge / AI Re-read</small>
+          </div>
+        </a>
+
+        <div class="tb-sep"></div>
+
+        <div class="tb-group">
+          <select id="bookSelect" class="ctrl-select" aria-label="Select cached PDF book"></select>
+          <button id="prevPageBtn" class="btn btn-sm" type="button" title="Previous cached page">←</button>
+          <span id="pageCounter" class="pill">p. —</span>
+          <button id="nextPageBtn" class="btn btn-sm" type="button" title="Next cached page">→</button>
+          <input id="localPdfInput" type="file" accept="application/pdf,.pdf" style="display:none" />
+          <button id="attachLocalPdfBtn" class="btn btn-sm" type="button" title="Load PDF file locally so you can see the scanned page behind the boxes">📄 Load Scan</button>
+        </div>
+
+        <div class="tb-sep"></div>
+
+        <div class="tb-group">
+          <button id="toolSelectBtn" class="btn btn-sm active" type="button" title="Select, drag & resize word boxes (V)">↖ Select</button>
+          <button id="toolDrawBtn" class="btn btn-sm" type="button" title="Click & drag on the scan to add a missed word (N)">＋ Add Box</button>
+          <button id="toggleLabelsBtn" class="btn btn-sm" type="button" title="Toggle floating Arabic text labels over boxes (L)">🏷 Labels</button>
+          <button id="zoomOutBtn" class="btn btn-sm" type="button" title="Zoom out">−</button>
+          <span id="zoomLabel" class="pill">100%</span>
+          <button id="zoomInBtn" class="btn btn-sm" type="button" title="Zoom in">+</button>
+        </div>
+
+        <div class="tb-spacer"></div>
+
+        <div class="tb-group">
+          <span id="dirtyBadge" class="dirty-badge">● Unsaved</span>
+          <button id="undoBtn" class="btn btn-sm" type="button" disabled title="Undo (Ctrl+Z)">↶</button>
+          <button id="redoBtn" class="btn btn-sm" type="button" disabled title="Redo (Ctrl+Y)">↷</button>
+          <button id="savePageBtn" class="btn btn-primary" type="button" disabled title="Save corrections directly to SQLite (Ctrl+S)">💾 Save Page</button>
+          <button id="themeBtn" class="btn btn-sm" type="button" title="Toggle theme">◐</button>
+          <a class="btn btn-sm" href="/feed">Directory</a>
+          <a class="btn btn-sm" href="/">← Reader</a>
+        </div>
+      </header>
+
+      <div class="studio-body">
+        <!-- LEFT: Cached pages & bulk tools -->
+        <aside class="left-rail">
+          <div class="panel-sec" style="padding-bottom:6px;">
+            <div class="panel-sec-title">
+              <span>Cached Pages</span>
+              <span id="pagesCountBadge">0</span>
+            </div>
+          </div>
+          <div class="pages-rail-scroll" id="pagesRail"></div>
+
+          <div class="panel-sec">
+            <div class="panel-sec-title">
+              <span>Book-Wide Find &amp; Replace</span>
+            </div>
+            <div class="mini-form">
+              <input id="bulkFindInput" class="ctrl-input" dir="auto" placeholder="Find OCR typo (e.g. سيلقر)" />
+              <input id="bulkReplaceInput" class="ctrl-input" dir="auto" placeholder="Replace with (e.g. سيلفر)" />
+              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);">
+                <input id="bulkExactCheck" type="checkbox" checked />
+                Exact word match only
+              </label>
+              <div class="mini-row">
+                <button id="replacePageBtn" class="btn btn-sm" type="button" style="flex:1">This Page</button>
+                <button id="replaceBookBtn" class="btn btn-sm btn-amber" type="button" style="flex:1">Entire Book</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-sec">
+            <div class="panel-sec-title">
+              <span>Re-scan Current Page</span>
+            </div>
+            <div class="mini-form">
+              <div class="mini-row">
+                <select id="rescanProviderSelect" class="ctrl-select" style="flex:1">
+                  <option value="auto">Auto (Default)</option>
+                  <option value="surya">Surya Local</option>
+                  <option value="google_vision">Google Vision</option>
+                  <option value="google_document_ai">Document AI</option>
+                </select>
+                <select id="rescanScaleSelect" class="ctrl-select" style="width:74px" title="Render scale">
+                  <option value="2.0">2.0×</option>
+                  <option value="2.5">2.5×</option>
+                  <option value="3.0" selected>3.0×</option>
+                  <option value="3.5">3.5×</option>
+                </select>
+              </div>
+              <button id="rescanPageBtn" class="btn btn-sm btn-blue" type="button" style="width:100%">↻ Force Re-scan Page</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- CENTER: Interactive Visual Page Canvas -->
+        <main class="canvas-stage" id="canvasStage">
+          <div class="stage-banner" id="stageBanner">
+            <span id="stageStatusText">Loading cached OCR books…</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              <span class="pill green" id="statHigh">0 high</span>
+              <span class="pill amber" id="statLow">0 low</span>
+              <span class="pill blue" id="statSelected">0 selected</span>
+            </div>
+          </div>
+          <div id="pageViewportHost">
+            <div class="empty-state"><strong>Select a cached PDF page</strong>Pick a book and page on the left to inspect and fix word polygons.</div>
+          </div>
+        </main>
+
+        <!-- RIGHT: Word Inspector & Synchronized List -->
+        <aside class="right-rail">
+          <div class="inspector-box" id="inspectorBox">
+            <div class="panel-sec-title" style="margin-bottom:6px;">
+              <span id="inspectorHeading">Word Inspector</span>
+              <button id="nextLowConfBtn" class="btn btn-sm btn-amber" type="button" title="Jump to next low-confidence word (Tab)">Next Low-Conf ⇥</button>
+            </div>
+            <input id="wordTextInput" class="word-edit-input" type="text" dir="auto" placeholder="Click a box on the page…" disabled />
+            <div class="action-grid">
+              <button id="aiRereadBtn" class="btn btn-sm btn-blue" type="button" disabled title="Crop this exact box from the scan and transcribe with OpenAI Vision">✨ AI Re-read</button>
+              <button id="verifyWordBtn" class="btn btn-sm btn-primary" type="button" disabled title="Mark verified (100%) and jump to next">✓ Verify &amp; Next</button>
+              <button id="splitWordBtn" class="btn btn-sm" type="button" disabled title="Split merged box into 2+ boxes (space-separate words in input first for smart RTL split)">✂ Split Box</button>
+              <button id="mergeWordsBtn" class="btn btn-sm" type="button" disabled title="Shift+Click 2+ boxes to merge them into one word">🔗 Merge (<span id="mergeCount">0</span>)</button>
+              <button id="deleteWordBtn" class="btn btn-sm btn-danger" type="button" disabled style="grid-column: 1 / -1;" title="Delete selected box(es) (Delete)">🗑 Delete Selected Box</button>
+            </div>
+            <div class="meta-strip" id="inspectorMeta">
+              <span>Shift+Click multiple boxes to merge · Drag corners to resize</span>
+            </div>
+          </div>
+
+          <div class="wordlist-header">
+            <div class="mini-row">
+              <input id="wordSearchInput" class="ctrl-input" dir="auto" placeholder="Filter words on page…" style="flex:1" />
+              <select id="lowConfThreshold" class="ctrl-select" style="width:76px" title="Low confidence cutoff">
+                <option value="0.90">&lt;90%</option>
+                <option value="0.85" selected>&lt;85%</option>
+                <option value="0.75">&lt;75%</option>
+                <option value="0.65">&lt;65%</option>
+              </select>
+            </div>
+            <div class="filter-tabs">
+              <button type="button" class="filter-tab active" data-wfilter="all">All</button>
+              <button type="button" class="filter-tab" data-wfilter="low">Low Conf</button>
+              <button type="button" class="filter-tab" data-wfilter="edited">Edited</button>
+            </div>
+          </div>
+
+          <div class="wordlist-scroll" id="wordListHost"></div>
+
+          <div class="kbd-hint">
+            <span><kbd>Ctrl+S</kbd> Save</span>
+            <span><kbd>Tab</kbd> Next low</span>
+            <span><kbd>V</kbd> Select</span>
+            <span><kbd>N</kbd> Draw box</span>
+            <span><kbd>Del</kbd> Delete</span>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script type="module">
+      const $ = (sel) => document.querySelector(sel);
+      const DB_NAME = "MutaalaLibrary";
+      const PDFJS_ROOT = new URL("./vendor/pdfjs/", document.baseURI);
+      let pdfjsLib = null;
+
+      const STUDIO = {
+        pdfs: [],
+        activeSessions: [],
+        idbBooks: [],
+        pdfDocCache: new Map(), // pdfHash -> PDFDocumentProxy
+        localPdfFiles: new Map(), // pdfHash -> File
+        selectedPdfHash: "",
+        selectedPage: null,
+        pageRow: null,
+        pageMeta: null, // full /api/admin/cache/page response
+        words: [], // working copy [{id, text, confidence, bboxRatio, polygon, edited}]
+        selectedIndices: new Set(),
+        primaryIndex: -1,
+        tool: "select", // "select" | "draw"
+        showLabels: false,
+        wordFilter: "all", // "all" | "low" | "edited"
+        wordQuery: "",
+        lowConfCutoff: 0.85,
+        zoom: 1.0,
+        dirty: false,
+        undoStack: [],
+        redoStack: [],
+        renderCanvasEl: null, // actual rendered scan canvas/img for AI crop reread
+        vbW: 1000,
+        vbH: 1414,
+        dragOp: null,
+      };
+
+      function showToast(msg) {
+        const el = $("#toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
+      }
+
+      function esc(s) {
+        return String(s ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function isArabic(s) {
+        return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(String(s || ""));
+      }
+
+      function clamp(v, lo, hi) {
+        return Math.min(hi, Math.max(lo, v));
+      }
+
+      function polyToBbox(w) {
+        if (w?.bboxRatio && Number.isFinite(Number(w.bboxRatio.x0))) {
+          const x0 = clamp(Number(w.bboxRatio.x0), 0, 1);
+          const y0 = clamp(Number(w.bboxRatio.y0), 0, 1);
+          const x1 = clamp(Number(w.bboxRatio.x1), x0 + 0.002, 1);
+          const y1 = clamp(Number(w.bboxRatio.y1), y0 + 0.002, 1);
+          return { x0, y0, x1, y1 };
+        }
+        const poly = Array.isArray(w?.polygon) ? w.polygon : [];
+        if (poly.length >= 3) {
+          const xs = poly.map((p) => Number(p.x || 0));
+          const ys = poly.map((p) => Number(p.y || 0));
+          const x0 = clamp(Math.min(...xs), 0, 1);
+          const y0 = clamp(Math.min(...ys), 0, 1);
+          const x1 = clamp(Math.max(...xs), x0 + 0.002, 1);
+          const y1 = clamp(Math.max(...ys), y0 + 0.002, 1);
+          return { x0, y0, x1, y1 };
+        }
+        return { x0: 0.1, y0: 0.1, x1: 0.2, y1: 0.14 };
+      }
+
+      function bboxToPoly(b) {
+        const x0 = Number(b.x0.toFixed(6));
+        const y0 = Number(b.y0.toFixed(6));
+        const x1 = Number(b.x1.toFixed(6));
+        const y1 = Number(b.y1.toFixed(6));
+        return [
+          { x: x0, y: y0 },
+          { x: x1, y: y0 },
+          { x: x1, y: y1 },
+          { x: x0, y: y1 },
+        ];
+      }
+
+      function cloneWords(list) {
+        return list.map((w) => ({
+          ...w,
+          bboxRatio: { ...w.bboxRatio },
+          polygon: bboxToPoly(w.bboxRatio),
+        }));
+      }
+
+      function pushUndoSnapshot() {
+        STUDIO.undoStack.push(cloneWords(STUDIO.words));
+        if (STUDIO.undoStack.length > 60) STUDIO.undoStack.shift();
+        STUDIO.redoStack = [];
+        setDirty(true);
+        syncHistoryButtons();
+      }
+
+      function setDirty(val) {
+        STUDIO.dirty = Boolean(val);
+        $("#dirtyBadge").classList.toggle("show", STUDIO.dirty);
+        $("#savePageBtn").disabled = !STUDIO.dirty || !STUDIO.pageMeta;
+      }
+
+      function syncHistoryButtons() {
+        $("#undoBtn").disabled = STUDIO.undoStack.length === 0;
+        $("#redoBtn").disabled = STUDIO.redoStack.length === 0;
+      }
+
+      async function loadPdfJs() {
+        if (pdfjsLib) return pdfjsLib;
+        const mod = await import(new URL("pdf.min.mjs", PDFJS_ROOT).href);
+        mod.GlobalWorkerOptions.workerSrc = new URL("pdf.worker.min.mjs", PDFJS_ROOT).href;
+        pdfjsLib = mod;
+        return pdfjsLib;
+      }
+
+      async function sha256Blob(blob) {
+        if (!blob || !crypto?.subtle) return "";
+        try {
+          const buf = await blob.arrayBuffer();
+          const digest = await crypto.subtle.digest("SHA-256", buf);
+          return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+        } catch {
+          return "";
+        }
+      }
+
+      async function loadIdbBooks() {
+        try {
+          const db = await new Promise((resolve, reject) => {
+            const req = indexedDB.open(DB_NAME);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          if (!db.objectStoreNames.contains("books")) { db.close(); return []; }
+          const books = await new Promise((resolve) => {
+            const tx = db.transaction("books", "readonly");
+            const req = tx.objectStore("books").getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => resolve([]);
+          });
+          db.close();
+          for (const b of books) {
+            if (b.prepared?.pdfSha256) b._hash = b.prepared.pdfSha256;
+            else if (b.pdfBlob && b.pdfBlob.size <= 45 * 1024 * 1024) {
+              b._hash = await sha256Blob(b.pdfBlob);
+            }
+          }
+          return books;
+        } catch {
+          return [];
+        }
+      }
+
+      async function getPdfDocForHash(pdfHash, pdfEntry) {
+        if (STUDIO.pdfDocCache.has(pdfHash)) return STUDIO.pdfDocCache.get(pdfHash);
+        let blob = STUDIO.localPdfFiles.get(pdfHash) || null;
+        if (!blob) {
+          const fnLower = String(pdfEntry?.filename || "").trim().toLowerCase();
+          const idbMatch = STUDIO.idbBooks.find(
+            (b) => (b._hash && b._hash === pdfHash) || (fnLower && String(b.pdfName || "").trim().toLowerCase() === fnLower),
+          );
+          blob = idbMatch?.pdfBlob || null;
+        }
+        if (!blob) return null;
+        try {
+          const pdfjs = await loadPdfJs();
+          const data = new Uint8Array(await blob.arrayBuffer());
+          const doc = await pdfjs.getDocument({
+            data,
+            cMapUrl: new URL("cmaps/", PDFJS_ROOT).href,
+            cMapPacked: true,
+            standardFontDataUrl: new URL("standard_fonts/", PDFJS_ROOT).href,
+            isEvalSupported: false,
+            disableWorkerRendering: true,
+          }).promise;
+          STUDIO.pdfDocCache.set(pdfHash, doc);
+          return doc;
+        } catch (err) {
+          console.warn("PDF.js load warning:", err);
+          return null;
+        }
+      }
+
+      async function initStudio() {
+        const savedTheme = localStorage.getItem("captionReader.themeMode") || "light";
+        if (["dark", "dim", "navy"].includes(savedTheme)) document.body.classList.add("dark");
+
+        try {
+          const [sumResp, idbBooks] = await Promise.all([
+            fetch("/api/admin/cache/summary", { cache: "no-store" }),
+            loadIdbBooks(),
+          ]);
+          if (!sumResp.ok) throw new Error(`Server returned HTTP ${sumResp.status}`);
+          const summary = await sumResp.json();
+          STUDIO.pdfs = summary.pdfs || [];
+          STUDIO.activeSessions = summary.activeSessions || [];
+          STUDIO.idbBooks = idbBooks;
+
+          renderBookSelector();
+
+          const params = new URLSearchParams(window.location.search);
+          const qHash = (params.get("hash") || "").trim();
+          const qPage = Number(params.get("page") || 0);
+
+          if (STUDIO.pdfs.length) {
+            const matched = STUDIO.pdfs.find((p) => p.pdfHash === qHash) || STUDIO.pdfs[0];
+            STUDIO.selectedPdfHash = matched.pdfHash;
+            $("#bookSelect").value = matched.pdfHash;
+            renderPagesRail();
+            const startPage = (qPage > 0 && matched.pages.some((p) => p.pageNumber === qPage))
+              ? qPage
+              : (matched.pages[0]?.pageNumber || null);
+            if (startPage) await loadPageForEditing(startPage);
+          } else {
+            $("#stageStatusText").textContent = "No OCR-cached PDFs found in SQLite yet. Open a PDF in the reader first.";
+          }
+        } catch (err) {
+          $("#stageStatusText").textContent = `Could not reach backend: ${err.message}`;
+        }
+      }
+
+      function getCurrentPdf() {
+        return STUDIO.pdfs.find((p) => p.pdfHash === STUDIO.selectedPdfHash) || null;
+      }
+
+      function renderBookSelector() {
+        const sel = $("#bookSelect");
+        if (!STUDIO.pdfs.length) {
+          sel.innerHTML = `<option value="">No cached PDFs</option>`;
+          return;
+        }
+        sel.innerHTML = STUDIO.pdfs
+          .map((p) => {
+            const label = p.title || (p.filename ? p.filename.replace(/\.pdf$/i, "") : `PDF #${p.pdfHash.slice(0, 10)}`);
+            return `<option value="${esc(p.pdfHash)}">${esc(label)} (${p.cachedPagesCount}p)</option>`;
+          })
+          .join("");
+      }
+
+      function renderPagesRail() {
+        const pdf = getCurrentPdf();
+        const rail = $("#pagesRail");
+        if (!pdf) {
+          $("#pagesCountBadge").textContent = "0";
+          rail.innerHTML = "";
+          return;
+        }
+        const uniquePages = [];
+        const seen = new Set();
+        for (const p of pdf.pages || []) {
+          if (seen.has(p.pageNumber)) continue;
+          seen.add(p.pageNumber);
+          uniquePages.push(p);
+        }
+        uniquePages.sort((a, b) => a.pageNumber - b.pageNumber);
+        $("#pagesCountBadge").textContent = String(uniquePages.length);
+        rail.innerHTML = uniquePages
+          .map((p) => `
+            <button type="button" class="p-chip ${STUDIO.selectedPage === p.pageNumber ? "active" : ""}" data-page="${p.pageNumber}">
+              <strong>${p.pageNumber}</strong>
+              <small>${p.wordCount}w</small>
+            </button>
+          `)
+          .join("");
+        rail.querySelectorAll("[data-page]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const pNum = Number(btn.dataset.page);
+            if (STUDIO.dirty && !confirm("You have unsaved corrections on this page. Discard and switch?")) return;
+            void loadPageForEditing(pNum);
+          });
+        });
+      }
+
+      async function loadPageForEditing(pageNumber) {
+        const pdf = getCurrentPdf();
+        if (!pdf) return;
+        const pageRow = (pdf.pages || []).find((p) => p.pageNumber === pageNumber);
+        if (!pageRow) return;
+
+        STUDIO.selectedPage = pageNumber;
+        STUDIO.pageRow = pageRow;
+        STUDIO.selectedIndices.clear();
+        STUDIO.primaryIndex = -1;
+        STUDIO.undoStack = [];
+        STUDIO.redoStack = [];
+        setDirty(false);
+        syncHistoryButtons();
+        renderPagesRail();
+
+        $("#pageCounter").textContent = `p. ${pageNumber}`;
+        $("#stageStatusText").textContent = `Loading page ${pageNumber} word polygons & scan…`;
+
+        const qs = new URLSearchParams({
+          pdf_hash: pdf.pdfHash,
+          page_number: String(pageNumber),
+          provider: pageRow.provider,
+          provider_version: pageRow.providerVersion,
+          render_scale: String(pageRow.renderScale),
+        });
+        const resp = await fetch(`/api/admin/cache/page?${qs.toString()}`, { cache: "no-store" });
+        if (!resp.ok) {
+          showToast(`Failed to load page ${pageNumber} (HTTP ${resp.status}).`);
+          return;
+        }
+        const detail = await resp.json();
+        STUDIO.pageMeta = detail;
+        const rawWords = Array.isArray(detail.payload?.words) ? detail.payload.words : [];
+        STUDIO.words = rawWords.map((w, idx) => {
+          const bbox = polyToBbox(w);
+          return {
+            id: w.id || `w-${idx}`,
+            text: String(w.text || "").trim(),
+            confidence: Number(w.confidence ?? 0.9),
+            bboxRatio: bbox,
+            polygon: bboxToPoly(bbox),
+            edited: Boolean(w.edited),
+            breakAfter: w.breakAfter || "SPACE",
+          };
+        });
+
+        const imgW = Number(detail.imageWidth || detail.payload?.imageWidth || 1000);
+        const imgH = Number(detail.imageHeight || detail.payload?.imageHeight || 1414);
+        STUDIO.vbW = 1000;
+        STUDIO.vbH = Math.round((imgH / Math.max(1, imgW)) * 1000);
+
+        await renderPageViewport(pdf, pageNumber);
+        renderOverlayBoxes();
+        renderInspector();
+        renderWordList();
+
+        const correctedTag = detail.payload?.manuallyCorrected ? " · Manually corrected" : "";
+        $("#stageStatusText").textContent = `${pdf.title || pdf.filename || pdf.pdfHash.slice(0, 10)} · Page ${pageNumber} · ${STUDIO.words.length} words (${detail.provider}${correctedTag})`;
+      }
+
+      async function renderPageViewport(pdf, pageNumber) {
+        const host = $("#pageViewportHost");
+        const baseW = Math.round(760 * STUDIO.zoom);
+        const baseH = Math.round((STUDIO.vbH / STUDIO.vbW) * baseW);
+
+        host.innerHTML = `
+          <div class="page-viewport" id="pageViewport" style="width:${baseW}px;height:${baseH}px;">
+            <canvas class="page-bg-canvas" id="pageBgCanvas"></canvas>
+            <div class="labels-layer ${STUDIO.showLabels ? "" : "hidden"}" id="labelsLayer"></div>
+            <svg class="overlay-svg ${STUDIO.tool === "draw" ? "draw-cursor" : ""}" id="overlaySvg" viewBox="0 0 ${STUDIO.vbW} ${STUDIO.vbH}"></svg>
+          </div>
+        `;
+
+        const canvas = $("#pageBgCanvas");
+        STUDIO.renderCanvasEl = canvas;
+
+        // 1. Try active server session first (instant PyMuPDF PNG)
+        const session = STUDIO.activeSessions.find((s) => s.pdfHash === pdf.pdfHash);
+        let renderedBg = false;
+        if (session) {
+          try {
+            const imgResp = await fetch(`/api/pdf/${encodeURIComponent(session.sessionId)}/page/${pageNumber}?scale=2.0`);
+            if (imgResp.ok) {
+              const bmp = await createImageBitmap(await imgResp.blob());
+              canvas.width = bmp.width;
+              canvas.height = bmp.height;
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(bmp, 0, 0);
+              bmp.close?.();
+              renderedBg = true;
+            }
+          } catch {
+            // Fall through to IndexedDB PDF.js
+          }
+        }
+
+        // 2. Fall back to IndexedDB / Local PDF rendered via bundled PDF.js
+        if (!renderedBg) {
+          const pdfDoc = await getPdfDocForHash(pdf.pdfHash, pdf);
+          if (pdfDoc && pageNumber <= pdfDoc.numPages) {
+            try {
+              const page = await pdfDoc.getPage(pageNumber);
+              const vp = page.getViewport({ scale: 2.0 });
+              canvas.width = Math.ceil(vp.width);
+              canvas.height = Math.ceil(vp.height);
+              const ctx = canvas.getContext("2d", { alpha: false });
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              await page.render({ canvasContext: ctx, viewport: vp }).promise;
+              renderedBg = true;
+            } catch (err) {
+              console.warn("PDF.js render failed:", err);
+            }
+          }
+        }
+
+        // 3. Fallback clean white sheet with subtle grid if PDF blob isn't loaded yet
+        if (!renderedBg) {
+          canvas.width = STUDIO.vbW;
+          canvas.height = STUDIO.vbH;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = "#94a3b8";
+          ctx.font = "14px sans-serif";
+          ctx.fillText("Click '📄 Load Scan' above to display the PDF scan behind these word boxes", 24, 30);
+        }
+
+        wireOverlayInteractions();
+      }
+
+      function renderOverlayBoxes() {
+        const svg = $("#overlaySvg");
+        const labels = $("#labelsLayer");
+        if (!svg) return;
+
+        let highCnt = 0;
+        let lowCnt = 0;
+        const rectsHtml = [];
+        const labelsHtml = [];
+
+        STUDIO.words.forEach((w, idx) => {
+          const b = w.bboxRatio;
+          const x = b.x0 * STUDIO.vbW;
+          const y = b.y0 * STUDIO.vbH;
+          const rw = Math.max(4, (b.x1 - b.x0) * STUDIO.vbW);
+          const rh = Math.max(5, (b.y1 - b.y0) * STUDIO.vbH);
+          const isLow = w.confidence < STUDIO.lowConfCutoff && !w.edited;
+          if (isLow) lowCnt += 1;
+          else highCnt += 1;
+
+          const isSel = STUDIO.selectedIndices.has(idx);
+          const clsList = ["word-box"];
+          if (w.edited) clsList.push("is-edited");
+          else if (w.confidence < 0.70) clsList.push("conf-low");
+          else if (w.confidence < STUDIO.lowConfCutoff) clsList.push("conf-mid");
+          if (isSel) clsList.push("selected");
+          if (STUDIO.wordFilter === "low" && !isLow && !isSel) clsList.push("dimmed");
+          if (STUDIO.wordFilter === "edited" && !w.edited && !isSel) clsList.push("dimmed");
+
+          rectsHtml.push(
+            `<rect class="${clsList.join(" ")}" data-widx="${idx}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="2"><title>${esc(w.text)} (${Math.round(w.confidence * 100)}%)</title></rect>`,
+          );
+
+          if (STUDIO.showLabels) {
+            labelsHtml.push(
+              `<span class="word-float-label ${isSel ? "selected" : ""}" style="left:${(b.x0 * 100).toFixed(2)}%;top:${(b.y0 * 100).toFixed(2)}%;">${esc(w.text)}</span>`,
+            );
+          }
+        });
+
+        // Draw 4 corner resize handles on the primary selected box
+        let handlesHtml = "";
+        if (STUDIO.primaryIndex >= 0 && STUDIO.primaryIndex < STUDIO.words.length && STUDIO.selectedIndices.size === 1) {
+          const b = STUDIO.words[STUDIO.primaryIndex].bboxRatio;
+          const x0 = b.x0 * STUDIO.vbW;
+          const y0 = b.y0 * STUDIO.vbH;
+          const x1 = b.x1 * STUDIO.vbW;
+          const y1 = b.y1 * STUDIO.vbH;
+          const hs = 8;
+          handlesHtml = [
+            ["nw", x0, y0],
+            ["ne", x1, y0],
+            ["sw", x0, y1],
+            ["se", x1, y1],
+          ]
+            .map(([dir, cx, cy]) => `<rect class="resize-handle ${dir}" data-handle="${dir}" x="${(cx - hs / 2).toFixed(1)}" y="${(cy - hs / 2).toFixed(1)}" width="${hs}" height="${hs}" rx="1.5" />`)
+            .join("");
+        }
+
+        svg.innerHTML = rectsHtml.join("") + handlesHtml;
+        if (labels) {
+          labels.classList.toggle("hidden", !STUDIO.showLabels);
+          labels.innerHTML = STUDIO.showLabels ? labelsHtml.join("") : "";
+        }
+
+        $("#statHigh").textContent = `${highCnt} ok`;
+        $("#statLow").textContent = `${lowCnt} low (<${Math.round(STUDIO.lowConfCutoff * 100)}%)`;
+        $("#statSelected").textContent = `${STUDIO.selectedIndices.size} selected`;
+      }
+
+      function svgPointFromEvent(ev) {
+        const svg = $("#overlaySvg");
+        const rect = svg.getBoundingClientRect();
+        return {
+          nx: clamp((ev.clientX - rect.left) / Math.max(1, rect.width), 0, 1),
+          ny: clamp((ev.clientY - rect.top) / Math.max(1, rect.height), 0, 1),
+        };
+      }
+
+      function wireOverlayInteractions() {
+        const svg = $("#overlaySvg");
+        if (!svg) return;
+
+        svg.onpointerdown = (ev) => {
+          if (ev.button !== 0) return;
+          const pt = svgPointFromEvent(ev);
+
+          if (STUDIO.tool === "draw") {
+            ev.preventDefault();
+            const draft = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+            draft.classList.add("draft-rect");
+            svg.appendChild(draft);
+            STUDIO.dragOp = { type: "draw", startX: pt.nx, startY: pt.ny, curX: pt.nx, curY: pt.ny, draftEl: draft };
+            return;
+          }
+
+          const handleEl = ev.target.closest?.(".resize-handle");
+          if (handleEl && STUDIO.primaryIndex >= 0) {
+            ev.preventDefault();
+            STUDIO.dragOp = {
+              type: "resize",
+              handle: handleEl.dataset.handle,
+              idx: STUDIO.primaryIndex,
+              origBox: { ...STUDIO.words[STUDIO.primaryIndex].bboxRatio },
+              moved: false,
+            };
+            return;
+          }
+
+          const boxEl = ev.target.closest?.(".word-box");
+          if (boxEl) {
+            ev.preventDefault();
+            const idx = Number(boxEl.dataset.widx);
+            if (ev.shiftKey) {
+              if (STUDIO.selectedIndices.has(idx)) {
+                STUDIO.selectedIndices.delete(idx);
+                if (STUDIO.primaryIndex === idx) {
+                  STUDIO.primaryIndex = [...STUDIO.selectedIndices][0] ?? -1;
+                }
+              } else {
+                STUDIO.selectedIndices.add(idx);
+                STUDIO.primaryIndex = idx;
+              }
+              renderOverlayBoxes();
+              renderInspector();
+              renderWordList();
+              return;
+            }
+
+            STUDIO.selectedIndices = new Set([idx]);
+            STUDIO.primaryIndex = idx;
+            renderOverlayBoxes();
+            renderInspector({ focusInput: false });
+            renderWordList({ scrollSelected: true });
+
+            STUDIO.dragOp = {
+              type: "move",
+              idx,
+              startX: pt.nx,
+              startY: pt.ny,
+              origBox: { ...STUDIO.words[idx].bboxRatio },
+              moved: false,
+            };
+          } else {
+            STUDIO.selectedIndices.clear();
+            STUDIO.primaryIndex = -1;
+            renderOverlayBoxes();
+            renderInspector();
+            renderWordList();
+          }
+        };
+      }
+
+      window.addEventListener("pointermove", (ev) => {
+        const op = STUDIO.dragOp;
+        if (!op) return;
+        const pt = svgPointFromEvent(ev);
+
+        if (op.type === "draw") {
+          op.curX = pt.nx;
+          op.curY = pt.ny;
+          const x0 = Math.min(op.startX, op.curX) * STUDIO.vbW;
+          const y0 = Math.min(op.startY, op.curY) * STUDIO.vbH;
+          const w = Math.abs(op.curX - op.startX) * STUDIO.vbW;
+          const h = Math.abs(op.curY - op.startY) * STUDIO.vbH;
+          op.draftEl.setAttribute("x", x0.toFixed(1));
+          op.draftEl.setAttribute("y", y0.toFixed(1));
+          op.draftEl.setAttribute("width", w.toFixed(1));
+          op.draftEl.setAttribute("height", h.toFixed(1));
+          return;
+        }
+
+        const wObj = STUDIO.words[op.idx];
+        if (!wObj) return;
+
+        if (op.type === "move") {
+          const dx = pt.nx - op.startX;
+          const dy = pt.ny - op.startY;
+          if (!op.moved && Math.hypot(dx, dy) < 0.003) return;
+          if (!op.moved) {
+            pushUndoSnapshot();
+            op.moved = true;
+          }
+          const bw = op.origBox.x1 - op.origBox.x0;
+          const bh = op.origBox.y1 - op.origBox.y0;
+          const nx0 = clamp(op.origBox.x0 + dx, 0, 1 - bw);
+          const ny0 = clamp(op.origBox.y0 + dy, 0, 1 - bh);
+          wObj.bboxRatio = { x0: nx0, y0: ny0, x1: nx0 + bw, y1: ny0 + bh };
+          wObj.polygon = bboxToPoly(wObj.bboxRatio);
+          wObj.edited = true;
+          renderOverlayBoxes();
+          return;
+        }
+
+        if (op.type === "resize") {
+          if (!op.moved) {
+            pushUndoSnapshot();
+            op.moved = true;
+          }
+          const b = { ...op.origBox };
+          const minW = 0.008;
+          const minH = 0.008;
+          if (op.handle.includes("w")) b.x0 = clamp(pt.nx, 0, b.x1 - minW);
+          if (op.handle.includes("e")) b.x1 = clamp(pt.nx, b.x0 + minW, 1);
+          if (op.handle.includes("n")) b.y0 = clamp(pt.ny, 0, b.y1 - minH);
+          if (op.handle.includes("s")) b.y1 = clamp(pt.ny, b.y0 + minH, 1);
+          wObj.bboxRatio = b;
+          wObj.polygon = bboxToPoly(b);
+          wObj.edited = true;
+          renderOverlayBoxes();
+        }
+      });
+
+      window.addEventListener("pointerup", () => {
+        const op = STUDIO.dragOp;
+        if (!op) return;
+        STUDIO.dragOp = null;
+
+        if (op.type === "draw") {
+          op.draftEl.remove();
+          const x0 = Math.min(op.startX, op.curX);
+          const y0 = Math.min(op.startY, op.curY);
+          const x1 = Math.max(op.startX, op.curX);
+          const y1 = Math.max(op.startY, op.curY);
+          if (x1 - x0 < 0.008 || y1 - y0 < 0.008) return;
+          pushUndoSnapshot();
+          const newBox = { x0, y0, x1, y1 };
+          STUDIO.words.push({
+            id: `manual-${Date.now()}`,
+            text: "كلمة",
+            confidence: 1.0,
+            bboxRatio: newBox,
+            polygon: bboxToPoly(newBox),
+            edited: true,
+            breakAfter: "SPACE",
+          });
+          const newIdx = STUDIO.words.length - 1;
+          STUDIO.selectedIndices = new Set([newIdx]);
+          STUDIO.primaryIndex = newIdx;
+          setTool("select");
+          renderOverlayBoxes();
+          renderInspector({ focusInput: true, selectAll: true });
+          renderWordList({ scrollSelected: true });
+          showToast("Added new word box. Type the word or click ✨ AI Re-read.");
+        } else if (op.moved) {
+          renderInspector();
+        }
+      });
+
+      function renderInspector({ focusInput = false, selectAll = false } = {}) {
+        const input = $("#wordTextInput");
+        const count = STUDIO.selectedIndices.size;
+        const hasPrimary = STUDIO.primaryIndex >= 0 && STUDIO.primaryIndex < STUDIO.words.length;
+        const w = hasPrimary ? STUDIO.words[STUDIO.primaryIndex] : null;
+
+        $("#mergeCount").textContent = String(count);
+        $("#mergeWordsBtn").disabled = count < 2;
+        $("#deleteWordBtn").disabled = count < 1;
+        $("#aiRereadBtn").disabled = !hasPrimary || count !== 1;
+        $("#verifyWordBtn").disabled = !hasPrimary;
+        $("#splitWordBtn").disabled = !hasPrimary || count !== 1;
+
+        if (!w) {
+          $("#inspectorHeading").textContent = "Word Inspector";
+          input.value = "";
+          input.disabled = true;
+          $("#inspectorMeta").innerHTML = `<span>Shift+Click multiple boxes to merge · Drag corners to resize</span>`;
+          return;
+        }
+
+        $("#inspectorHeading").textContent = count > 1 ? `${count} boxes selected` : `Word #${STUDIO.primaryIndex + 1}`;
+        input.disabled = count > 1;
+        if (input.value !== w.text) input.value = w.text;
+
+        const confPct = Math.round(Number(w.confidence || 0) * 100);
+        const confCls = w.edited ? "green" : (w.confidence < 0.7 ? "rose" : (w.confidence < STUDIO.lowConfCutoff ? "amber" : "green"));
+        const b = w.bboxRatio;
+        $("#inspectorMeta").innerHTML = `
+          <span class="pill ${confCls}">${w.edited ? "✓ Verified" : `${confPct}% conf`}</span>
+          <span>(${b.x0.toFixed(3)}, ${b.y0.toFixed(3)}) → (${b.x1.toFixed(3)}, ${b.y1.toFixed(3)})</span>
+        `;
+
+        if (focusInput && !input.disabled) {
+          input.focus();
+          if (selectAll) input.select();
+        }
+      }
+
+      function renderWordList({ scrollSelected = false } = {}) {
+        const host = $("#wordListHost");
+        const q = STUDIO.wordQuery.trim().toLowerCase();
+        const rows = STUDIO.words
+          .map((w, idx) => ({ w, idx }))
+          .filter(({ w }) => {
+            if (STUDIO.wordFilter === "low" && (w.confidence >= STUDIO.lowConfCutoff || w.edited)) return false;
+            if (STUDIO.wordFilter === "edited" && !w.edited) return false;
+            if (q && !String(w.text || "").toLowerCase().includes(q)) return false;
+            return true;
+          });
+
+        if (!rows.length) {
+          host.innerHTML = `<div class="empty-state" style="padding:20px;">No words match this filter.</div>`;
+          return;
+        }
+
+        host.innerHTML = rows
+          .map(({ w, idx }) => {
+            const isSel = STUDIO.selectedIndices.has(idx);
+            const confPct = Math.round(Number(w.confidence || 0) * 100);
+            const badgeCls = w.edited ? "green" : (w.confidence < 0.7 ? "rose" : (w.confidence < STUDIO.lowConfCutoff ? "amber" : ""));
+            return `
+              <button type="button" class="w-row ${isSel ? "selected" : ""}" data-lidx="${idx}">
+                <span class="w-row-idx">#${idx + 1}</span>
+                <span class="w-row-text">${esc(w.text)}</span>
+                <span class="pill ${badgeCls}">${w.edited ? "✓" : `${confPct}%`}</span>
+              </button>
+            `;
+          })
+          .join("");
+
+        host.querySelectorAll("[data-lidx]").forEach((btn) => {
+          btn.addEventListener("click", (ev) => {
+            const idx = Number(btn.dataset.lidx);
+            if (ev.shiftKey) {
+              if (STUDIO.selectedIndices.has(idx)) STUDIO.selectedIndices.delete(idx);
+              else STUDIO.selectedIndices.add(idx);
+              STUDIO.primaryIndex = idx;
+            } else {
+              STUDIO.selectedIndices = new Set([idx]);
+              STUDIO.primaryIndex = idx;
+            }
+            renderOverlayBoxes();
+            renderInspector({ focusInput: !ev.shiftKey });
+            renderWordList();
+            scrollBoxIntoView(idx);
+          });
+        });
+
+        if (scrollSelected && STUDIO.primaryIndex >= 0) {
+          host.querySelector(`.w-row[data-lidx="${STUDIO.primaryIndex}"]`)?.scrollIntoView({ block: "nearest" });
+        }
+      }
+
+      function scrollBoxIntoView(idx) {
+        const rect = $("#overlaySvg")?.querySelector(`.word-box[data-widx="${idx}"]`);
+        rect?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+      }
+
+      function setTool(t) {
+        STUDIO.tool = t;
+        $("#toolSelectBtn").classList.toggle("active", t === "select");
+        $("#toolDrawBtn").classList.toggle("active", t === "draw");
+        $("#overlaySvg")?.classList.toggle("draw-cursor", t === "draw");
+      }
+
+      // Word text live edit
+      let textEditSnapshotArmed = true;
+      $("#wordTextInput").addEventListener("focus", () => { textEditSnapshotArmed = true; });
+      $("#wordTextInput").addEventListener("input", (ev) => {
+        if (STUDIO.primaryIndex < 0) return;
+        const w = STUDIO.words[STUDIO.primaryIndex];
+        if (!w) return;
+        if (textEditSnapshotArmed) {
+          pushUndoSnapshot();
+          textEditSnapshotArmed = false;
+        }
+        w.text = ev.target.value;
+        w.confidence = 1.0;
+        w.edited = true;
+        renderOverlayBoxes();
+        renderWordList();
+      });
+
+      $("#wordTextInput").addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          verifyAndJumpNext();
+        }
+      });
+
+      function jumpToNextLowConf() {
+        if (!STUDIO.words.length) return;
+        const start = (STUDIO.primaryIndex + 1) % STUDIO.words.length;
+        for (let step = 0; step < STUDIO.words.length; step += 1) {
+          const idx = (start + step) % STUDIO.words.length;
+          const w = STUDIO.words[idx];
+          if (!w.edited && w.confidence < STUDIO.lowConfCutoff) {
+            STUDIO.selectedIndices = new Set([idx]);
+            STUDIO.primaryIndex = idx;
+            renderOverlayBoxes();
+            renderInspector({ focusInput: true, selectAll: true });
+            renderWordList({ scrollSelected: true });
+            scrollBoxIntoView(idx);
+            return;
+          }
+        }
+        showToast("All words on this page meet the confidence threshold!");
+      }
+
+      function verifyAndJumpNext() {
+        if (STUDIO.primaryIndex >= 0 && STUDIO.primaryIndex < STUDIO.words.length) {
+          const w = STUDIO.words[STUDIO.primaryIndex];
+          if (!w.edited) pushUndoSnapshot();
+          w.confidence = 1.0;
+          w.edited = true;
+          renderOverlayBoxes();
+          renderWordList();
+        }
+        jumpToNextLowConf();
+      }
+
+      // Split Box (RTL-aware proportional split!)
+      function splitSelectedBox() {
+        if (STUDIO.primaryIndex < 0 || STUDIO.selectedIndices.size !== 1) return;
+        const idx = STUDIO.primaryIndex;
+        const w = STUDIO.words[idx];
+        const b = w.bboxRatio;
+        const rawText = $("#wordTextInput").value.trim() || w.text;
+        let parts = rawText.split(/\s+/).filter(Boolean);
+        if (parts.length < 2) {
+          const mid = Math.max(1, Math.floor(rawText.length / 2));
+          parts = [rawText.slice(0, mid), rawText.slice(mid) || rawText];
+        }
+        pushUndoSnapshot();
+        const rtl = isArabic(rawText);
+        const weights = parts.map((p) => Math.max(1, p.length));
+        const totalW = weights.reduce((a, c) => a + c, 0);
+        const spanX = b.x1 - b.x0;
+        const gap = Math.min(0.004, spanX * 0.04);
+        let cursor = 0;
+        const newWords = [];
+        parts.forEach((txt, pIdx) => {
+          const frac0 = cursor / totalW;
+          cursor += weights[pIdx];
+          const frac1 = cursor / totalW;
+          let bx0, bx1;
+          if (rtl) {
+            bx1 = b.x1 - frac0 * spanX - (pIdx > 0 ? gap / 2 : 0);
+            bx0 = b.x1 - frac1 * spanX + (pIdx < parts.length - 1 ? gap / 2 : 0);
+          } else {
+            bx0 = b.x0 + frac0 * spanX + (pIdx > 0 ? gap / 2 : 0);
+            bx1 = b.x0 + frac1 * spanX - (pIdx < parts.length - 1 ? gap / 2 : 0);
+          }
+          const nb = { x0: Math.min(bx0, bx1), y0: b.y0, x1: Math.max(bx0, bx1), y1: b.y1 };
+          newWords.push({
+            id: `${w.id}-s${pIdx}`,
+            text: txt,
+            confidence: 1.0,
+            bboxRatio: nb,
+            polygon: bboxToPoly(nb),
+            edited: true,
+            breakAfter: "SPACE",
+          });
+        });
+        STUDIO.words.splice(idx, 1, ...newWords);
+        STUDIO.selectedIndices = new Set([idx]);
+        STUDIO.primaryIndex = idx;
+        renderOverlayBoxes();
+        renderInspector({ focusInput: true });
+        renderWordList({ scrollSelected: true });
+        showToast(`Split into ${newWords.length} word boxes.`);
+      }
+
+      // Merge 2+ Selected Boxes (RTL-aware reading order)
+      function mergeSelectedBoxes() {
+        if (STUDIO.selectedIndices.size < 2) return;
+        const indices = [...STUDIO.selectedIndices].sort((a, b) => a - b);
+        const items = indices.map((i) => STUDIO.words[i]).filter(Boolean);
+        if (items.length < 2) return;
+
+        pushUndoSnapshot();
+        const rtl = items.some((it) => isArabic(it.text));
+        // Order fragments right-to-left for Arabic (or left-to-right for English)
+        const ordered = [...items].sort((a, b) => {
+          const dy = a.bboxRatio.y0 - b.bboxRatio.y0;
+          if (Math.abs(dy) > 0.02) return dy;
+          return rtl ? b.bboxRatio.x1 - a.bboxRatio.x1 : a.bboxRatio.x0 - b.bboxRatio.x0;
+        });
+        const mergedBox = {
+          x0: Math.min(...items.map((it) => it.bboxRatio.x0)),
+          y0: Math.min(...items.map((it) => it.bboxRatio.y0)),
+          x1: Math.max(...items.map((it) => it.bboxRatio.x1)),
+          y1: Math.max(...items.map((it) => it.bboxRatio.y1)),
+        };
+        const joinedText = ordered.map((it) => it.text).join(rtl ? "" : " ").trim();
+        const mergedWord = {
+          id: `merged-${Date.now()}`,
+          text: joinedText,
+          confidence: 1.0,
+          bboxRatio: mergedBox,
+          polygon: bboxToPoly(mergedBox),
+          edited: true,
+          breakAfter: "SPACE",
+        };
+        const firstIdx = indices[0];
+        for (let i = indices.length - 1; i >= 0; i -= 1) {
+          STUDIO.words.splice(indices[i], 1);
+        }
+        STUDIO.words.splice(firstIdx, 0, mergedWord);
+        STUDIO.selectedIndices = new Set([firstIdx]);
+        STUDIO.primaryIndex = firstIdx;
+        renderOverlayBoxes();
+        renderInspector({ focusInput: true });
+        renderWordList({ scrollSelected: true });
+        showToast(`Merged ${items.length} boxes into "${joinedText}".`);
+      }
+
+      function deleteSelectedBoxes() {
+        if (!STUDIO.selectedIndices.size) return;
+        pushUndoSnapshot();
+        const toDel = [...STUDIO.selectedIndices].sort((a, b) => b - a);
+        for (const i of toDel) STUDIO.words.splice(i, 1);
+        STUDIO.selectedIndices.clear();
+        STUDIO.primaryIndex = -1;
+        renderOverlayBoxes();
+        renderInspector();
+        renderWordList();
+        showToast(`Deleted ${toDel.length} box${toDel.length === 1 ? "" : "es"}.`);
+      }
+
+      // AI Re-read exact box crop from rendered scan canvas
+      async function aiRereadSelectedCrop() {
+        if (STUDIO.primaryIndex < 0 || !STUDIO.renderCanvasEl) return;
+        const canvas = STUDIO.renderCanvasEl;
+        const w = STUDIO.words[STUDIO.primaryIndex];
+        const b = w.bboxRatio;
+        const btn = $("#aiRereadBtn");
+        const prevTxt = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Reading crop…";
+        try {
+          const padX = (b.x1 - b.x0) * 0.28;
+          const padY = (b.y1 - b.y0) * 0.32;
+          const sx = Math.max(0, Math.floor((b.x0 - padX) * canvas.width));
+          const sy = Math.max(0, Math.floor((b.y0 - padY) * canvas.height));
+          const sw = Math.max(8, Math.min(canvas.width - sx, Math.ceil((b.x1 + padX) * canvas.width) - sx));
+          const sh = Math.max(8, Math.min(canvas.height - sy, Math.ceil((b.y1 + padY) * canvas.height) - sy));
+
+          const crop = document.createElement("canvas");
+          crop.width = sw + 24;
+          crop.height = sh + 24;
+          const ctx = crop.getContext("2d", { alpha: false });
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, crop.width, crop.height);
+          ctx.drawImage(canvas, sx, sy, sw, sh, 12, 12, sw, sh);
+
+          const blob = await new Promise((res) => crop.toBlob(res, "image/png"));
+          const form = new FormData();
+          form.append("image", blob, "crop.png");
+          form.append("provider", "openai");
+          const resp = await fetch("/api/ocr/reread-image", { method: "POST", body: form });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(data?.detail || `HTTP ${resp.status}`);
+          const nextText = String(data.text || "").trim();
+          if (!nextText) throw new Error("AI returned empty text.");
+          pushUndoSnapshot();
+          w.text = nextText;
+          w.confidence = 1.0;
+          w.edited = true;
+          renderOverlayBoxes();
+          renderInspector({ focusInput: true });
+          renderWordList();
+          showToast(`AI read: "${nextText}"`);
+        } catch (err) {
+          showToast(`AI Re-read failed: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = prevTxt;
+        }
+      }
+
+      // Save corrected word map back to SQLite!
+      async function saveCurrentPage() {
+        if (!STUDIO.pageMeta || !STUDIO.selectedPage) return;
+        const btn = $("#savePageBtn");
+        const prev = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Saving…";
+        try {
+          const resp = await fetch("/api/admin/cache/page", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              pdf_hash: STUDIO.pageMeta.pdfHash,
+              page_number: STUDIO.pageMeta.pageNumber,
+              provider: STUDIO.pageMeta.provider,
+              provider_version: STUDIO.pageMeta.providerVersion,
+              render_scale: STUDIO.pageMeta.renderScale,
+              words: STUDIO.words.map((w) => ({
+                id: w.id,
+                text: w.text,
+                confidence: w.confidence,
+                bboxRatio: w.bboxRatio,
+                polygon: bboxToPoly(w.bboxRatio),
+                edited: Boolean(w.edited),
+                breakAfter: w.breakAfter || "SPACE",
+              })),
+            }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(data?.detail || `HTTP ${resp.status}`);
+          setDirty(false);
+          if (STUDIO.pageRow) STUDIO.pageRow.wordCount = data.wordCount;
+          renderPagesRail();
+          showToast(`Saved ${data.wordCount} words to SQLite cache (Page ${STUDIO.selectedPage}).`);
+        } catch (err) {
+          showToast(`Save failed: ${err.message}`);
+          btn.disabled = false;
+        } finally {
+          btn.textContent = prev;
+        }
+      }
+
+      // Re-scan current page with chosen OCR provider & scale
+      async function rescanCurrentPage() {
+        const pdf = getCurrentPdf();
+        if (!pdf || !STUDIO.selectedPage) return;
+        const provider = $("#rescanProviderSelect").value;
+        const scale = Number($("#rescanScaleSelect").value || 3.0);
+        const btn = $("#rescanPageBtn");
+        btn.disabled = true;
+        btn.textContent = "Scanning page…";
+        try {
+          const session = STUDIO.activeSessions.find((s) => s.pdfHash === pdf.pdfHash);
+          let resp;
+          if (session) {
+            resp = await fetch(`/api/pdf/${encodeURIComponent(session.sessionId)}/page/${STUDIO.selectedPage}/word-map`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ provider, render_scale: scale, force: true, merge_arabic_fragments: true }),
+            });
+          } else {
+            const doc = await getPdfDocForHash(pdf.pdfHash, pdf);
+            if (!doc) throw new Error("Click '📄 Load Scan' first to provide the PDF for re-scanning.");
+            const page = await doc.getPage(STUDIO.selectedPage);
+            const vp = page.getViewport({ scale });
+            const c = document.createElement("canvas");
+            c.width = Math.ceil(vp.width);
+            c.height = Math.ceil(vp.height);
+            const ctx = c.getContext("2d", { alpha: false });
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, c.width, c.height);
+            await page.render({ canvasContext: ctx, viewport: vp }).promise;
+            const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+            const form = new FormData();
+            form.append("image", blob, `page-${STUDIO.selectedPage}.png`);
+            form.append("pdf_hash", pdf.pdfHash);
+            form.append("page_number", String(STUDIO.selectedPage));
+            form.append("provider", provider);
+            form.append("render_scale", String(scale));
+            form.append("force", "true");
+            form.append("merge_arabic_fragments", "true");
+            resp = await fetch("/api/ocr/page-image", { method: "POST", body: form });
+          }
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(data?.detail?.message || data?.detail || `HTTP ${resp.status}`);
+          showToast(`Re-scanned page ${STUDIO.selectedPage}: ${data.wordCount} words (${data.providerLabel || data.provider}).`);
+          // Reload summary & page
+          const sumResp = await fetch("/api/admin/cache/summary", { cache: "no-store" });
+          if (sumResp.ok) {
+            const summary = await sumResp.json();
+            STUDIO.pdfs = summary.pdfs || [];
+            STUDIO.activeSessions = summary.activeSessions || [];
+          }
+          await loadPageForEditing(STUDIO.selectedPage);
+        } catch (err) {
+          showToast(`Re-scan failed: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "↻ Force Re-scan Page";
+        }
+      }
+
+      // Wire topbar & sidebar controls
+      $("#bookSelect").addEventListener("change", (ev) => {
+        if (STUDIO.dirty && !confirm("Discard unsaved changes on this page?")) {
+          ev.target.value = STUDIO.selectedPdfHash;
+          return;
+        }
+        STUDIO.selectedPdfHash = ev.target.value;
+        STUDIO.selectedPage = null;
+        renderPagesRail();
+        const pdf = getCurrentPdf();
+        if (pdf?.pages?.length) void loadPageForEditing(pdf.pages[0].pageNumber);
+      });
+
+      $("#prevPageBtn").addEventListener("click", () => {
+        const pdf = getCurrentPdf();
+        if (!pdf) return;
+        const pages = [...new Set(pdf.pages.map((p) => p.pageNumber))].sort((a, b) => a - b);
+        const i = pages.indexOf(STUDIO.selectedPage);
+        if (i > 0) {
+          if (STUDIO.dirty && !confirm("Discard unsaved changes?")) return;
+          void loadPageForEditing(pages[i - 1]);
+        }
+      });
+
+      $("#nextPageBtn").addEventListener("click", () => {
+        const pdf = getCurrentPdf();
+        if (!pdf) return;
+        const pages = [...new Set(pdf.pages.map((p) => p.pageNumber))].sort((a, b) => a - b);
+        const i = pages.indexOf(STUDIO.selectedPage);
+        if (i >= 0 && i < pages.length - 1) {
+          if (STUDIO.dirty && !confirm("Discard unsaved changes?")) return;
+          void loadPageForEditing(pages[i + 1]);
+        }
+      });
+
+      $("#attachLocalPdfBtn").addEventListener("click", () => $("#localPdfInput").click());
+      $("#localPdfInput").addEventListener("change", async (ev) => {
+        const f = ev.target.files?.[0];
+        ev.target.value = "";
+        if (!f || !STUDIO.selectedPdfHash) return;
+        STUDIO.localPdfFiles.set(STUDIO.selectedPdfHash, f);
+        STUDIO.pdfDocCache.delete(STUDIO.selectedPdfHash);
+        const pdf = getCurrentPdf();
+        if (pdf && STUDIO.selectedPage) {
+          await renderPageViewport(pdf, STUDIO.selectedPage);
+          renderOverlayBoxes();
+          showToast(`Loaded "${f.name}" behind the word boxes.`);
+        }
+      });
+
+      $("#toolSelectBtn").addEventListener("click", () => setTool("select"));
+      $("#toolDrawBtn").addEventListener("click", () => setTool("draw"));
+      $("#toggleLabelsBtn").addEventListener("click", () => {
+        STUDIO.showLabels = !STUDIO.showLabels;
+        $("#toggleLabelsBtn").classList.toggle("active", STUDIO.showLabels);
+        renderOverlayBoxes();
+      });
+
+      const applyZoom = (nextZ) => {
+        STUDIO.zoom = clamp(Math.round(nextZ * 10) / 10, 0.5, 2.2);
+        $("#zoomLabel").textContent = `${Math.round(STUDIO.zoom * 100)}%`;
+        const vp = $("#pageViewport");
+        if (vp) {
+          const baseW = Math.round(760 * STUDIO.zoom);
+          const baseH = Math.round((STUDIO.vbH / STUDIO.vbW) * baseW);
+          vp.style.width = `${baseW}px`;
+          vp.style.height = `${baseH}px`;
+        }
+      };
+      $("#zoomOutBtn").addEventListener("click", () => applyZoom(STUDIO.zoom - 0.15));
+      $("#zoomInBtn").addEventListener("click", () => applyZoom(STUDIO.zoom + 0.15));
+
+      $("#undoBtn").addEventListener("click", () => {
+        if (!STUDIO.undoStack.length) return;
+        STUDIO.redoStack.push(cloneWords(STUDIO.words));
+        STUDIO.words = STUDIO.undoStack.pop();
+        STUDIO.selectedIndices.clear();
+        STUDIO.primaryIndex = -1;
+        setDirty(true);
+        syncHistoryButtons();
+        renderOverlayBoxes();
+        renderInspector();
+        renderWordList();
+      });
+
+      $("#redoBtn").addEventListener("click", () => {
+        if (!STUDIO.redoStack.length) return;
+        STUDIO.undoStack.push(cloneWords(STUDIO.words));
+        STUDIO.words = STUDIO.redoStack.pop();
+        STUDIO.selectedIndices.clear();
+        STUDIO.primaryIndex = -1;
+        setDirty(true);
+        syncHistoryButtons();
+        renderOverlayBoxes();
+        renderInspector();
+        renderWordList();
+      });
+
+      $("#savePageBtn").addEventListener("click", () => void saveCurrentPage());
+      $("#themeBtn").addEventListener("click", () => document.body.classList.toggle("dark"));
+
+      $("#nextLowConfBtn").addEventListener("click", jumpToNextLowConf);
+      $("#verifyWordBtn").addEventListener("click", verifyAndJumpNext);
+      $("#splitWordBtn").addEventListener("click", splitSelectedBox);
+      $("#mergeWordsBtn").addEventListener("click", mergeSelectedBoxes);
+      $("#deleteWordBtn").addEventListener("click", deleteSelectedBoxes);
+      $("#aiRereadBtn").addEventListener("click", () => void aiRereadSelectedCrop());
+      $("#rescanPageBtn").addEventListener("click", () => void rescanCurrentPage());
+
+      $("#wordSearchInput").addEventListener("input", (ev) => {
+        STUDIO.wordQuery = ev.target.value;
+        renderWordList();
+      });
+      $("#lowConfThreshold").addEventListener("change", (ev) => {
+        STUDIO.lowConfCutoff = Number(ev.target.value || 0.85);
+        renderOverlayBoxes();
+        renderWordList();
+      });
+      document.querySelectorAll("[data-wfilter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          STUDIO.wordFilter = btn.dataset.wfilter;
+          document.querySelectorAll("[data-wfilter]").forEach((b) => b.classList.toggle("active", b === btn));
+          renderOverlayBoxes();
+          renderWordList();
+        });
+      });
+
+      // Find & Replace (This Page / Entire Book)
+      $("#replacePageBtn").addEventListener("click", () => {
+        const findTxt = $("#bulkFindInput").value.trim();
+        const repTxt = $("#bulkReplaceInput").value.trim();
+        const exact = $("#bulkExactCheck").checked;
+        if (!findTxt || findTxt === repTxt) return;
+        let replaced = 0;
+        const snap = cloneWords(STUDIO.words);
+        for (const w of STUDIO.words) {
+          if (exact) {
+            if (w.text.trim() === findTxt) { w.text = repTxt; w.confidence = 1.0; w.edited = true; replaced += 1; }
+          } else if (w.text.includes(findTxt)) {
+            w.text = w.text.replaceAll(findTxt, repTxt); w.confidence = 1.0; w.edited = true; replaced += 1;
+          }
+        }
+        if (replaced > 0) {
+          STUDIO.undoStack.push(snap);
+          STUDIO.redoStack = [];
+          setDirty(true);
+          syncHistoryButtons();
+          renderOverlayBoxes();
+          renderInspector();
+          renderWordList();
+          showToast(`Replaced ${replaced} occurrence${replaced === 1 ? "" : "s"} on page ${STUDIO.selectedPage}. Press Ctrl+S to save.`);
+        } else {
+          showToast(`"${findTxt}" not found on this page.`);
+        }
+      });
+
+      $("#replaceBookBtn").addEventListener("click", async () => {
+        const findTxt = $("#bulkFindInput").value.trim();
+        const repTxt = $("#bulkReplaceInput").value.trim();
+        const exact = $("#bulkExactCheck").checked;
+        if (!STUDIO.selectedPdfHash || !findTxt || findTxt === repTxt) return;
+        if (!confirm(`Replace "${findTxt}" → "${repTxt}" across ALL cached pages of this book in SQLite?`)) return;
+        const resp = await fetch(`/api/admin/cache/pdf/${encodeURIComponent(STUDIO.selectedPdfHash)}/replace`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ find_text: findTxt, replace_text: repTxt, exact_match: exact }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          showToast(`Bulk replace failed: ${data?.detail || resp.status}`);
+          return;
+        }
+        showToast(`Updated ${data.wordsReplaced} word(s) across ${data.pagesUpdated} page(s) in SQLite.`);
+        if (STUDIO.selectedPage) await loadPageForEditing(STUDIO.selectedPage);
+      });
+
+      // Keyboard shortcuts
+      window.addEventListener("keydown", (ev) => {
+        const inField = ev.target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(ev.target.tagName);
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
+          ev.preventDefault();
+          if (STUDIO.dirty) void saveCurrentPage();
+          return;
+        }
+        if ((ev.ctrlKey || ev.metaKey) && !inField && ev.key.toLowerCase() === "z") {
+          ev.preventDefault();
+          if (ev.shiftKey) $("#redoBtn").click();
+          else $("#undoBtn").click();
+          return;
+        }
+        if ((ev.ctrlKey || ev.metaKey) && !inField && ev.key.toLowerCase() === "y") {
+          ev.preventDefault();
+          $("#redoBtn").click();
+          return;
+        }
+        if (ev.key === "Tab" && (!inField || ev.target === $("#wordTextInput"))) {
+          ev.preventDefault();
+          jumpToNextLowConf();
+          return;
+        }
+        if (inField) return;
+        if (ev.key.toLowerCase() === "v") setTool("select");
+        else if (ev.key.toLowerCase() === "n") setTool("draw");
+        else if (ev.key.toLowerCase() === "l") $("#toggleLabelsBtn").click();
+        else if (ev.key === "Delete" || ev.key === "Backspace") {
+          if (STUDIO.selectedIndices.size) {
+            ev.preventDefault();
+            deleteSelectedBoxes();
+          }
+        }
+      });
+
+      window.addEventListener("beforeunload", (ev) => {
+        if (STUDIO.dirty) {
+          ev.preventDefault();
+          ev.returnValue = "";
+        }
+      });
+
+      void initStudio();
+    </script>
+  </body>
+</html>

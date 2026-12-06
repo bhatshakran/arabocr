@@ -7,6 +7,7 @@ import base64
 import hashlib
 import http.client
 import urllib.parse
+import io
 import json
 import os
 import re
@@ -17,6 +18,7 @@ import tempfile
 import threading
 import time
 import uuid
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -163,6 +165,22 @@ class ClientTelemetryBatchRequest(BaseModel):
     events: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class UpdateCachedPageRequest(BaseModel):
+    pdf_hash: str
+    page_number: int = Field(ge=1)
+    words: list[dict[str, Any]] = Field(default_factory=list)
+    provider: str | None = None
+    provider_version: str | None = None
+    render_scale: float | None = None
+    page_text: str | None = None
+
+
+class BulkReplaceWordRequest(BaseModel):
+    find_text: str
+    replace_text: str
+    exact_match: bool = True
+
+
 _sessions: dict[str, PdfSession] = {}
 _sessions_lock = threading.Lock()
 _ocr_cache: dict[str, dict[str, Any]] = {}
@@ -189,7 +207,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -1684,6 +1702,35 @@ async def admin_cache_delete_pdf(pdf_hash: str) -> JSONResponse:
     deleted = await asyncio.to_thread(page_ocr_service.delete_cached_pdf, pdf_hash)
     return JSONResponse({"ok": True, "deleted": deleted}, headers={"Cache-Control": "no-store"})
 
+@app.put("/api/admin/cache/page")
+async def admin_cache_update_page(request: UpdateCachedPageRequest) -> JSONResponse:
+    updated = await asyncio.to_thread(
+        page_ocr_service.update_cached_page_words,
+        pdf_hash=request.pdf_hash,
+        page_number=request.page_number,
+        words=request.words,
+        provider=request.provider,
+        provider_version=request.provider_version,
+        render_scale=request.render_scale,
+        page_text=request.page_text,
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Cached OCR page was not found for update.")
+    return JSONResponse(updated, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/admin/cache/pdf/{pdf_hash}/replace")
+async def admin_cache_bulk_replace(pdf_hash: str, request: BulkReplaceWordRequest) -> JSONResponse:
+    result = await asyncio.to_thread(
+        page_ocr_service.bulk_replace_word_in_pdf,
+        pdf_hash=pdf_hash,
+        find_text=request.find_text,
+        replace_text=request.replace_text,
+        exact_match=request.exact_match,
+    )
+    return JSONResponse({"ok": True, **result}, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/admin/analytics")
 async def admin_analytics(days: int = 30) -> JSONResponse:
     with _sessions_lock:
@@ -1724,6 +1771,193 @@ async def admin_clear_analytics() -> JSONResponse:
     deleted = await asyncio.to_thread(page_ocr_service.clear_telemetry)
     return JSONResponse({"ok": True, "deleted": deleted}, headers={"Cache-Control": "no-store"})
 
+@app.get("/api/admin/cache/pdf/{pdf_hash}/pages")
+async def admin_cache_pdf_pages(pdf_hash: str) -> JSONResponse:
+    data = await asyncio.to_thread(page_ocr_service.get_all_cached_pages_for_pdf, pdf_hash)
+    return JSONResponse({"ok": True, **data}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/admin/pack/export")
+async def admin_export_offline_pack(
+    pdf: UploadFile | None = File(None),
+    srt: UploadFile | None = File(None),
+    vocabulary_file: UploadFile | None = File(None),
+    bundles_file: UploadFile | None = File(None),
+    pdf_hash: str = Form(""),
+    title: str = Form(""),
+    pdf_name: str = Form(""),
+    target_language: str = Form("English"),
+    vocabulary_json: str = Form(""),
+    bundles_json: str = Form(""),
+) -> Response:
+    """Build a self-contained, compressed .mutalaah offline book pack (ZIP archive).
+
+    Combines the PDF, all cached SQLite OCR word maps, and browser IndexedDB glossaries/tashkil
+    so any desktop or low-end mobile device can read the book 100% offline with zero OCR or API keys.
+    """
+    pdf_bytes = b""
+    resolved_name = Path(pdf_name or (pdf.filename if pdf else "") or "book.pdf").name
+    if pdf is not None:
+        pdf_bytes = await pdf.read()
+        await pdf.close()
+
+    # Fallback: if client did not hold the PDF blob in IndexedDB, check active backend sessions by hash
+    clean_hash = str(pdf_hash or "").strip()
+    if not pdf_bytes and clean_hash:
+        with _sessions_lock:
+            matched_session = next((s for s in _sessions.values() if s.pdf_hash == clean_hash), None)
+        if matched_session and matched_session.pdf_path.is_file():
+            pdf_bytes = await asyncio.to_thread(matched_session.pdf_path.read_bytes)
+            if not pdf_name:
+                resolved_name = matched_session.filename
+
+    if not pdf_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="PDF file is required to build an offline pack. Open the book in the reader or pick the PDF file.",
+        )
+
+    pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    lookup_hash = clean_hash or pdf_sha256
+
+    srt_bytes = b""
+    if srt is not None:
+        srt_bytes = await srt.read()
+        await srt.close()
+
+    raw_vocab_text = vocabulary_json
+    if vocabulary_file is not None:
+        raw_vocab_bytes = await vocabulary_file.read()
+        await vocabulary_file.close()
+        if raw_vocab_bytes:
+            raw_vocab_text = raw_vocab_bytes.decode("utf-8", errors="replace")
+
+    raw_bundles_text = bundles_json
+    if bundles_file is not None:
+        raw_bundles_bytes = await bundles_file.read()
+        await bundles_file.close()
+        if raw_bundles_bytes:
+            raw_bundles_text = raw_bundles_bytes.decode("utf-8", errors="replace")
+
+    try:
+        vocabulary = json.loads(raw_vocab_text) if raw_vocab_text else []
+        if not isinstance(vocabulary, list):
+            vocabulary = []
+    except Exception:
+        vocabulary = []
+
+    try:
+        bundles = json.loads(raw_bundles_text) if raw_bundles_text else []
+        if not isinstance(bundles, list):
+            bundles = []
+    except Exception:
+        bundles = []
+
+    def _build_pack_zip() -> tuple[bytes, dict[str, Any]]:
+        try:
+            with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
+                actual_page_count = int(doc.page_count)
+                doc_title = str(doc.metadata.get("title") or "").strip()
+        except Exception as exc:
+            raise ValueError(f"Could not inspect PDF for offline pack: {exc}") from exc
+
+        ocr_bundle = page_ocr_service.get_all_cached_pages_for_pdf(lookup_hash)
+        if not ocr_bundle["pages"] and lookup_hash != pdf_sha256:
+            ocr_bundle = page_ocr_service.get_all_cached_pages_for_pdf(pdf_sha256)
+
+        pages_dict = ocr_bundle.get("pages") or {}
+        final_title = (
+            str(title or "").strip()
+            or str(ocr_bundle.get("title") or "").strip()
+            or doc_title
+            or resolved_name.removesuffix(".pdf")
+            or "Mutalaah Book"
+        )
+        final_pdf_name = resolved_name if resolved_name.lower().endswith(".pdf") else f"{resolved_name}.pdf"
+
+        glossary_pages_count = sum(
+            1 for b in bundles
+            if isinstance(b, dict) and (b.get("kind") == "glossary" or str(b.get("id") or "").startswith("glossary:"))
+        )
+
+        manifest = {
+            "format": "mutalaah-offline-pack-v1",
+            "version": 1,
+            "title": final_title,
+            "pdfName": final_pdf_name,
+            "pdfSha256": pdf_sha256,
+            "sourcePdfHash": lookup_hash,
+            "pageCount": actual_page_count,
+            "cachedOcrPages": len(pages_dict),
+            "cachedGlossaryPages": glossary_pages_count,
+            "vocabularyCount": len(vocabulary),
+            "partial": len(pages_dict) < actual_page_count,
+            "targetLanguage": str(target_language or "English").strip(),
+            "createdAt": page_ocr_service._utc_timestamp(),
+        }
+
+        out_buf = io.BytesIO()
+        with zipfile.ZipFile(out_buf, mode="w") as zf:
+            # Store PDF uncompressed (already compressed internally) for speed & low mobile RAM
+            zf.writestr("book.pdf", pdf_bytes, compress_type=zipfile.ZIP_STORED)
+            # Compress JSON payloads heavily with DEFLATE (typically 5x-7x smaller)
+            zf.writestr(
+                "manifest.json",
+                json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                compress_type=zipfile.ZIP_DEFLATED,
+                compresslevel=6,
+            )
+            zf.writestr(
+                "pages.json",
+                json.dumps(pages_dict, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                compress_type=zipfile.ZIP_DEFLATED,
+                compresslevel=6,
+            )
+            zf.writestr(
+                "vocabulary.json",
+                json.dumps(vocabulary, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                compress_type=zipfile.ZIP_DEFLATED,
+                compresslevel=6,
+            )
+            if bundles:
+                zf.writestr(
+                    "bundles.json",
+                    json.dumps(bundles, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                    compress_type=zipfile.ZIP_DEFLATED,
+                    compresslevel=6,
+                )
+            if srt_bytes:
+                zf.writestr(
+                    "lesson.srt",
+                    srt_bytes,
+                    compress_type=zipfile.ZIP_DEFLATED,
+                    compresslevel=6,
+                )
+
+        return out_buf.getvalue(), manifest
+
+    try:
+        zip_bytes, manifest = await asyncio.to_thread(_build_pack_zip)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Offline pack export failed: {exc}") from exc
+
+    safe_ascii = re.sub(r"[^A-Za-z0-9._-]+", "_", manifest["title"]).strip("_") or "mutalaah-book"
+    utf8_name = quote(f"{manifest['title']}.mutalaah")
+    return Response(
+        content=zip_bytes,
+        media_type="application/octet-stream",
+        headers={
+            "Cache-Control": "no-store",
+            'Content-Disposition': f'attachment; filename="{safe_ascii}.mutalaah"; filename*=UTF-8\'\'{utf8_name}',
+            "X-Mutalaah-Pack-Pages": str(manifest["cachedOcrPages"]),
+            "X-Mutalaah-Pack-Vocab": str(manifest["vocabularyCount"]),
+            "X-Mutalaah-Pack-Total-Pages": str(manifest["pageCount"]),
+        },
+    )
+
+
 
 
 # Static files are optional. Tauri and Capacitor normally serve the frontend themselves.
@@ -1740,6 +1974,18 @@ async def serve_cache_directory_page() -> Response:
             detail="feed.html was not found in the frontend directory.",
         )
     return FileResponse(feed_file, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/ocr-studio")
+@app.get("/ocr-studio/")
+async def serve_ocr_correction_studio_page() -> Response:
+    studio_file = FRONTEND_DIR / "ocr-studio.html"
+    if not studio_file.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="ocr-studio.html was not found in the frontend directory.",
+        )
+    return FileResponse(studio_file, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
 
 
 if os.environ.get("MUTALAAH_API_ONLY", "0") != "1" and (FRONTEND_DIR / "index.html").is_file():

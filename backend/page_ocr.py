@@ -696,6 +696,302 @@ class PageOcrService:
             connection.execute("DELETE FROM pdf_cache_meta WHERE pdf_hash = ?", (clean_hash,))
             return int(cur.rowcount or 0)
 
+    def get_all_cached_pages_for_pdf(self, pdf_hash: str) -> dict[str, Any]:
+        """Return the latest cached OCR word map for every page of a PDF (for offline pack export)."""
+        clean_hash = str(pdf_hash or "").strip()
+        if not clean_hash:
+            return {"pdfHash": "", "filename": "", "title": "", "pageCount": 0, "pages": {}}
+        with self._db_lock, self._connect() as connection:
+            meta_row = connection.execute(
+                "SELECT filename, title, page_count FROM pdf_cache_meta WHERE pdf_hash = ?",
+                (clean_hash,),
+            ).fetchone()
+            rows = connection.execute(
+                """
+                SELECT page_number, provider, provider_version, render_scale,
+                       image_width, image_height, payload_json, created_at
+                FROM page_ocr_cache
+                WHERE pdf_hash = ?
+                ORDER BY page_number ASC, created_at DESC
+                """,
+                (clean_hash,),
+            ).fetchall()
+
+        pages: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            p_key = str(int(row["page_number"]))
+            if p_key in pages:
+                continue
+            try:
+                payload = json.loads(str(row["payload_json"]))
+            except Exception:
+                continue
+            if not isinstance(payload, dict) or not payload.get("words"):
+                continue
+            compact_words = []
+            for w in payload.get("words") or []:
+                if not isinstance(w, dict) or not str(w.get("text") or "").strip():
+                    continue
+                compact_words.append(
+                    {
+                        "id": str(w.get("id") or ""),
+                        "text": str(w.get("text") or "").strip(),
+                        "confidence": round(float(w.get("confidence", 0.0) or 0.0), 4),
+                        "polygon": w.get("polygon") or [],
+                        "bboxRatio": w.get("bboxRatio") or {},
+                    }
+                )
+            if not compact_words:
+                continue
+            pages[p_key] = {
+                "page": int(row["page_number"]),
+                "prepared": True,
+                "provider": str(row["provider"]),
+                "providerLabel": str(payload.get("providerLabel") or row["provider"]),
+                "providerVersion": str(row["provider_version"]),
+                "imageWidth": int(row["image_width"]),
+                "imageHeight": int(row["image_height"]),
+                "text": str(payload.get("text") or ""),
+                "words": compact_words,
+                "wordCount": len(compact_words),
+            }
+
+        return {
+            "pdfHash": clean_hash,
+            "filename": str(meta_row["filename"] or "") if meta_row else "",
+            "title": str(meta_row["title"] or "") if meta_row else "",
+            "pageCount": int(meta_row["page_count"] or 0) if meta_row else 0,
+            "pages": pages,
+        }
+
+    def update_cached_page_words(
+        self,
+        *,
+        pdf_hash: str,
+        page_number: int,
+        words: list[dict[str, Any]],
+        provider: str | None = None,
+        provider_version: str | None = None,
+        render_scale: float | None = None,
+        page_text: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Persist manually edited word polygons & text back into page_ocr_cache."""
+        clauses = ["pdf_hash = ?", "page_number = ?"]
+        params: list[Any] = [str(pdf_hash).strip(), int(page_number)]
+        if provider:
+            clauses.append("provider = ?")
+            params.append(str(provider).strip())
+        if provider_version:
+            clauses.append("provider_version = ?")
+            params.append(str(provider_version).strip())
+        if render_scale is not None:
+            clauses.append("render_scale = ?")
+            params.append(round(float(render_scale), 3))
+
+        with self._db_lock, self._connect() as connection:
+            row = connection.execute(
+                f"""
+                SELECT pdf_hash, page_number, provider, provider_version, language_key,
+                       render_scale, image_width, image_height, payload_json, created_at
+                FROM page_ocr_cache
+                WHERE {' AND '.join(clauses)}
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                tuple(params),
+            ).fetchone()
+            if row is None:
+                return None
+
+            try:
+                payload = json.loads(str(row["payload_json"]))
+            except Exception:
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+
+            cleaned_words: list[dict[str, Any]] = []
+            for idx, raw_w in enumerate(words or []):
+                if not isinstance(raw_w, dict):
+                    continue
+                text = str(raw_w.get("text") or "").strip()
+                if not text:
+                    continue
+                poly = raw_w.get("polygon")
+                bbox = raw_w.get("bboxRatio") if isinstance(raw_w.get("bboxRatio"), dict) else None
+                if isinstance(poly, list) and len(poly) >= 3:
+                    norm_poly = [
+                        {
+                            "x": round(max(0.0, min(1.0, float(p.get("x", 0.0)))), 7),
+                            "y": round(max(0.0, min(1.0, float(p.get("y", 0.0)))), 7),
+                        }
+                        for p in poly
+                        if isinstance(p, dict)
+                    ]
+                elif bbox is not None:
+                    x0 = round(max(0.0, min(1.0, float(bbox.get("x0", 0.0)))), 7)
+                    y0 = round(max(0.0, min(1.0, float(bbox.get("y0", 0.0)))), 7)
+                    x1 = round(max(x0, min(1.0, float(bbox.get("x1", x0)))), 7)
+                    y1 = round(max(y0, min(1.0, float(bbox.get("y1", y0)))), 7)
+                    norm_poly = [
+                        {"x": x0, "y": y0},
+                        {"x": x1, "y": y0},
+                        {"x": x1, "y": y1},
+                        {"x": x0, "y": y1},
+                    ]
+                else:
+                    continue
+                if len(norm_poly) < 3:
+                    continue
+                norm_bbox = self._polygon_bbox(norm_poly)
+                finalized = self._finalize_word(
+                    {
+                        "text": text,
+                        "confidence": float(raw_w.get("confidence", 1.0) or 1.0),
+                        "polygon": norm_poly,
+                        "bboxRatio": norm_bbox,
+                        "languages": raw_w.get("languages") or payload.get("languageHints") or ["ar"],
+                        "breakAfter": raw_w.get("breakAfter") or "SPACE",
+                        "fragments": raw_w.get("fragments") or [],
+                    },
+                    idx,
+                )
+                if raw_w.get("edited"):
+                    finalized["edited"] = True
+                cleaned_words.append(finalized)
+
+            rebuilt_text = (
+                str(page_text)
+                if page_text is not None and str(page_text).strip()
+                else " ".join(w["text"] for w in cleaned_words)
+            )
+            payload["words"] = cleaned_words
+            payload["wordCount"] = len(cleaned_words)
+            payload["text"] = rebuilt_text
+            payload["manuallyCorrected"] = True
+            payload["correctedAt"] = self._utc_timestamp()
+
+            connection.execute(
+                """
+                UPDATE page_ocr_cache
+                SET payload_json = ?
+                WHERE pdf_hash = ?
+                  AND page_number = ?
+                  AND provider = ?
+                  AND provider_version = ?
+                  AND language_key = ?
+                  AND render_scale = ?
+                """,
+                (
+                    json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                    str(row["pdf_hash"]),
+                    int(row["page_number"]),
+                    str(row["provider"]),
+                    str(row["provider_version"]),
+                    str(row["language_key"]),
+                    float(row["render_scale"]),
+                ),
+            )
+            return {
+                "ok": True,
+                "pdfHash": str(row["pdf_hash"]),
+                "pageNumber": int(row["page_number"]),
+                "provider": str(row["provider"]),
+                "providerVersion": str(row["provider_version"]),
+                "renderScale": float(row["render_scale"]),
+                "wordCount": len(cleaned_words),
+                "payload": payload,
+            }
+
+    def bulk_replace_word_in_pdf(
+        self,
+        *,
+        pdf_hash: str,
+        find_text: str,
+        replace_text: str,
+        exact_match: bool = True,
+    ) -> dict[str, int]:
+        """Replace a recurring OCR typo across every cached page of a PDF in SQLite."""
+        clean_hash = str(pdf_hash or "").strip()
+        needle = str(find_text or "").strip()
+        replacement = str(replace_text or "").strip()
+        if not clean_hash or not needle or needle == replacement:
+            return {"pagesUpdated": 0, "wordsReplaced": 0}
+
+        pages_updated = 0
+        words_replaced = 0
+        now_ts = self._utc_timestamp()
+
+        with self._db_lock, self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT page_number, provider, provider_version, language_key, render_scale, payload_json
+                FROM page_ocr_cache
+                WHERE pdf_hash = ?
+                """,
+                (clean_hash,),
+            ).fetchall()
+
+            for row in rows:
+                try:
+                    payload = json.loads(str(row["payload_json"]))
+                except Exception:
+                    continue
+                words = payload.get("words") if isinstance(payload, dict) else None
+                if not isinstance(words, list) or not words:
+                    continue
+                changed_here = 0
+                for w in words:
+                    if not isinstance(w, dict):
+                        continue
+                    wt = str(w.get("text") or "")
+                    if exact_match:
+                        if wt.strip() == needle:
+                            w["text"] = replacement
+                            w["confidence"] = 1.0
+                            w["edited"] = True
+                            changed_here += 1
+                    else:
+                        if needle in wt:
+                            w["text"] = wt.replace(needle, replacement)
+                            w["confidence"] = 1.0
+                            w["edited"] = True
+                            changed_here += 1
+
+                if changed_here > 0:
+                    payload["words"] = words
+                    payload["wordCount"] = len(words)
+                    payload["text"] = " ".join(str(w.get("text") or "") for w in words if str(w.get("text") or "").strip())
+                    payload["manuallyCorrected"] = True
+                    payload["correctedAt"] = now_ts
+                    connection.execute(
+                        """
+                        UPDATE page_ocr_cache
+                        SET payload_json = ?
+                        WHERE pdf_hash = ?
+                          AND page_number = ?
+                          AND provider = ?
+                          AND provider_version = ?
+                          AND language_key = ?
+                          AND render_scale = ?
+                        """,
+                        (
+                            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                            clean_hash,
+                            int(row["page_number"]),
+                            str(row["provider"]),
+                            str(row["provider_version"]),
+                            str(row["language_key"]),
+                            float(row["render_scale"]),
+                        ),
+                    )
+                    pages_updated += 1
+                    words_replaced += changed_here
+
+        return {"pagesUpdated": pages_updated, "wordsReplaced": words_replaced}
+
+
+
     @staticmethod
     def estimate_ai_cost_usd(
         model: str,

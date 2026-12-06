@@ -911,6 +911,170 @@
         .sidebar { max-height: 260px; border-right: 0; border-bottom: 1px solid var(--border); }
         .wordmap-split { grid-template-columns: 1fr; }
       }
+
+      /* Clean Study & Page Heatmap View */
+      .hm-header-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      .hm-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .hm-select {
+        height: 34px;
+        padding: 0 11px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        max-width: 280px;
+      }
+      .hm-cal-wrap {
+        overflow-x: auto;
+        padding-bottom: 6px;
+      }
+      .hm-cal-grid {
+        display: grid;
+        grid-template-rows: repeat(7, 15px);
+        grid-auto-flow: column;
+        grid-auto-columns: 15px;
+        gap: 4px;
+        width: max-content;
+      }
+      .hm-cal-cell {
+        width: 15px;
+        height: 15px;
+        border-radius: 3.5px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        cursor: pointer;
+        transition: transform 0.1s ease;
+      }
+      .hm-cal-cell:hover { transform: scale(1.22); }
+      .hm-cal-cell.lvl-1 { background: rgba(36, 83, 65, 0.22); border-color: transparent; }
+      .hm-cal-cell.lvl-2 { background: rgba(36, 83, 65, 0.48); border-color: transparent; }
+      .hm-cal-cell.lvl-3 { background: rgba(36, 83, 65, 0.74); border-color: transparent; }
+      .hm-cal-cell.lvl-4 { background: var(--accent); border-color: transparent; }
+      body.dark .hm-cal-cell.lvl-1 { background: rgba(74, 163, 126, 0.24); }
+      body.dark .hm-cal-cell.lvl-2 { background: rgba(74, 163, 126, 0.46); }
+      body.dark .hm-cal-cell.lvl-3 { background: rgba(74, 163, 126, 0.72); }
+      body.dark .hm-cal-cell.lvl-4 { background: #4aa37e; }
+
+      .hm-page-matrix {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .hm-page-cell {
+        position: relative;
+        height: 44px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        font: inherit;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
+        transition: transform 0.1s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+      }
+      .hm-page-cell:hover {
+        transform: translateY(-1px);
+        border-color: var(--accent);
+      }
+      .hm-page-cell.selected {
+        box-shadow: 0 0 0 2px var(--text);
+        border-color: transparent;
+      }
+      .hm-page-cell strong { font-size: 12px; line-height: 1; }
+      .hm-page-cell small { font-size: 10px; opacity: 0.78; line-height: 1; }
+
+      /* Friction / Saved-word intensity palette (emerald -> warm amber -> rose) */
+      .hm-page-cell.heat-0 { background: var(--surface-2); }
+      .hm-page-cell.heat-1 { background: rgba(36, 83, 65, 0.16); border-color: rgba(36, 83, 65, 0.25); }
+      .hm-page-cell.heat-2 { background: rgba(217, 119, 6, 0.22); border-color: rgba(217, 119, 6, 0.38); }
+      .hm-page-cell.heat-3 { background: rgba(234, 88, 12, 0.34); border-color: rgba(234, 88, 12, 0.5); }
+      .hm-page-cell.heat-4 { background: rgba(225, 29, 72, 0.38); border-color: rgba(225, 29, 72, 0.6); }
+      body.dark .hm-page-cell.heat-1 { background: rgba(74, 163, 126, 0.2); border-color: rgba(74, 163, 126, 0.34); }
+      body.dark .hm-page-cell.heat-2 { background: rgba(245, 158, 11, 0.24); border-color: rgba(245, 158, 11, 0.42); }
+      body.dark .hm-page-cell.heat-3 { background: rgba(249, 115, 22, 0.34); border-color: rgba(249, 115, 22, 0.55); }
+      body.dark .hm-page-cell.heat-4 { background: rgba(244, 63, 94, 0.36); border-color: rgba(244, 63, 94, 0.62); }
+
+      /* Coverage intensity palette (blue/green) */
+      .hm-page-cell.cov-0 { background: var(--surface-2); opacity: 0.65; }
+      .hm-page-cell.cov-ocr { background: var(--blue-soft); border-color: rgba(37, 99, 235, 0.32); }
+      .hm-page-cell.cov-partial { background: var(--amber-soft); border-color: rgba(217, 119, 6, 0.36); }
+      .hm-page-cell.cov-full { background: var(--accent-soft); border-color: rgba(36, 83, 65, 0.38); }
+
+      .hm-legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .hm-swatch {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        vertical-align: -2px;
+        margin-right: 4px;
+        border: 1px solid var(--border);
+      }
+      .hm-word-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin-top: 8px;
+      }
+      .hm-word-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        cursor: pointer;
+        font: inherit;
+        transition: border-color 0.12s ease, transform 0.1s ease;
+      }
+      .hm-word-chip:hover {
+        border-color: var(--accent);
+        transform: translateY(-1px);
+      }
+      .hm-word-chip.is-due {
+        background: var(--amber-soft);
+        border-color: rgba(217, 119, 6, 0.4);
+      }
+      .hm-word-chip.is-mastered {
+        background: var(--accent-soft);
+        border-color: rgba(36, 83, 65, 0.32);
+      }
+      .hm-word-chip small {
+        font-size: 11.5px;
+        color: var(--muted);
+        max-width: 180px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     </style>
   </head>
   <body>
@@ -929,6 +1093,8 @@
           <button id="globalSearchClear" class="search-clear" type="button" title="Clear search">×</button>
         </div>
         <div class="top-actions">
+          <a class="btn" href="/ocr-studio" title="Open Visual OCR Correction Studio">✏️ Correction Studio</a>
+          <button id="heatmapQuickBtn" class="btn" type="button" title="Open Clean Reading & Page Mastery Heatmap">🔥 Heatmap</button>
           <button id="analyticsQuickBtn" class="btn" type="button" title="Open Token Spend, Latency & Storage Analytics">📊 Analytics</button>
           <button id="themeToggleBtn" class="btn" type="button" title="Toggle dark/light theme">◐ Theme</button>
           <button id="refreshBtn" class="btn" type="button">↻ Refresh</button>
@@ -1000,8 +1166,11 @@
         drawings: {},
         // Unified directory entries: one per logical book/PDF
         directory: [],
-        selectedKey: "__search_all__", // "__search_all__" | "__local_storage__" | directory item key
+        selectedKey: "__search_all__", // "__heatmap__" | "__analytics__" | "__search_all__" | "__local_storage__" | directory item key
         selectedPage: null,
+        heatmapBookKey: "",
+        heatmapMetric: "saved", // "saved" | "due" | "coverage"
+        heatmapPage: null,
         selectedTab: "glossary", // "glossary" | "wordmap" | "extras" | "raw"
         pageDetailCache: new Map(),
         pageCoverage: new Map(),
@@ -1777,11 +1946,33 @@
         });
 
         STORE.directory = list;
+        const urlParams = new URLSearchParams(window.location.search);
+        const wantHash = (urlParams.get("hash") || "").trim();
+        const wantBook = (urlParams.get("book") || "").trim().toLowerCase();
+        if (!STORE.heatmapBookKey && list.length) {
+          const matched = list.find((it) =>
+            (wantHash && it.pdfHash === wantHash)
+            || (wantBook && (it.pdfName.toLowerCase() === wantBook || it.title.toLowerCase() === wantBook.replace(/\.pdf$/i, "")))
+          ) || list[0];
+          STORE.heatmapBookKey = matched.key;
+        } else if (STORE.heatmapBookKey && !itemsByKey.has(STORE.heatmapBookKey)) {
+          STORE.heatmapBookKey = list[0]?.key || "";
+        }
+
+        if (window.location.hash === "#heatmap" && !STORE._appliedHashOnce) {
+          STORE._appliedHashOnce = true;
+          STORE.selectedKey = "__heatmap__";
+        } else if (window.location.hash === "#analytics" && !STORE._appliedHashOnce) {
+          STORE._appliedHashOnce = true;
+          STORE.selectedKey = "__analytics__";
+        }
+
         if (STORE.selectedKey === "__search_all__" && list.length && !STORE.globalQuery) {
           STORE.selectedKey = list[0].key;
           STORE.selectedPage = list[0].allCachedPages[0] || null;
         } else if (
-          STORE.selectedKey !== "__analytics__"
+          STORE.selectedKey !== "__heatmap__"
+          && STORE.selectedKey !== "__analytics__"
           && STORE.selectedKey !== "__search_all__"
           && STORE.selectedKey !== "__local_storage__"
           && !itemsByKey.has(STORE.selectedKey)
@@ -1845,6 +2036,13 @@
               : `$${STORE.analytics.kpis.totalCostUsd.toFixed(4)}`)
           : "Live";
         parts.push(`
+          <button type="button" class="tree-item ${STORE.selectedKey === "__heatmap__" ? "active" : ""}" data-select="__heatmap__">
+            <div class="tree-item-title">🔥 Reading &amp; Page Heatmap</div>
+            <div class="tree-item-sub">
+              <span class="pill green">${STORE.dictionary.length} words</span>
+              <span class="pill amber">${STORE.directory.length} books</span>
+            </div>
+          </button>
           <button type="button" class="tree-item ${STORE.selectedKey === "__analytics__" ? "active" : ""}" data-select="__analytics__">
             <div class="tree-item-title">📊 Analytics, Spend &amp; Health</div>
             <div class="tree-item-sub">
@@ -2210,6 +2408,8 @@
                 </div>
               </div>
               <div class="pdf-header-actions">
+                <button id="exportOfflinePackBtn" class="btn btn-sm btn-primary" type="button" title="Zip this PDF + all cached OCR word maps + word meanings into a 1-click offline .mutalaah pack for mobile &amp; desktop">📦 Export Offline Pack (.mutalaah)</button>
+                <input id="exportPackPdfFallbackInput" type="file" accept="application/pdf,.pdf" style="display:none" />
                 ${item.glossaryPages.size ? `<button id="clearPdfGlossBtn" class="btn btn-sm btn-danger" type="button">Clear Meanings (${item.glossaryPages.size}p)</button>` : ""}
                 ${item.pdfHash && item.ocrPages.size ? `<button id="clearPdfOcrBtn" class="btn btn-sm btn-danger" type="button">Clear OCR (${item.ocrPages.size}p)</button>` : ""}
               </div>
@@ -2256,6 +2456,172 @@
           showToast("Cleared page glossaries for this PDF.");
           await loadAllData();
         });
+        const runOfflinePackExport = async (pickedPdfFile = null) => {
+          const btn = $("#exportOfflinePackBtn");
+          const prevLabel = btn?.textContent || "📦 Export Offline Pack (.mutalaah)";
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = "Packing offline bundle…";
+          }
+          try {
+            // Find full book record in IndexedDB (for pdfBlob & optional srtBlob)
+            const matchedBook = STORE.books.find(
+              (b) => (item.bookId && b.id === item.bookId)
+                || (item.pdfHash && b._pdfHash === item.pdfHash)
+                || (item.pdfName && b.pdfName === item.pdfName),
+            ) || null;
+            const pdfBlob = pickedPdfFile || matchedBook?.pdfBlob || null;
+            const activeSession = (STORE.server?.activeSessions || []).find((s) => s.pdfHash && s.pdfHash === item.pdfHash);
+
+            if (!pdfBlob && !activeSession) {
+              if (btn) {
+                btn.disabled = false;
+                btn.textContent = prevLabel;
+              }
+              showToast("Select the PDF file once to bundle it with your cached OCR & meanings.");
+              const picker = $("#exportPackPdfFallbackInput");
+              if (picker) {
+                picker.value = "";
+                picker.onchange = (ev) => {
+                  const f = ev.target.files?.[0];
+                  if (f) void runOfflinePackExport(f);
+                };
+                picker.click();
+              }
+              return;
+            }
+
+            // Collect normalized vocabulary entries from all cached page glossaries + saved dictionary
+            const defaultLang = localStorage.getItem("captionReader.translationLanguage") || "English";
+            const vocabByKey = new Map();
+            const addVocabItem = (rawWord, rawObj, lang) => {
+              const clean = cleanWord(rawWord || rawObj?.word || rawObj?.v || "");
+              if (!clean || !rawObj || typeof rawObj !== "object") return;
+              const meaning = String(rawObj.m || rawObj.meaning || "").trim();
+              const translation = String(rawObj.t || rawObj.translation || (lang === "English" ? meaning : "")).trim();
+              if (!meaning && !translation) return;
+              const tLang = String(lang || rawObj.targetLanguage || defaultLang).trim();
+              const k = `${normalizeWord(clean)}::${tLang.toLowerCase()}`;
+              if (vocabByKey.has(k)) return;
+              const am = rawObj.arabicMorphology || {};
+              const morph = {};
+              for (const [sk, fk] of [
+                ["r", "root"], ["pt", "pattern"], ["fm", "form"], ["tn", "tense"], ["md", "mood"],
+                ["pe", "person"], ["gd", "gender"], ["nm", "number"], ["cs", "case"], ["dn", "definiteness"],
+                ["pa", "past"], ["ps", "present"], ["im", "imperative"], ["vn", "verbalNoun"],
+                ["ap", "activeParticiple"], ["pp", "passiveParticiple"], ["sg", "singular"],
+                ["du", "dual"], ["pl", "plural"], ["ms", "masculine"], ["fn", "feminine"], ["df", "definite"],
+              ]) {
+                const v = String(rawObj[sk] || rawObj[fk] || am[fk] || "").trim();
+                if (v) morph[fk] = v;
+              }
+              vocabByKey.set(k, {
+                word: clean,
+                vocalizedForm: String(rawObj.v || rawObj.vocalizedForm || clean).trim(),
+                lemma: String(rawObj.l || rawObj.lemma || clean).trim(),
+                pronunciation: String(rawObj.pr || rawObj.pronunciation || "").trim(),
+                partOfSpeech: String(rawObj.p || rawObj.partOfSpeech || "unknown").trim(),
+                grammarLabel: String(rawObj.g || rawObj.grammarLabel || "").trim(),
+                meaning: meaning || translation,
+                translation,
+                targetLanguage: tLang,
+                examples: Array.isArray(rawObj.ex || rawObj.examples) ? (rawObj.ex || rawObj.examples).slice(0, 2) : [],
+                synonyms: Array.isArray(rawObj.sy || rawObj.synonyms) ? (rawObj.sy || rawObj.synonyms).slice(0, 3) : [],
+                arabicMorphology: Object.keys(morph).length ? morph : null,
+                root: morph.root || "",
+                pattern: morph.pattern || "",
+                source: "Offline Book Pack",
+              });
+            };
+
+            const bundlesToPack = [];
+            for (const [pNum, b] of item.glossaryPages.entries()) {
+              const lang = b.targetLanguage || defaultLang;
+              bundlesToPack.push({
+                kind: "glossary",
+                page: Number(pNum),
+                targetLanguage: lang,
+                complete: Boolean(b.complete),
+                words: b.words || {},
+                updatedAt: b.updatedAt || new Date().toISOString(),
+              });
+              const seenObj = new Set();
+              for (const [k, v] of Object.entries(b.words || {})) {
+                if (!v || seenObj.has(v)) continue;
+                seenObj.add(v);
+                addVocabItem(v.v || k, v, lang);
+              }
+            }
+            for (const [pNum, tb] of item.tashkilPages.entries()) {
+              if (Array.isArray(tb?.vocalizedLines) && tb.vocalizedLines.length) {
+                bundlesToPack.push({
+                  kind: "tashkil",
+                  page: Number(pNum),
+                  digest: tb.digest || "",
+                  vocalizedLines: tb.vocalizedLines,
+                  updatedAt: tb.updatedAt || new Date().toISOString(),
+                });
+              }
+            }
+            for (const d of item.dictEntries || []) {
+              addVocabItem(d.word, d, d.targetLanguage || defaultLang);
+            }
+
+            const form = new FormData();
+            if (pdfBlob) {
+              form.append("pdf", pdfBlob, item.pdfName || `${item.title || "book"}.pdf`);
+            }
+            if (matchedBook?.srtBlob) {
+              form.append("srt", matchedBook.srtBlob, matchedBook.srtName || "lesson.srt");
+            }
+            form.append("pdf_hash", item.pdfHash || "");
+            form.append("title", item.title || "");
+            form.append("pdf_name", item.pdfName || `${item.title || "book"}.pdf`);
+            form.append("target_language", defaultLang);
+            form.append(
+              "vocabulary_file",
+              new Blob([JSON.stringify([...vocabByKey.values()])], { type: "application/json" }),
+              "vocabulary.json",
+            );
+            form.append(
+              "bundles_file",
+              new Blob([JSON.stringify(bundlesToPack)], { type: "application/json" }),
+              "bundles.json",
+            );
+
+            const resp = await fetch("/api/admin/pack/export", { method: "POST", body: form });
+            if (!resp.ok) {
+              const errPayload = await resp.json().catch(() => ({}));
+              throw new Error(errPayload?.detail || `HTTP ${resp.status}`);
+            }
+
+            const packBlob = await resp.blob();
+            const packedPages = resp.headers.get("X-Mutalaah-Pack-Pages") || String(item.ocrPages.size);
+            const totalPages = resp.headers.get("X-Mutalaah-Pack-Total-Pages") || String(item.pageCount || "?");
+            const packedVocab = resp.headers.get("X-Mutalaah-Pack-Vocab") || String(vocabByKey.size);
+
+            const url = URL.createObjectURL(packBlob);
+            const a = document.createElement("a");
+            a.href = url;
+            const cleanName = (item.title || item.pdfName || "mutalaah-book").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "_");
+            a.download = `${cleanName}.mutalaah`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast(`Exported ${cleanName}.mutalaah (${fmtBytes(packBlob.size)} · ${packedPages}/${totalPages} OCR pages · ${packedVocab} words).`);
+          } catch (err) {
+            showToast(`Offline pack export failed: ${err.message}`);
+          } finally {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = prevLabel;
+            }
+          }
+        };
+
+        $("#exportOfflinePackBtn")?.addEventListener("click", () => {
+          void runOfflinePackExport(null);
+        });
+
 
         if (STORE.selectedPage) {
           void renderSelectedPageDetail(item, STORE.selectedPage);
@@ -2484,11 +2850,31 @@
           const missingUniqueWords = [];
           const seenMissingLoose = new Set();
 
+          const dictKnownKeys = new Set();
+          for (const d of STORE.dictionary) {
+            const dk = normalizeWord(d.word || "");
+            const dl = arabicLooseKey(d.word || "");
+            const dm = normalizeWord(d.lemma || "");
+            if (dk) dictKnownKeys.add(dk);
+            if (dl) dictKnownKeys.add(dl);
+            if (dm) dictKnownKeys.add(dm);
+          }
+          const uniqLexical = new Set();
+          const uniqKnown = new Set();
+
           const wordStates = words.map((w) => {
             const c = cleanWord(w.text);
             if (!c || !/\p{L}/u.test(c)) {
               punctCount += 1;
               return "punct";
+            }
+            const nk = normalizeWord(c);
+            const lk = arabicLooseKey(c) || nk;
+            if (lk) {
+              uniqLexical.add(lk);
+              if ((nk && STOPWORDS[nk]) || dictKnownKeys.has(nk) || dictKnownKeys.has(lk)) {
+                uniqKnown.add(lk);
+              }
             }
             const res = resolveCachedWordForFeed(c, { item, pageNum });
             if (res.found) {
@@ -2496,13 +2882,14 @@
               return "cached";
             }
             missCount += 1;
-            const lk = arabicLooseKey(c) || normalizeWord(c);
             if (lk && !seenMissingLoose.has(lk)) {
               seenMissingLoose.add(lk);
               missingUniqueWords.push(c);
             }
             return "missing";
           });
+          const knownPctFeed = uniqLexical.size ? Math.round((uniqKnown.size / uniqLexical.size) * 100) : 100;
+          const newWordsFeed = Math.max(0, uniqLexical.size - uniqKnown.size);
 
           STORE.pageCoverage.set(`${item.key}:${pageNum}`, { cachedCount: cachedHitCount, missCount, punctCount });
           const activeTile = $("#pagesGrid")?.querySelector(`.page-tile[data-page="${pageNum}"]`);
@@ -2538,7 +2925,9 @@
               <input id="ocrWordFilter" class="local-filter-input" type="search" value="${esc(STORE.wordFilter)}" placeholder="Filter OCR word map…" />
               <span class="pill green">${cachedHitCount} cached</span>
               ${missCount ? `<span class="pill amber">Partial · ${missCount} uncached</span>` : `<span class="pill green">Complete · 100% covered</span>`}
+              <span class="pill ${knownPctFeed >= 80 ? "green" : (knownPctFeed >= 55 ? "amber" : "")}" title="Cross-referenced against your Saved Dictionary &amp; Arabic stopwords">🔥 ${knownPctFeed}% known · ${newWordsFeed} new</span>
               ${missingUniqueWords.length ? `<button id="fetchMissingPageBtn" class="btn btn-sm btn-primary" type="button">✨ Fetch ${missingUniqueWords.length} missing</button>` : ""}
+              <a class="btn btn-sm" href="/ocr-studio?hash=${encodeURIComponent(item.pdfHash)}&page=${pageNum}" target="_blank" rel="noopener" title="Open this exact page in the visual OCR Correction Studio">✏️ Fix Boxes</a>
               <span class="pill blue">${esc(serverDetail.provider)} · ${esc(serverDetail.providerVersion)}</span>
               <span class="mono">${words.length} polygons · ${esc(fmtDate(serverDetail.createdAt))}</span>
             </div>
@@ -3194,7 +3583,348 @@
         });
       }
 
+
+      function classifyDictEntrySrs(entry) {
+        if (!entry || typeof entry !== "object") return "learning";
+        const rev = entry.review || entry.srs || {};
+        const now = Date.now();
+        const dueAt = rev.dueAt ? Date.parse(rev.dueAt) : (rev.nextReviewAt ? Date.parse(rev.nextReviewAt) : 0);
+        const interval = Number(rev.interval ?? rev.intervalDays ?? 0);
+        const reps = Number(rev.repetitions ?? rev.reps ?? 0);
+        if (dueAt > 0 && dueAt <= now) return "due";
+        if (interval >= 6 || reps >= 2 || entry.mastered) return "mastered";
+        if (!dueAt && !reps) return "due"; // Newly saved unreviewed words count as due for review
+        return "learning";
+      }
+
+      function renderHeatmapView() {
+        const book = STORE.directory.find((d) => d.key === STORE.heatmapBookKey) || STORE.directory[0] || null;
+        if (book && STORE.heatmapBookKey !== book.key) STORE.heatmapBookKey = book.key;
+
+        // 1. Build 16-week (112 days) Daily Vocabulary Activity Calendar from saved dictionary timestamps
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const dayCounts = new Map();
+        const addDayMark = (iso) => {
+          if (!iso) return;
+          const d = new Date(iso);
+          if (Number.isNaN(d.getTime())) return;
+          const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          dayCounts.set(k, (dayCounts.get(k) || 0) + 1);
+        };
+        for (const d of STORE.dictionary) {
+          addDayMark(d.savedAt || d.updatedAt);
+          if (d.review?.lastReviewedAt) addDayMark(d.review.lastReviewedAt);
+        }
+
+        const totalDays = 112;
+        const calCells = [];
+        let activeDaysCount = 0;
+        let streak = 0;
+        for (let i = totalDays - 1; i >= 0; i -= 1) {
+          const dt = new Date(today.getTime() - i * 86400000);
+          const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+          const cnt = dayCounts.get(key) || 0;
+          if (cnt > 0) activeDaysCount += 1;
+          const lvl = cnt === 0 ? 0 : (cnt <= 2 ? 1 : (cnt <= 5 ? 2 : (cnt <= 10 ? 3 : 4)));
+          calCells.push({ key, cnt, lvl, label: dt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) });
+        }
+        for (let i = calCells.length - 1; i >= 0; i -= 1) {
+          if (calCells[i].cnt > 0) streak += 1;
+          else if (i < calCells.length - 1) break;
+        }
+
+        // 2. Build Book Page Friction Matrix for the selected book
+        const bookDict = book ? (book.dictEntries || []) : STORE.dictionary;
+        const perPageMap = new Map();
+        let maxPageSeen = Number(book?.pageCount || 0);
+        for (const p of book?.allCachedPages || []) {
+          if (p > maxPageSeen) maxPageSeen = p;
+        }
+        for (const d of bookDict) {
+          const p = Number(d.pageNumber || 0);
+          if (p > 0) {
+            if (p > maxPageSeen) maxPageSeen = p;
+            if (!perPageMap.has(p)) perPageMap.set(p, []);
+            perPageMap.get(p).push(d);
+          }
+        }
+        const totalBookPages = Math.max(maxPageSeen, 1);
+
+        let totalDueBook = 0;
+        let totalMasteredBook = 0;
+        const pageStats = [];
+        for (let p = 1; p <= totalBookPages; p += 1) {
+          const entries = perPageMap.get(p) || [];
+          let due = 0;
+          let mastered = 0;
+          let learning = 0;
+          for (const e of entries) {
+            const st = classifyDictEntrySrs(e);
+            if (st === "due") due += 1;
+            else if (st === "mastered") mastered += 1;
+            else learning += 1;
+          }
+          totalDueBook += due;
+          totalMasteredBook += mastered;
+          const hasOcr = Boolean(book?.ocrPages?.has(p));
+          const hasGloss = Boolean(book?.glossaryPages?.has(p));
+          const glossFull = Boolean(hasGloss && book.glossaryPages.get(p)?.complete);
+          pageStats.push({ page: p, entries, saved: entries.length, due, mastered, learning, hasOcr, hasGloss, glossFull });
+        }
+
+        const densestPages = [...pageStats]
+          .filter((ps) => ps.saved > 0)
+          .sort((a, b) => (b.saved - a.saved) || (b.due - a.due))
+          .slice(0, 8);
+        const topHotspot = densestPages[0] || null;
+
+        if (STORE.heatmapPage && (STORE.heatmapPage < 1 || STORE.heatmapPage > totalBookPages)) {
+          STORE.heatmapPage = null;
+        }
+        if (!STORE.heatmapPage && topHotspot) {
+          STORE.heatmapPage = topHotspot.page;
+        }
+
+        const metric = STORE.heatmapMetric || "saved";
+        const maxSaved = Math.max(1, ...pageStats.map((p) => p.saved));
+        const maxDue = Math.max(1, ...pageStats.map((p) => p.due));
+
+        const getPageHeatClass = (ps) => {
+          if (metric === "coverage") {
+            if (ps.hasOcr && ps.glossFull) return "cov-full";
+            if (ps.hasGloss) return "cov-partial";
+            if (ps.hasOcr) return "cov-ocr";
+            return "cov-0";
+          }
+          const val = metric === "due" ? ps.due : ps.saved;
+          if (val === 0) return "heat-0";
+          const denom = metric === "due" ? maxDue : maxSaved;
+          const ratio = val / Math.max(1, denom);
+          if (val <= 1 || ratio <= 0.25) return "heat-1";
+          if (ratio <= 0.5) return "heat-2";
+          if (ratio <= 0.78) return "heat-3";
+          return "heat-4";
+        };
+
+        const activePageObj = STORE.heatmapPage ? pageStats[STORE.heatmapPage - 1] : null;
+
+        $("#mainPane").innerHTML = `
+          <div class="hm-header-bar">
+            <div>
+              <h2 style="margin:0 0 2px;font-size:18px;">🔥 Reading &amp; Vocabulary Heatmap</h2>
+              <span class="mono">Clean page-level study friction, SRS due hotspots &amp; 16-week learning consistency</span>
+            </div>
+            <div class="hm-controls">
+              <select id="hmBookSelect" class="hm-select" aria-label="Select book">
+                ${STORE.directory.length
+                  ? STORE.directory.map((it) => `<option value="${esc(it.key)}" ${book?.key === it.key ? "selected" : ""}>${esc(it.title)} (${it.dictEntries.length} words)</option>`).join("")
+                  : `<option value="">No books yet</option>`}
+              </select>
+              <div class="seg-group" role="group" aria-label="Heatmap metric">
+                <button type="button" class="seg-btn ${metric === "saved" ? "active" : ""}" data-hm-metric="saved">Hard Words</button>
+                <button type="button" class="seg-btn ${metric === "due" ? "active" : ""}" data-hm-metric="due">Due for Review</button>
+                <button type="button" class="seg-btn ${metric === "coverage" ? "active" : ""}" data-hm-metric="coverage">Offline Cache</button>
+              </div>
+            </div>
+          </div>
+
+          <section class="analytics-kpis" style="grid-template-columns: repeat(4, minmax(0, 1fr));">
+            <div class="kpi-card">
+              <small>Saved Words in Book</small>
+              <strong>${bookDict.length}</strong>
+              <span>Across ${densestPages.length ? pageStats.filter((p) => p.saved > 0).length : 0} of ${totalBookPages} pages</span>
+            </div>
+            <div class="kpi-card">
+              <small>Due for SRS Review</small>
+              <strong>${totalDueBook}</strong>
+              <span>${totalMasteredBook} mastered · ${Math.max(0, bookDict.length - totalDueBook - totalMasteredBook)} learning</span>
+            </div>
+            <div class="kpi-card">
+              <small>Densest Page Hotspot</small>
+              <strong>${topHotspot ? `Page ${topHotspot.page}` : "—"}</strong>
+              <span>${topHotspot ? `${topHotspot.saved} saved words · ${topHotspot.due} due` : "Save words in the reader to populate"}</span>
+            </div>
+            <div class="kpi-card">
+              <small>16-Week Study Streak</small>
+              <strong>${streak} day${streak === 1 ? "" : "s"}</strong>
+              <span>${activeDaysCount} active study days in last 112d</span>
+            </div>
+          </section>
+
+          <div class="card">
+            <div class="tabs-bar">
+              <div>
+                <strong>Book Page Heatmap · ${esc(book?.title || "Library")} (${totalBookPages} pages)</strong>
+                <div class="mono" style="margin-top:2px;">Click any page tile below to inspect its words &amp; meanings</div>
+              </div>
+              <div class="hm-legend">
+                ${metric === "coverage" ? `
+                  <span><i class="hm-swatch" style="background:var(--surface-2)"></i>Not scanned</span>
+                  <span><i class="hm-swatch" style="background:var(--blue-soft)"></i>OCR only</span>
+                  <span><i class="hm-swatch" style="background:var(--amber-soft)"></i>Partial meanings</span>
+                  <span><i class="hm-swatch" style="background:var(--accent-soft)"></i>Full offline ready</span>
+                ` : `
+                  <span>Smooth</span>
+                  <span><i class="hm-swatch" style="background:var(--surface-2)"></i>0</span>
+                  <span><i class="hm-swatch" style="background:rgba(36,83,65,0.22)"></i>Low</span>
+                  <span><i class="hm-swatch" style="background:rgba(217,119,6,0.32)"></i>Medium</span>
+                  <span><i class="hm-swatch" style="background:rgba(234,88,12,0.45)"></i>High</span>
+                  <span><i class="hm-swatch" style="background:rgba(225,29,72,0.5)"></i>Dense</span>
+                `}
+              </div>
+            </div>
+            <div class="hm-page-matrix" id="hmPageMatrix">
+              ${pageStats.map((ps) => {
+                const sub = metric === "coverage"
+                  ? (ps.hasOcr && ps.glossFull ? "✓" : (ps.hasGloss ? "~" : (ps.hasOcr ? "OCR" : "·")))
+                  : (metric === "due" ? (ps.due ? `${ps.due} due` : "·") : (ps.saved ? `${ps.saved}w` : "·"));
+                const tip = `Page ${ps.page}: ${ps.saved} saved, ${ps.due} due, ${ps.mastered} mastered`;
+                return `
+                  <button type="button" class="hm-page-cell ${getPageHeatClass(ps)} ${STORE.heatmapPage === ps.page ? "selected" : ""}" data-hm-page="${ps.page}" title="${esc(tip)}">
+                    <strong>${ps.page}</strong>
+                    <small>${esc(sub)}</small>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+
+          <div class="analytics-grid-2">
+            <div class="card" style="margin-bottom:0;">
+              <div class="tabs-bar">
+                <strong>${activePageObj ? `Page ${activePageObj.page} · Word Breakdown (${activePageObj.saved})` : "Select a Page Above"}</strong>
+                ${activePageObj && book ? `<button id="hmInspectCacheBtn" class="btn btn-sm" type="button">Inspect Page Cache →</button>` : ""}
+              </div>
+              ${activePageObj && activePageObj.entries.length ? `
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+                  <span class="pill amber">${activePageObj.due} due for review</span>
+                  <span class="pill blue">${activePageObj.learning} learning</span>
+                  <span class="pill green">${activePageObj.mastered} mastered</span>
+                </div>
+                <div class="hm-word-chips" id="hmWordChips">
+                  ${activePageObj.entries.map((e, idx) => {
+                    const st = classifyDictEntrySrs(e);
+                    const cls = st === "due" ? "is-due" : (st === "mastered" ? "is-mastered" : "");
+                    const wordDisp = e.vocalizedForm || e.word || "";
+                    const gloss = e.translation || e.meaning || "";
+                    return `
+                      <button type="button" class="hm-word-chip ${cls}" data-hm-widx="${idx}" title="Click for full meaning &amp; morphology">
+                        <strong class="${isArabic(wordDisp) ? "ar" : ""}" style="${isArabic(wordDisp) ? "font-size:16px" : ""}">${esc(wordDisp)}</strong>
+                        ${gloss ? `<small>${esc(gloss)}</small>` : ""}
+                      </button>
+                    `;
+                  }).join("")}
+                </div>
+              ` : `<div class="empty-state" style="padding:24px;"><strong>${activePageObj ? `Page ${activePageObj.page} was a smooth read` : "No page selected"}</strong>${activePageObj ? "Zero hard words were saved on this page." : "Click any colored square in the Book Page Heatmap above."}</div>`}
+            </div>
+
+            <div class="card" style="margin-bottom:0;">
+              <div class="tabs-bar">
+                <strong>Most Challenging Pages</strong>
+                <span class="mono">Ranked by saved hard words</span>
+              </div>
+              ${densestPages.length ? `
+                <div class="hbar-list">
+                  ${densestPages.map((ps) => {
+                    const pct = Math.max(8, Math.round((ps.saved / Math.max(1, densestPages[0].saved)) * 100));
+                    return `
+                      <div class="hbar-row" data-hm-jump-page="${ps.page}" style="cursor:pointer;">
+                        <div class="hbar-head">
+                          <strong>Page ${ps.page}</strong>
+                          <span class="mono"><strong>${ps.saved}</strong> saved · ${ps.due} due · ${ps.mastered} mastered</span>
+                        </div>
+                        <div class="hbar-track"><div class="hbar-fill ${ps.due > 0 ? "amber" : ""}" style="width:${pct}%"></div></div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              ` : `<div class="empty-state" style="padding:24px;">Save words while reading this book to see your toughest pages ranked here.</div>`}
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:14px;">
+            <div class="tabs-bar">
+              <strong>16-Week Daily Vocabulary Activity</strong>
+              <div class="hm-legend">
+                <span>Less</span>
+                <i class="hm-swatch" style="background:var(--surface-2)"></i>
+                <i class="hm-swatch" style="background:rgba(36,83,65,0.24)"></i>
+                <i class="hm-swatch" style="background:rgba(36,83,65,0.5)"></i>
+                <i class="hm-swatch" style="background:rgba(36,83,65,0.75)"></i>
+                <i class="hm-swatch" style="background:var(--accent)"></i>
+                <span>More</span>
+              </div>
+            </div>
+            <div class="hm-cal-wrap">
+              <div class="hm-cal-grid" id="hmCalGrid">
+                ${calCells.map((c, idx) => `<div class="hm-cal-cell lvl-${c.lvl}" data-cal-idx="${idx}" title="${esc(c.label)}: ${c.cnt} words"></div>`).join("")}
+              </div>
+            </div>
+            <div class="chart-tooltip" id="hmCalTooltip">
+              <span class="mono">Hover any day square to see exact vocabulary activity</span>
+            </div>
+          </div>
+        `;
+
+        $("#hmBookSelect")?.addEventListener("change", (ev) => {
+          STORE.heatmapBookKey = ev.target.value;
+          STORE.heatmapPage = null;
+          renderHeatmapView();
+        });
+        $("#mainPane").querySelectorAll("[data-hm-metric]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            STORE.heatmapMetric = btn.dataset.hmMetric;
+            renderHeatmapView();
+          });
+        });
+        $("#hmPageMatrix")?.querySelectorAll("[data-hm-page]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            STORE.heatmapPage = Number(btn.dataset.hmPage);
+            renderHeatmapView();
+          });
+        });
+        $("#mainPane").querySelectorAll("[data-hm-jump-page]").forEach((row) => {
+          row.addEventListener("click", () => {
+            STORE.heatmapPage = Number(row.dataset.hmJumpPage);
+            renderHeatmapView();
+          });
+        });
+        $("#hmWordChips")?.querySelectorAll("[data-hm-widx]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const entry = activePageObj?.entries?.[Number(btn.dataset.hmWidx)];
+            if (entry) {
+              openWordMeaningDialog({
+                rawWord: entry.word,
+                item: book,
+                pageNum: activePageObj.page,
+                directEntry: { ...entry, _source: "Saved Dictionary" },
+              });
+            }
+          });
+        });
+        $("#hmInspectCacheBtn")?.addEventListener("click", () => {
+          if (!book || !activePageObj) return;
+          STORE.selectedKey = book.key;
+          STORE.selectedPage = activePageObj.page;
+          STORE.selectedTab = "glossary";
+          renderSidebar();
+          renderMainPane();
+        });
+        $("#hmCalGrid")?.querySelectorAll("[data-cal-idx]").forEach((cell) => {
+          cell.addEventListener("mouseenter", () => {
+            const c = calCells[Number(cell.dataset.calIdx)];
+            if (!c) return;
+            $("#hmCalTooltip").innerHTML = `<strong>${esc(c.label)}</strong><span><strong>${c.cnt}</strong> word${c.cnt === 1 ? "" : "s"} saved or reviewed</span>`;
+          });
+        });
+      }
+
       function renderMainPane() {
+        if (STORE.selectedKey === "__heatmap__") {
+          renderHeatmapView();
+          return;
+        }
         if (STORE.selectedKey === "__analytics__") {
           renderAnalyticsView();
           return;
@@ -3216,6 +3946,11 @@
       if (["dark", "dim", "navy"].includes(savedTheme)) document.body.classList.add("dark");
       $("#themeToggleBtn").addEventListener("click", () => {
         document.body.classList.toggle("dark");
+      });
+      $("#heatmapQuickBtn").addEventListener("click", () => {
+        STORE.selectedKey = "__heatmap__";
+        renderSidebar();
+        renderMainPane();
       });
       $("#analyticsQuickBtn").addEventListener("click", () => {
         STORE.selectedKey = "__analytics__";
