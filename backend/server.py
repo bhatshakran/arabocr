@@ -707,7 +707,7 @@ def _request_json(
     payload: dict[str, Any] | None = None,
     *,
     headers: dict[str, str] | None = None,
-    timeout: float = 65.0,
+    timeout: float = 90.0,
 ) -> dict[str, Any]:
     body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
     request_headers = {"Accept": "application/json"}
@@ -853,7 +853,7 @@ def _call_openai_chat(
     model: str,
     messages: list[dict[str, Any]],
     generation_config: dict[str, Any] | None = None,
-    timeout: float = 65.0,
+    timeout: float = 90.0,
 ) -> dict[str, Any]:
     cfg = generation_config or {}
     resolved_model = _resolve_openai_model(model)
@@ -869,7 +869,12 @@ def _call_openai_chat(
     )
     payload["temperature"] = 1
     if reasoning:
-        payload["reasoning_effort"] = str(cfg.get("reasoningEffort") or cfg.get("reasoning_effort") or "minimal")
+        lower_m = resolved_model.lower()
+        req_effort = str(cfg.get("reasoningEffort") or cfg.get("reasoning_effort") or "minimal").strip().lower()
+        if lower_m.startswith(("o1", "o3", "o4")) and req_effort == "minimal":
+            req_effort = "low"
+        if not lower_m.startswith(("gpt-5-pro", "gpt-5-chat")):
+            payload["reasoning_effort"] = req_effort
         if max_tokens is not None:
             payload["max_completion_tokens"] = max(int(max_tokens), 500)
     else:
@@ -1001,7 +1006,7 @@ async def gemini_generate(request: GeminiGenerateRequest) -> JSONResponse:
             model=model,
             messages=messages,
             generation_config=request.generation_config or {},
-            timeout=65.0,
+            timeout=90.0,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"OpenAI request failed: {exc}") from exc

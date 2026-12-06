@@ -45,7 +45,7 @@ MAX_IMAGE = 5 * MIB
 MAX_CROP = 3 * MIB
 MAX_PIXELS = 12_000_000
 MAX_TEXT = 20_000
-MAX_OUTPUT = 8192
+MAX_OUTPUT = 16384
 ROUTES = {
     ('GET', '/api/config'), ('GET', '/api/ocr/providers/status'),
     ('POST', '/api/ocr/page-image'), ('POST', '/api/ocr/reread-image'),
@@ -342,7 +342,7 @@ _CLOUD_CONN_LOCK=threading.Lock()
 _CLOUD_CONN_POOL=[]
 _CLOUD_REASONING_RE=re.compile(r'^(?:gpt-5|o1|o3|o4)(?:$|[-_])',re.IGNORECASE)
 
-def _cloud_post_openai(url,body_bytes,api_key,timeout=65):
+def _cloud_post_openai(url,body_bytes,api_key,timeout=90):
     parsed=urlsplit(url)
     host=parsed.hostname or 'api.openai.com'
     port=parsed.port or 443
@@ -408,7 +408,9 @@ def call_ai(settings,payload):
     }
     body['temperature']=1
     if is_reasoning:
-        body['reasoning_effort']='minimal'
+        lm=str(model or '').strip().lower()
+        if lm.startswith(('o1','o3','o4')): body['reasoning_effort']='low'
+        elif not lm.startswith(('gpt-5-pro','gpt-5-chat')): body['reasoning_effort']='minimal'
         body['max_completion_tokens']=max(max_out,500)
     else:
         body['max_completion_tokens']=max_out
@@ -416,10 +418,10 @@ def call_ai(settings,payload):
         body['response_format']={'type':'json_object'}
     encoded=json.dumps(body,separators=(',',':')).encode()
     if url.lower().startswith('https://'):
-        raw=_cloud_post_openai(url,encoded,settings.ai_key,timeout=65)
+        raw=_cloud_post_openai(url,encoded,settings.ai_key,timeout=90)
     else:
         request=UrlRequest(url,data=encoded,headers={'Content-Type':'application/json','Authorization':f'Bearer {settings.ai_key}'},method='POST')
-        with urlopen(request,timeout=65) as response:
+        with urlopen(request,timeout=90) as response:
             raw=response.read(2*MIB+1)
     if len(raw)>2*MIB: raise RuntimeError('upstream response too large')
     result=json.loads(raw)

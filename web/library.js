@@ -343,3 +343,19 @@ export async function deleteBookPageBundles(bookId) {
     // Ignore storage cleanup errors.
   }
 }
+
+export async function deletePageBundle(id) {
+  if (!id) return;
+  try {
+    const db = await openDb();
+    if (!db.objectStoreNames.contains(PAGE_BUNDLES_STORE)) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(PAGE_BUNDLES_STORE, "readwrite");
+      tx.objectStore(PAGE_BUNDLES_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onabort = tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Ignore storage cleanup errors.
+  }
+}

@@ -80,10 +80,12 @@ async function callOpenAiTextOrVision({
   temperature = 1,
   maxOutputTokens = 650,
   jsonMode = true,
+  allowFallbackModels = true,
+  requestTag = "",
   signal,
 }) {
   const normalizedModel = normalizeAiModel(model);
-  const modelsToTry = isPublicWeb()
+  const modelsToTry = (isPublicWeb() || !allowFallbackModels)
     ? [normalizedModel]
     : [...new Set([normalizedModel, ...FALLBACK_MODELS])];
   const hasBrowserKey = Boolean(String(apiKey || "").trim());
@@ -114,7 +116,12 @@ async function callOpenAiTextOrVision({
       };
       requestBody.temperature = 1;
       if (reasoning) {
-        requestBody.reasoning_effort = "minimal";
+        const lowerM = candidateModel.toLowerCase();
+        if (/^gpt-5(?!-pro|-chat)/i.test(lowerM)) {
+          requestBody.reasoning_effort = "minimal";
+        } else if (/^(?:o1|o3|o4)/i.test(lowerM)) {
+          requestBody.reasoning_effort = "low";
+        }
         requestBody.max_completion_tokens = Math.max(maxOutputTokens, 500);
       } else {
         requestBody.max_completion_tokens = maxOutputTokens;
@@ -123,7 +130,9 @@ async function callOpenAiTextOrVision({
         requestBody.response_format = { type: "json_object" };
       }
     } else {
-      endpoint = "/api/openai/generate";
+      endpoint = requestTag
+        ? `/api/openai/generate?tag=${encodeURIComponent(requestTag)}`
+        : "/api/openai/generate";
       headers = { "Content-Type": "application/json" };
       const parts = cleanImage
         ? [
@@ -159,7 +168,11 @@ async function callOpenAiTextOrVision({
       continue;
     }
 
-    lastError = new Error(aiRequestError(response.status));
+    const detailMsg = typeof payload?.detail === "string"
+      ? payload.detail
+      : (payload?.error?.message || payload?.message || "");
+    if (detailMsg) console.warn(`[Mutalaah AI] HTTP ${response.status}:`, detailMsg);
+    lastError = new Error(detailMsg || aiRequestError(response.status));
     if (![429, 503].includes(response.status)) throw lastError;
   }
 
@@ -220,7 +233,9 @@ export function cleanWord(value) {
 }
 
 export function normalizeWord(value) {
-  const clean = cleanWord(value).normalize("NFKC");
+  const clean = cleanWord(value)
+    .normalize("NFKC")
+    .replace(/[​-‏‪-‮﻿]/g, "");
   if (!clean) return "";
   if (isArabicText(clean)) {
     return clean
@@ -231,6 +246,15 @@ export function normalizeWord(value) {
       .toLocaleLowerCase("ar");
   }
   return clean.toLocaleLowerCase("en");
+}
+
+export function arabicLooseKey(value) {
+  const norm = normalizeWord(value);
+  if (!norm) return "";
+  return norm
+    .replace(/ة/g, "ه")
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .trim();
 }
 
 function normalizePartOfSpeech(value) {
@@ -579,25 +603,28 @@ export async function lookupWithGemini({
   const lang = detected !== "Unknown" ? detected : (sourceLanguage !== "auto" ? sourceLanguage : "Auto");
   const isAr = lang === "Arabic" || isArabicText(clean);
   const trimmedCtx = String(context || "").replace(/\s+/g, " ").trim().slice(0, 220);
-  const persistentKey = `w:${normalizeWord(clean)}:${lang}:${targetLanguage}:${normalizeAiModel(model)}`;
+  const persistentKey = `w2:${normalizeWord(clean)}:${lang}:${targetLanguage}:${normalizeAiModel(model)}`;
   const cached = getPersistentAiEntry(persistentKey);
   if (cached) {
     return normalizeEntry({ ...cached, word: clean, source: "Mutalaah AI" }, clean, targetLanguage);
   }
 
   const schemaHint = isAr
-    ? `{"language":"Arabic","direction":"rtl","word":"...","vocalizedForm":"with harakat","lemma":"...","pronunciation":"...","partOfSpeech":"noun|verb|adjective|particle","grammarLabel":"e.g. فعل مضارع","meaning":"concise English contextual meaning","translation":"concise ${targetLanguage} translation","examples":["1 short Arabic example"],"synonyms":["up to 2"],"arabicMorphology":{"root":"","pattern":"","form":"","tense":"","past":"","present":"","imperative":"","verbalNoun":"","singular":"","plural":"","gender":""}}`
-    : `{"language":"${lang}","direction":"ltr","word":"...","lemma":"...","pronunciation":"IPA","partOfSpeech":"noun|verb|adjective|adverb","meaning":"concise English contextual meaning","translation":"concise ${targetLanguage} translation","examples":["1 short example"],"synonyms":["up to 2"],"verbForms":{"base":"","past":"","pastParticiple":"","presentParticiple":"","thirdPerson":""}}`;
+    ? `{"language":"Arabic","direction":"rtl","word":"...","vocalizedForm":"fully vocalized with harakat","lemma":"vocalized lemma","pronunciation":"transliteration","partOfSpeech":"noun|verb|adjective|adverb|particle","grammarLabel":"Arabic grammatical label e.g. فعل ماضٍ / اسم مفرد","meaning":"clear English contextual meaning","translation":"clear ${targetLanguage} translation","examples":["1-2 short vocalized Arabic example sentences"],"synonyms":["up to 3 Arabic synonyms"],"arabicMorphology":{"root":"3-4 letter root e.g. ك ت ب","pattern":"wazn e.g. فَعَلَ","form":"derived form e.g. Form I / الباب الأول","tense":"if verb","mood":"if verb","person":"if verb","gender":"مذكر|مؤنث","number":"مفرد|مثنى|جمع","case":"if clear in context","definiteness":"معرفة|نكرة","past":"الماضي (required for verbs)","present":"المضارع (required for verbs)","imperative":"الأمر (for verbs)","verbalNoun":"المصدر (for verbs)","activeParticiple":"اسم الفاعل (for verbs)","passiveParticiple":"اسم المفعول (for verbs)","singular":"المفرد (required for nouns/adjectives)","dual":"المثنى (for nouns/adjectives)","plural":"الجمع (required for nouns/adjectives)","masculine":"if adjective","feminine":"if adjective","definite":"المعرّف (for nouns)"}}`
+    : `{"language":"${lang}","direction":"ltr","word":"...","lemma":"...","pronunciation":"IPA","partOfSpeech":"noun|verb|adjective|adverb","meaning":"clear English contextual meaning","translation":"clear ${targetLanguage} translation","examples":["1-2 short example sentences"],"synonyms":["up to 3"],"verbForms":{"base":"","past":"","pastParticiple":"","presentParticiple":"","thirdPerson":""}}`;
 
-  const prompt = `Fast learner dictionary JSON for ${JSON.stringify(clean)} (${lang})${trimmedCtx ? ` in context ${JSON.stringify(trimmedCtx)}` : ""}. Target language: ${targetLanguage}. Omit empty keys. Return ONLY minified JSON matching: ${schemaHint}`;
+  const prompt = `Detailed scholarly learner dictionary JSON for ${JSON.stringify(clean)} (${lang})${trimmedCtx ? ` in context ${JSON.stringify(trimmedCtx)}` : ""}. Target language: ${targetLanguage}.
+${isAr ? "IMPORTANT: Populate arabicMorphology thoroughly with vocalized Arabic forms: for EVERY verb include root, pattern, form, tense, past (الماضي), present (المضارع), imperative (الأمر), verbalNoun (المصدر), activeParticiple, passiveParticiple; for EVERY noun/adjective include root, pattern, gender, number, singular (المفرد), dual (المثنى), plural (الجمع), definite (المعرّف)." : "For verbs, populate all verbForms."}
+Omit only truly inapplicable keys. Return ONLY minified valid RFC-8259 JSON matching: ${schemaHint}`;
 
   const { text } = await callOpenAiTextOrVision({
     prompt,
     apiKey,
     model,
     temperature: 1,
-    maxOutputTokens: 450,
+    maxOutputTokens: 900,
     jsonMode: true,
+    requestTag: "word",
     signal,
   });
   const parsed = parseJsonText(text);
@@ -851,27 +878,78 @@ Keep keyWords to at most 6 useful vocabulary items.`;
 export function normalizeBundleWordEntry(word, rawItem, targetLanguage = "English") {
   const clean = cleanWord(word);
   if (!rawItem || typeof rawItem !== "object") return null;
+
   const vocalizedForm = String(rawItem.v || rawItem.vocalizedForm || clean).trim();
   const lemma = String(rawItem.l || rawItem.lemma || vocalizedForm || clean).trim();
-  const root = String(rawItem.r || rawItem.root || "").trim();
+  const pronunciation = String(rawItem.pr || rawItem.pronunciation || "").trim();
   const partOfSpeech = String(rawItem.p || rawItem.partOfSpeech || "unknown").trim();
   const grammarLabel = String(rawItem.g || rawItem.grammarLabel || "").trim();
   const meaning = String(rawItem.m || rawItem.meaning || rawItem.t || rawItem.translation || "").trim();
   const translation = String(rawItem.t || rawItem.translation || (targetLanguage === "English" ? meaning : "")).trim();
   const isAr = isArabicText(clean) || isArabicText(vocalizedForm);
 
+  const rawAm = rawItem.arabicMorphology && typeof rawItem.arabicMorphology === "object"
+    ? rawItem.arabicMorphology
+    : (rawItem.am && typeof rawItem.am === "object" ? rawItem.am : {});
+
+  const pickMorph = (fullKey, shortKey) => String(rawAm[fullKey] || rawItem[fullKey] || rawItem[shortKey] || "").trim();
+  const morphology = isAr
+    ? {
+        root: pickMorph("root", "r"),
+        pattern: pickMorph("pattern", "pt"),
+        form: pickMorph("form", "fm"),
+        tense: pickMorph("tense", "tn"),
+        mood: pickMorph("mood", "md"),
+        person: pickMorph("person", "pe"),
+        gender: pickMorph("gender", "gd"),
+        number: pickMorph("number", "nm"),
+        case: pickMorph("case", "cs"),
+        definiteness: pickMorph("definiteness", "dn"),
+        past: pickMorph("past", "pa"),
+        present: pickMorph("present", "ps"),
+        imperative: pickMorph("imperative", "im"),
+        verbalNoun: pickMorph("verbalNoun", "vn"),
+        activeParticiple: pickMorph("activeParticiple", "ap"),
+        passiveParticiple: pickMorph("passiveParticiple", "pp"),
+        singular: pickMorph("singular", "sg"),
+        dual: pickMorph("dual", "du"),
+        plural: pickMorph("plural", "pl"),
+        masculine: pickMorph("masculine", "ms"),
+        feminine: pickMorph("feminine", "fn"),
+        definite: pickMorph("definite", "df"),
+      }
+    : null;
+
+  const rawExamples = rawItem.examples ?? rawItem.ex;
+  const examples = Array.isArray(rawExamples)
+    ? rawExamples.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 3)
+    : (typeof rawExamples === "string" && rawExamples.trim() ? [rawExamples.trim()] : []);
+
+  const rawSynonyms = rawItem.synonyms ?? rawItem.sy;
+  const synonyms = Array.isArray(rawSynonyms)
+    ? rawSynonyms.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 6)
+    : [];
+
+  const verbForms = !isAr && (rawItem.verbForms || rawItem.vf)
+    ? (rawItem.verbForms || rawItem.vf)
+    : null;
+
   const entry = normalizeEntry(
     {
       word: clean,
       vocalizedForm,
       lemma,
+      pronunciation,
       language: isAr ? "Arabic" : detectTextLanguage(clean),
       direction: isAr ? "rtl" : "ltr",
       partOfSpeech,
       grammarLabel,
       meaning: meaning || translation,
       translation,
-      arabicMorphology: root ? { root } : null,
+      examples,
+      synonyms,
+      verbForms,
+      arabicMorphology: morphology,
       source: "Mutalaah AI · Page Bundle",
     },
     clean,
@@ -879,6 +957,31 @@ export function normalizeBundleWordEntry(word, rawItem, targetLanguage = "Englis
   );
   entry.fromPageBundle = true;
   return entry;
+}
+
+export function extractUniquePageWords(lines, { targetLanguage = "English", excludeNorm = "", maxWords = 240 } = {}) {
+  const inputLines = Array.isArray(lines)
+    ? lines.map((l) => String(l || "").replace(/\s+/g, " ").trim()).filter(Boolean)
+    : [];
+  const localLangSupported = ["English", "Urdu", "Arabic"].includes(String(targetLanguage || "English").trim());
+  const uniqueWords = [];
+  const seenNorm = new Set();
+  if (excludeNorm) seenNorm.add(excludeNorm);
+
+  for (const ln of inputLines) {
+    for (const rawTok of ln.split(/\s+/)) {
+      const cleaned = cleanWord(rawTok);
+      if (!cleaned || !/\p{L}/u.test(cleaned)) continue;
+      const norm = normalizeWord(cleaned);
+      if (!norm || seenNorm.has(norm)) continue;
+      if (localLangSupported && isCommonArabicStopword(cleaned)) continue;
+      seenNorm.add(norm);
+      uniqueWords.push(cleaned);
+      if (uniqueWords.length >= maxWords) break;
+    }
+    if (uniqueWords.length >= maxWords) break;
+  }
+  return uniqueWords;
 }
 
 export async function tashkeelPageLinesWithAI({
@@ -937,85 +1040,196 @@ ${JSON.stringify(batch)}`;
 
 export async function translatePageWordsWithAI({
   lines,
+  targetWords = null,
   targetLanguage = "English",
   sourceLanguage = "Arabic",
   apiKey = "",
   model = DEFAULT_GEMINI_MODEL,
+  requestTag = "page-half",
   signal,
 }) {
   const inputLines = Array.isArray(lines)
     ? lines.map((l) => String(l || "").replace(/\s+/g, " ").trim()).filter(Boolean)
     : [];
-  if (!inputLines.length) return {};
+  const rawTargets = Array.isArray(targetWords) && targetWords.length
+    ? targetWords.map((w) => cleanWord(w)).filter(Boolean)
+    : extractUniquePageWords(inputLines, { targetLanguage, maxWords: 240 });
 
-  const localLangSupported = ["English", "Urdu", "Arabic"].includes(String(targetLanguage || "English").trim());
+  // Deduplicate by loose key while preserving exact surface word order
   const uniqueWords = [];
-  const seenNorm = new Set();
-  for (const ln of inputLines) {
-    for (const rawTok of ln.split(/\s+/)) {
-      const cleaned = cleanWord(rawTok);
-      if (!cleaned || !/\p{L}/u.test(cleaned)) continue;
-      const norm = normalizeWord(cleaned);
-      if (!norm || seenNorm.has(norm)) continue;
-      if (localLangSupported && isCommonArabicStopword(cleaned)) continue;
-      seenNorm.add(norm);
-      uniqueWords.push(cleaned);
-      if (uniqueWords.length >= 180) break;
-    }
-    if (uniqueWords.length >= 180) break;
+  const seenLoose = new Set();
+  for (const w of rawTargets) {
+    const lk = arabicLooseKey(w) || normalizeWord(w);
+    if (!lk || seenLoose.has(lk)) continue;
+    seenLoose.add(lk);
+    uniqueWords.push(w);
   }
   if (!uniqueWords.length) return {};
 
   const pageContext = inputLines.join(" ").slice(0, 3200);
   const needSeparateTranslation = String(targetLanguage || "English").trim() !== "English";
+  const indexedWords = uniqueWords.map((w, idx) => [idx, w]);
+
   const wordSchema = needSeparateTranslation
-    ? `{"v":"vocalized","l":"lemma","r":"Arabic root","p":"verb|noun|adjective|adverb|particle","g":"short Arabic grammar label","m":"brief English contextual meaning","t":"brief ${targetLanguage} translation"}`
-    : `{"v":"vocalized","l":"lemma","r":"Arabic root","p":"verb|noun|adjective|adverb|particle","g":"short Arabic grammar label","m":"brief English contextual meaning"}`;
+    ? `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","fm":"form","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","t":"short ${targetLanguage} translation","tn":"tense","gd":"gender","nm":"number","pa":"الماضي","ps":"المضارع","im":"الأمر","vn":"المصدر","sg":"المفرد","du":"المثنى","pl":"الجمع","df":"المعرّف"}`
+    : `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","fm":"form","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","tn":"tense","gd":"gender","nm":"number","pa":"الماضي","ps":"المضارع","im":"الأمر","vn":"المصدر","sg":"المفرد","du":"المثنى","pl":"الجمع","df":"المعرّف"}`;
 
-  const prompt = `You are a specialist in ${sourceLanguage} contextual lexicography.
-Read the page passage below for context, then return a concise contextual glossary for EVERY word in Target Words JSON.
-Do NOT repeat or return the passage lines—return ONLY the "words" object.
+  const prompt = `You are a specialist in ${sourceLanguage} contextual lexicography and Arabic morphology (الصرف والنحو).
+Read the passage for context, then return a contextual glossary + morphology entry for EVERY [index, word] pair in Target Words.
+Use the string index ("0", "1", "2", ...) as the JSON key inside "words". Do NOT skip any index.
 
-Page passage (for context only):
+Passage:
 ${JSON.stringify(pageContext)}
 
-Target words JSON (${uniqueWords.length} words):
-${JSON.stringify(uniqueWords)}
+Target words (${indexedWords.length}):
+${JSON.stringify(indexedWords)}
 
-Format each value matching: ${wordSchema}
-Keep "m"${needSeparateTranslation ? ' and "t"' : ""} short (2-6 words) and specific to this passage's context. Omit empty keys (e.g. omit "r" for particles or non-Arabic words).
-Return ONLY minified valid RFC-8259 JSON: {"words":{"<exact target word>":{...}}}`;
+Value format: ${wordSchema}
+Rules:
+- EVERY verb MUST include "r", "pt", "tn", "pa" (الماضي), "ps" (المضارع), "im" (الأمر), "vn" (المصدر) with harakat.
+- EVERY noun/adjective MUST include "r", "gd", "nm", "sg" (المفرد), "du" (المثنى), "pl" (الجمع), "df" (المعرّف) with harakat when applicable.
+- Keep "m"${needSeparateTranslation ? ' and "t"' : ""} concise (2-6 words) and accurate to the passage context.
+- Omit inapplicable keys (e.g. omit verb keys on nouns, omit noun keys on verbs, omit "r" on particles).
+Return ONLY minified valid RFC-8259 JSON: {"words":{"0":{...},"1":{...}}}`;
 
   const { text: raw } = await callOpenAiTextOrVision({
     prompt,
     apiKey,
     model,
     temperature: 1,
-    maxOutputTokens: 4800,
+    maxOutputTokens: 14000,
     jsonMode: true,
+    allowFallbackModels: false,
+    requestTag,
     signal,
   });
 
   const parsed = parseJsonText(raw);
-  const returnedWords = parsed?.words && typeof parsed.words === "object" ? parsed.words : parsed;
+  let container = parsed?.words ?? parsed?.glossary ?? parsed?.entries ?? parsed?.items ?? parsed;
+  // If parsed was a single-key wrapper object like {"results": {...}}, unwrap it
+  if (
+    container
+    && !Array.isArray(container)
+    && typeof container === "object"
+    && Object.keys(container).length === 1
+  ) {
+    const onlyVal = Object.values(container)[0];
+    if (onlyVal && typeof onlyVal === "object" && !onlyVal.m && !onlyVal.meaning && !onlyVal.t && !onlyVal.translation) {
+      container = onlyVal;
+    }
+  }
+
+  // Build reverse lookup from loose key -> exact target word(s) so even word-keyed responses map cleanly
+  const targetByLoose = new Map();
+  for (const w of uniqueWords) {
+    const lk = arabicLooseKey(w);
+    if (lk && !targetByLoose.has(lk)) targetByLoose.set(lk, w);
+  }
+
   const wordGlossary = {};
-  if (returnedWords && typeof returnedWords === "object") {
-    for (const [rawKey, rawVal] of Object.entries(returnedWords)) {
-      if (!rawVal || typeof rawVal !== "object") continue;
-      const normKey = normalizeWord(cleanWord(rawKey));
-      if (!normKey) continue;
-      const compact = {
-        v: String(rawVal.v || rawVal.vocalizedForm || rawKey).trim(),
-        l: String(rawVal.l || rawVal.lemma || "").trim(),
-        r: String(rawVal.r || rawVal.root || "").trim(),
-        p: String(rawVal.p || rawVal.partOfSpeech || "").trim(),
-        g: String(rawVal.g || rawVal.grammarLabel || "").trim(),
-        m: String(rawVal.m || rawVal.meaning || "").trim(),
-        t: String(rawVal.t || rawVal.translation || (!needSeparateTranslation ? (rawVal.m || rawVal.meaning || "") : "")).trim(),
-      };
-      if (compact.m || compact.t) {
-        wordGlossary[normKey] = compact;
+
+  const storeUnderKey = (keyCandidate, compact, overwrite = false) => {
+    const clean = cleanWord(keyCandidate);
+    if (!clean) return;
+    const nk = normalizeWord(clean);
+    const lk = arabicLooseKey(clean);
+    if (nk && (overwrite || !wordGlossary[nk])) wordGlossary[nk] = compact;
+    if (lk && (overwrite || !wordGlossary[lk])) wordGlossary[lk] = compact;
+  };
+
+  const recordItem = (rawKey, rawVal, fallbackIdx = -1) => {
+    if (!rawVal || typeof rawVal !== "object") return;
+
+    // Resolve exact target word from numeric index whenever possible (guaranteed 100% cache hit!)
+    let mappedTargetWord = "";
+    const keyTrim = String(rawKey ?? "").trim();
+    const numericKey = /^\d+$/.test(keyTrim)
+      ? Number(keyTrim)
+      : (Number.isInteger(Number(rawVal.i)) ? Number(rawVal.i)
+        : (Number.isInteger(Number(rawVal.idx)) ? Number(rawVal.idx) : fallbackIdx));
+    if (Number.isInteger(numericKey) && numericKey >= 0 && numericKey < uniqueWords.length) {
+      mappedTargetWord = uniqueWords[numericKey];
+    }
+
+    const keyWordStr = !/^\d+$/.test(keyTrim)
+      ? keyTrim
+      : String(rawVal.w || rawVal.word || rawVal.v || mappedTargetWord || "").trim();
+    const effectiveWord = mappedTargetWord || keyWordStr;
+    if (!effectiveWord) return;
+
+    const am = rawVal.arabicMorphology && typeof rawVal.arabicMorphology === "object"
+      ? rawVal.arabicMorphology
+      : (rawVal.am && typeof rawVal.am === "object" ? rawVal.am : {});
+    const pick = (shortK, fullK) => String(rawVal[shortK] || rawVal[fullK] || am[fullK] || "").trim();
+
+    const compact = {
+      v: String(rawVal.v || rawVal.vocalizedForm || effectiveWord).trim(),
+      l: String(rawVal.l || rawVal.lemma || "").trim(),
+      pr: String(rawVal.pr || rawVal.pronunciation || "").trim(),
+      r: pick("r", "root"),
+      pt: pick("pt", "pattern"),
+      fm: pick("fm", "form"),
+      p: String(rawVal.p || rawVal.partOfSpeech || "").trim(),
+      g: String(rawVal.g || rawVal.grammarLabel || "").trim(),
+      m: String(rawVal.m || rawVal.meaning || "").trim(),
+      t: String(rawVal.t || rawVal.translation || (!needSeparateTranslation ? (rawVal.m || rawVal.meaning || "") : "")).trim(),
+      tn: pick("tn", "tense"),
+      md: pick("md", "mood"),
+      pe: pick("pe", "person"),
+      gd: pick("gd", "gender"),
+      nm: pick("nm", "number"),
+      cs: pick("cs", "case"),
+      dn: pick("dn", "definiteness"),
+      pa: pick("pa", "past"),
+      ps: pick("ps", "present"),
+      im: pick("im", "imperative"),
+      vn: pick("vn", "verbalNoun"),
+      ap: pick("ap", "activeParticiple"),
+      pp: pick("pp", "passiveParticiple"),
+      sg: pick("sg", "singular"),
+      du: pick("du", "dual"),
+      pl: pick("pl", "plural"),
+      ms: pick("ms", "masculine"),
+      fn: pick("fn", "feminine"),
+      df: pick("df", "definite"),
+    };
+    const rawEx = rawVal.ex ?? rawVal.examples;
+    if (Array.isArray(rawEx) && rawEx.length) compact.ex = rawEx.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 2);
+    else if (typeof rawEx === "string" && rawEx.trim()) compact.ex = [rawEx.trim()];
+    const rawSy = rawVal.sy ?? rawVal.synonyms;
+    if (Array.isArray(rawSy) && rawSy.length) compact.sy = rawSy.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 3);
+    if (rawVal.vf || rawVal.verbForms) compact.vf = rawVal.vf || rawVal.verbForms;
+
+    for (const k of Object.keys(compact)) {
+      if (compact[k] === "" || compact[k] === null || compact[k] === undefined) {
+        delete compact[k];
       }
+    }
+    if (!compact.m && !compact.t) return;
+
+    // 1. Primary index: exact original target word from the page (100% match when user taps it!)
+    if (mappedTargetWord) {
+      storeUnderKey(mappedTargetWord, compact, true);
+    }
+    // 2. Key returned by model + reverse-matched target word
+    if (keyWordStr) {
+      storeUnderKey(keyWordStr, compact, !mappedTargetWord);
+      const revTarget = targetByLoose.get(arabicLooseKey(keyWordStr));
+      if (revTarget) storeUnderKey(revTarget, compact, false);
+    }
+    // 3. Vocalized form returned by model
+    if (compact.v) {
+      storeUnderKey(compact.v, compact, false);
+    }
+  };
+
+  if (Array.isArray(container)) {
+    container.forEach((item, idx) => {
+      recordItem(item?.i ?? item?.idx ?? item?.w ?? item?.word ?? item?.k ?? "", item, idx);
+    });
+  } else if (container && typeof container === "object") {
+    for (const [rawKey, rawVal] of Object.entries(container)) {
+      recordItem(rawKey, rawVal, -1);
     }
   }
   return wordGlossary;

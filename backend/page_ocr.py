@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import html as html_lib
-from html.parser import HTMLParser
 import importlib.util
 import io
 import json
@@ -12,6 +11,7 @@ import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -23,11 +23,20 @@ ARABIC_COMBINING_RE = re.compile(
 )
 NARROW_ARABIC_CHARS = set("اأإآلرزدذوؤىيئ")
 WIDE_ARABIC_CHARS = set("سشصضطظعغك")
+ARABIC_NON_JOIN_LEFT = set("اأإآٱدذرزوؤةء")
+ARABIC_BASE_LETTERS = set("ابتثجحخدذرزسشصضطظعغفقكلمنهويىةأإآٱؤئء")
+OPENING_SYMBOLS = "«‹([{\uFD3F“‘【〔⟨"
+CLOSING_SEP_SYMBOLS = "»›)]}\uFD3E”’】〕⟩،؛,:!؟?…—–/\\|•·*=+~@#$%^&§۞۝"
+ALL_SPECIAL_SYMBOLS = set(OPENING_SYMBOLS + CLOSING_SEP_SYMBOLS + '."\'<>-')
 HTML_BLOCK_BREAK_RE = re.compile(
     r"<\s*(?:br\s*/?|/\s*(?:p|div|li|tr|h[1-6]|blockquote|pre))\s*>",
     re.IGNORECASE,
 )
-HTML_TAG_RE = re.compile(r"<[^>]+>")
+# Only strip actual HTML tags so raw << / >> / < / > quote symbols are never eaten
+HTML_TAG_RE = re.compile(
+    r"</?(?:p|div|span|br|b|i|u|em|strong|sub|sup|table|thead|tbody|tfoot|tr|td|th|h[1-6]|li|ul|ol|blockquote|pre|code|a|img|math|hr|small|big|mark|del|ins|font|center|section|article|header|footer|aside|nav|figure|figcaption)\b[^>]*>",
+    re.IGNORECASE,
+)
 DOT_LEADER_RE = re.compile(r"[.·•…_\-–—]{3,}")
 STANDALONE_NUM_RE = re.compile(r"^[\(\[\s]*[0-9\u0660-\u0669\u06F0-\u06F9]{1,5}[\)\]\s.:،-]*$")
 SPACE_BREAKS = {"SPACE", "SURE_SPACE", "EOL_SURE_SPACE", "LINE_BREAK", "WIDE_SPACE"}
@@ -638,10 +647,29 @@ class PageOcrService:
     def _clean_surya_text(text: str) -> str:
         cleaned = DOT_LEADER_RE.sub(" ", str(text or ""))
         cleaned = " ".join(cleaned.split()).strip()
-        # Re-attach detached punctuation so Surya spacing around quotes/commas never shifts word boxes
-        cleaned = re.sub(r"\s+([،؛.,:!؟»)\]}…]+)", r"\1", cleaned)
-        cleaned = re.sub(r"([«(\[{]+)\s+", r"\1", cleaned)
-        return cleaned.strip()
+        if not cleaned:
+            return ""
+        # 1) ASCII << / >> quote pairs always mark a word boundary
+        cleaned = re.sub(r"(?<=\S)(<<)", r" \1", cleaned)
+        cleaned = re.sub(r"(>>)(?=\S)", r"\1 ", cleaned)
+        # 2) Any opening quote/bracket/symbol starts a NEW word (space before it if glued to previous word/symbol)
+        cleaned = re.sub(r"(?<=\S)([«‹(\[{\uFD3F“‘【〔⟨]+)", r" \1", cleaned)
+        # 3) Any closing/separating punctuation or special symbol starts a NEW word after it
+        cleaned = re.sub(
+            r"([»›)\]}\uFD3E”’】〕⟩،؛,:!؟?…—–/\\|•·*=+~@#$%^&§۞۝]+)(?=[^\s»›)\]}\uFD3E”’】〕⟩،؛.,:!؟?…])",
+            r"\1 ",
+            cleaned,
+        )
+        # 4) Period followed by a word (preserve decimal numbers like 3.14)
+        cleaned = re.sub(r"(?<!\d)\.+(?=[^\s\d،؛.,:!؟?»›)\]}\uFD3E”’…])", lambda m: m.group(0) + " ", cleaned)
+        # 5) Straight quotes (") between tokens or before words, and hyphens/dashes between Arabic words
+        cleaned = re.sub(r'(?<=\S)(")(?=\S)', r' \1', cleaned)
+        cleaned = re.sub(r'(")(?=[\w\u0600-\u06FF])', r'\1 ', cleaned)
+        cleaned = re.sub(r"(?<=[\u0600-\u06FF])[-–—](?=[\u0600-\u06FF])", " - ", cleaned)
+        # 6) Re-attach tightly paired outer punctuation so token count aligns 1:1 with physical word blobs
+        cleaned = re.sub(r"\s+([،؛.,:!؟?»›)\]}\uFD3E”’…]+)", r"\1", cleaned)
+        cleaned = re.sub(r"([«‹(\[{\uFD3F“‘【〔⟨]+|<<)\s+", r"\1", cleaned)
+        return " ".join(cleaned.split()).strip()
 
     @classmethod
     def _surya_html_to_lines(cls, raw_html: str) -> list[str]:
@@ -912,6 +940,420 @@ class PageOcrService:
 
         bg = float(np.percentile(crop, 90))
         return min(215.0, max(140.0, bg - 40.0))
+
+    @staticmethod
+    def _expected_rasm_count(token: str) -> int:
+        """Return exact theoretical count of connected Arabic main-body (Rasm) sub-words in a token."""
+        letters = [ch for ch in str(token or "") if ch in ARABIC_BASE_LETTERS]
+        if not letters:
+            cleaned = "".join(ch for ch in str(token or "") if ch.isalnum())
+            return max(1, len(cleaned))
+        count = 1
+        i = 0
+        n = len(letters)
+        while i < n:
+            ch = letters[i]
+            # لا / لأ / لإ / لآ ligature is 1 connected body that does not join left
+            if ch == "ل" and i + 1 < n and letters[i + 1] in "اأإآٱ":
+                if i + 2 < n:
+                    count += 1
+                i += 2
+                continue
+            if ch in ARABIC_NON_JOIN_LEFT and i + 1 < n:
+                count += 1
+            i += 1
+        return count
+
+    @classmethod
+    def _binarize_page_ink(cls, gray: Any | None) -> Any | None:
+        """Illumination-invariant page ink binarization via morphological background normalization + Otsu."""
+        if gray is None:
+            return None
+        try:
+            import numpy as np
+
+            g = gray
+            if g.ndim == 3:
+                g = g[:, :, 0]
+            h, w = g.shape[:2]
+            if h < 4 or w < 4:
+                return None
+
+            try:
+                import cv2
+
+                # Estimate smooth local paper background on a downscaled copy (fast + invariant to shadows/gutters)
+                scale = min(1.0, 480.0 / max(h, w))
+                if scale < 0.99:
+                    small = cv2.resize(g, (max(8, int(w * scale)), max(8, int(h * scale))), interpolation=cv2.INTER_AREA)
+                else:
+                    small = g
+                ksize = max(11, int(round(min(small.shape[:2]) * 0.045)) | 1)
+                ksize = min(41, ksize)
+                kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ksize, ksize))
+                bg_small = cv2.morphologyEx(small, cv2.MORPH_CLOSE, kernel)
+                if scale < 0.99:
+                    bg = cv2.resize(bg_small, (w, h), interpolation=cv2.INTER_LINEAR)
+                else:
+                    bg = bg_small
+
+                # Background-subtracted darkness map: paper ~ 0, ink > 0
+                diff = cv2.subtract(bg, g)
+                if int(diff.max()) < 18:
+                    return np.zeros((h, w), dtype=np.uint8)
+                otsu_val, _ = cv2.threshold(diff, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+                # Guard against overly aggressive threshold on low-ink pages
+                eff_thresh = max(24.0, min(95.0, float(otsu_val) * 0.88))
+                return (diff >= eff_thresh).astype(np.uint8)
+            except ImportError:
+                thresh = cls._ink_threshold(g)
+                return (g < thresh).astype(np.uint8)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _log_otsu_gap_threshold(
+        gap_widths: list[float],
+        line_h: float,
+        page_prior: tuple[float, float, float] | None = None,
+    ) -> tuple[float, float, float]:
+        """Exact 1D Otsu maximum between-class variance in log-gap space: log(w + 1).
+
+        Separates tight intra-word Arabic non-connector gaps from true inter-word spaces.
+        Returns (threshold_px, median_intra_px, median_word_px).
+        """
+        import math
+
+        min_floor = max(3.5, line_h * 0.145)
+        max_cap = max(24.0, line_h * 1.40)
+        valid = sorted(float(w) for w in gap_widths if 0.5 <= float(w) <= max_cap)
+
+        if not valid:
+            if page_prior is not None:
+                return page_prior
+            return (max(5.0, line_h * 0.20), min_floor * 0.45, max(8.0, line_h * 0.28))
+
+        if valid[-1] < min_floor:
+            if page_prior is not None:
+                return page_prior
+            return (min_floor, valid[len(valid) // 2], min_floor * 1.6)
+
+        vals = [math.log1p(w) for w in valid]
+        n = len(vals)
+        best_var = -1.0
+        best_split = -1
+        prefix_sum = [0.0] * (n + 1)
+        for i in range(n):
+            prefix_sum[i + 1] = prefix_sum[i] + vals[i]
+        total_sum = prefix_sum[n]
+
+        for i in range(1, n):
+            if valid[i] <= valid[i - 1] + 1e-6:
+                continue
+            if valid[i] < min_floor:
+                continue
+            if valid[i] / max(1.0, valid[i - 1]) < 1.45:
+                continue
+            w0 = i / n
+            w1 = (n - i) / n
+            m0 = prefix_sum[i] / i
+            m1 = (total_sum - prefix_sum[i]) / (n - i)
+            var = w0 * w1 * (m1 - m0) ** 2
+            if var > best_var:
+                best_var = var
+                best_split = i
+
+        if best_split > 0:
+            thresh = max(min_floor, math.sqrt(max(1.0, valid[best_split - 1]) * valid[best_split]))
+            med_intra = valid[(best_split - 1) // 2]
+            med_word = valid[best_split + (n - best_split) // 2]
+            if page_prior is not None and n < 10:
+                # Stabilize sparse lines with the page-wide statistical prior
+                p_tau, p_intra, p_word = page_prior
+                thresh = max(min_floor, min(p_tau * 1.35, max(p_tau * 0.72, thresh)))
+                med_word = 0.5 * med_word + 0.5 * p_word
+                med_intra = 0.5 * med_intra + 0.5 * p_intra
+            return (thresh, med_intra, med_word)
+
+        if page_prior is not None:
+            return page_prior
+
+        if valid[0] >= max(5.0, line_h * 0.21):
+            return (min_floor, min_floor * 0.45, valid[n // 2])
+        return (max(min_floor, line_h * 0.20), valid[n // 2], max(8.0, line_h * 0.28))
+
+    def _extract_line_cca_units(
+        self,
+        bin_ink: Any | None,
+        line_box: tuple[float, float, float, float],
+    ) -> list[tuple[float, float, float, float, int]]:
+        """Extract 2D Connected-Component ink units on a visual line.
+
+        Floating diacritics/harakat/dots outside the vertical core x-height band are attached
+        to their nearest main Rasm glyph WITHOUT horizontally bridging inter-word spaces.
+        Returns units sorted LTR: [(x0, y0, x1, y1, area), ...].
+        """
+        if bin_ink is None:
+            return []
+        try:
+            import numpy as np
+
+            x0, y0, x1, y1 = line_box
+            h_img, w_img = bin_ink.shape[:2]
+            ix0 = max(0, min(w_img - 1, int(round(x0))))
+            iy0 = max(0, min(h_img - 1, int(round(y0))))
+            ix1 = max(ix0 + 1, min(w_img, int(round(x1))))
+            iy1 = max(iy0 + 1, min(h_img, int(round(y1))))
+            crop = bin_ink[iy0:iy1, ix0:ix1]
+            if crop.size == 0:
+                return []
+
+            ch, cw = crop.shape
+            row_mass = crop.sum(axis=1).astype(np.float64)
+            total_mass = float(row_mass.sum())
+            if total_mass < 4.0:
+                return []
+            cdf = np.cumsum(row_mass) / total_mass
+            core_y0 = int(np.searchsorted(cdf, 0.20))
+            core_y1 = int(np.searchsorted(cdf, 0.85))
+            core_h = max(4.0, float(core_y1 - core_y0 + 1))
+
+            raw_boxes: list[tuple[int, int, int, int, int]] = []
+            try:
+                import cv2
+
+                num_labels, _, stats, _ = cv2.connectedComponentsWithStats(crop, connectivity=8)
+                for lbl in range(1, num_labels):
+                    raw_boxes.append((
+                        int(stats[lbl, cv2.CC_STAT_LEFT]),
+                        int(stats[lbl, cv2.CC_STAT_TOP]),
+                        int(stats[lbl, cv2.CC_STAT_WIDTH]),
+                        int(stats[lbl, cv2.CC_STAT_HEIGHT]),
+                        int(stats[lbl, cv2.CC_STAT_AREA]),
+                    ))
+            except ImportError:
+                # Pure-NumPy fallback: project core band horizontally to isolate main Rasm bodies cleanly
+                core_crop = crop[core_y0 : min(ch, core_y1 + 1), :]
+                col_core = core_crop.sum(axis=0)
+                active = np.flatnonzero(col_core > 0)
+                if len(active):
+                    s = e = int(active[0])
+                    runs = []
+                    for c in active[1:].tolist():
+                        if c == e + 1:
+                            e = c
+                        else:
+                            runs.append((s, e))
+                            s = e = c
+                    runs.append((s, e))
+                    for rx0, rx1 in runs:
+                        sub = crop[:, rx0 : rx1 + 1]
+                        ys = np.flatnonzero(sub.sum(axis=1) > 0)
+                        if len(ys):
+                            ry0, ry1 = int(ys[0]), int(ys[-1])
+                            raw_boxes.append((rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1, int(sub.sum())))
+
+            main_comps: list[list[int]] = []
+            float_comps: list[list[int]] = []
+
+            for cx, cy, c_w, c_h, area in raw_boxes:
+                if area <= 2 and max(c_w, c_h) <= 2:
+                    continue
+                cy1 = cy + c_h
+                ov = max(0, min(cy1, core_y1 + 1) - max(cy, core_y0))
+                ov_ratio = ov / max(1.0, float(c_h))
+                is_small = c_h < max(6.0, core_h * 0.52) and c_w < max(10.0, ch * 0.42)
+                if is_small and ov_ratio < 0.25:
+                    float_comps.append([cx, cy, cx + c_w, cy1, area])
+                else:
+                    main_comps.append([cx, cy, cx + c_w, cy1, area])
+
+            if not main_comps:
+                main_comps = float_comps
+                float_comps = []
+
+            main_comps.sort(key=lambda c: c[0])
+            merged_main: list[list[int]] = []
+            for comp in main_comps:
+                if not merged_main:
+                    merged_main.append(list(comp))
+                    continue
+                prev = merged_main[-1]
+                h_ov = min(prev[2], comp[2]) - max(prev[0], comp[0])
+                min_w = max(1, min(prev[2] - prev[0], comp[2] - comp[0]))
+                if h_ov >= 0.25 * min_w:
+                    prev[0] = min(prev[0], comp[0])
+                    prev[1] = min(prev[1], comp[1])
+                    prev[2] = max(prev[2], comp[2])
+                    prev[3] = max(prev[3], comp[3])
+                    prev[4] += comp[4]
+                else:
+                    merged_main.append(list(comp))
+
+            # Attach floating diacritics/dots vertically to closest main glyph without bridging horizontal gaps
+            max_attach_dist = max(8.0, ch * 0.35)
+            for fc in float_comps:
+                fc_cx = 0.5 * (fc[0] + fc[2])
+                best_i = -1
+                best_dist = 1e18
+                for idx, mc in enumerate(merged_main):
+                    dist = 0.0 if mc[0] <= fc_cx <= mc[2] else min(abs(fc_cx - mc[0]), abs(fc_cx - mc[2]))
+                    if dist < best_dist:
+                        best_dist = dist
+                        best_i = idx
+                if best_i >= 0 and best_dist <= max_attach_dist:
+                    mc = merged_main[best_i]
+                    mc[1] = min(mc[1], fc[1])
+                    mc[3] = max(mc[3], fc[3])
+                    mc[4] += fc[4]
+
+            return [
+                (float(ix0 + mc[0]), float(iy0 + mc[1]), float(ix0 + mc[2]), float(iy0 + mc[3]), int(mc[4]))
+                for mc in merged_main
+            ]
+        except Exception:
+            return []
+
+    @staticmethod
+    def _group_cca_units_into_blobs(
+        units_ltr: list[tuple[float, float, float, float, int]],
+        tau_word: float,
+        is_rtl: bool,
+    ) -> tuple[list[dict[str, Any]], list[tuple[float, float, float, float]]]:
+        """Group 2D CCA units into physical word blobs using threshold tau_word.
+
+        Returns (ordered_blobs, ordered_word_gaps) in reading order (RTL or LTR).
+        Each blob dict holds x0, y0, x1, y1, units (in reading order), unit_count.
+        """
+        if not units_ltr:
+            return [], []
+        groups: list[list[tuple[float, float, float, float, int]]] = [[units_ltr[0]]]
+        word_gaps_ltr: list[tuple[float, float, float, float]] = []
+        for u in units_ltr[1:]:
+            prev_x1 = groups[-1][-1][2]
+            gap = u[0] - prev_x1
+            if gap >= tau_word:
+                word_gaps_ltr.append((prev_x1, u[0], gap, 0.5 * (prev_x1 + u[0])))
+                groups.append([u])
+            else:
+                groups[-1].append(u)
+
+        blobs: list[dict[str, Any]] = []
+        for grp in groups:
+            bx0 = min(u[0] for u in grp)
+            by0 = min(u[1] for u in grp)
+            bx1 = max(u[2] for u in grp)
+            by1 = max(u[3] for u in grp)
+            ordered_units = list(reversed(grp)) if is_rtl else list(grp)
+            blobs.append(
+                {
+                    "x0": bx0,
+                    "y0": by0,
+                    "x1": bx1,
+                    "y1": by1,
+                    "units": ordered_units,
+                    "unit_count": len(ordered_units),
+                }
+            )
+        if is_rtl:
+            blobs.reverse()
+            word_gaps_ltr.reverse()
+        return blobs, word_gaps_ltr
+
+    @staticmethod
+    def _trim_outer_symbol_units(
+        token: str,
+        blob_units: list[tuple[float, float, float, float, int]],
+        line_box: tuple[float, float, float, float],
+    ) -> tuple[float, float, float, float]:
+        """Return tight 2D word bounds from blob_units, trimming cleanly detached leading/trailing
+        punctuation-sized CCA units (like «, », :, ،) so the highlight wraps ONLY the clean word."""
+        lx0, ly0, lx1, ly1 = line_box
+        line_h = max(8.0, ly1 - ly0)
+        if not blob_units:
+            return line_box
+
+        units = list(blob_units)
+        tok = str(token or "").strip()
+
+        def _is_punct_unit(u: tuple[float, float, float, float, int]) -> bool:
+            uw = u[2] - u[0]
+            uh = u[3] - u[1]
+            # Punctuation marks («, », :, ،, ., ؛) are compact both vertically and horizontally,
+            # unlike tall Arabic letters (ا, ل, ك, ط) which exceed 50% of line height.
+            return uh <= line_h * 0.48 and uw <= line_h * 0.42
+
+        # Trim leading symbol unit(s) (e.g., « in «إذا) when token starts with a special symbol
+        if tok and tok[0] in ALL_SPECIAL_SYMBOLS and len(units) >= 2:
+            # Count leading symbols (treat << as 2)
+            lead_sym_count = 0
+            for ch in tok:
+                if ch in ALL_SPECIAL_SYMBOLS:
+                    lead_sym_count += 1
+                else:
+                    break
+            trimmed = 0
+            while len(units) >= 2 and trimmed < max(2, lead_sym_count) and _is_punct_unit(units[0]):
+                units.pop(0)
+                trimmed += 1
+
+        # Trim trailing symbol unit(s) (e.g., : in الكابتن:, ، in نفسه،) when token ends with a special symbol
+        if tok and tok[-1] in ALL_SPECIAL_SYMBOLS and len(units) >= 2:
+            trail_sym_count = 0
+            for ch in reversed(tok):
+                if ch in ALL_SPECIAL_SYMBOLS:
+                    trail_sym_count += 1
+                else:
+                    break
+            trimmed = 0
+            while len(units) >= 2 and trimmed < max(2, trail_sym_count) and _is_punct_unit(units[-1]):
+                units.pop()
+                trimmed += 1
+
+        bx0 = min(u[0] for u in units)
+        bx1 = max(u[2] for u in units)
+        # Keep consistent vertical framing within the line envelope
+        by0 = max(ly0, min(ly0 + line_h * 0.12, min(u[1] for u in units)))
+        by1 = min(ly1, max(ly1 - line_h * 0.08, max(u[3] for u in units)))
+        return (bx0, by0, bx1, by1)
+
+    @staticmethod
+    def _watershed_split_x(
+        bin_ink: Any | None,
+        bx0: float,
+        by0: float,
+        bx1: float,
+        by1: float,
+        est_x: float,
+        search_rad: float,
+    ) -> float:
+        """Find the minimum vertical ink column (watershed valley) near est_x when splitting touching words."""
+        if bin_ink is None:
+            return est_x
+        try:
+            h_img, w_img = bin_ink.shape[:2]
+            iy0 = max(0, min(h_img - 1, int(round(by0))))
+            iy1 = max(iy0 + 1, min(h_img, int(round(by1))))
+            sx0 = max(int(round(bx0)) + 2, int(round(est_x - search_rad)))
+            sx1 = min(int(round(bx1)) - 2, int(round(est_x + search_rad)))
+            sx0 = max(0, min(w_img - 1, sx0))
+            sx1 = max(sx0, min(w_img - 1, sx1))
+            if sx1 <= sx0:
+                return est_x
+            sub = bin_ink[iy0:iy1, sx0 : sx1 + 1]
+            col_ink = sub.sum(axis=0)
+            best_x = est_x
+            best_score = 1e18
+            for offset, ink_cnt in enumerate(col_ink.tolist()):
+                cx = float(sx0 + offset)
+                # Strongly prefer zero-ink or minimal-ink valleys, tie-broken by proximity to est_x
+                score = float(ink_cnt) * 14.0 + abs(cx - est_x) * 0.35
+                if score < best_score:
+                    best_score = score
+                    best_x = cx
+            return best_x
+        except Exception:
+            return est_x
 
     def _detect_visual_lines_in_box(
         self,
@@ -1247,6 +1689,318 @@ class PageOcrService:
             blobs.append((bx0, bx1))
         return blobs
 
+    def _gotoh_align_tokens_to_paragraph_blobs(
+        self,
+        *,
+        tokens: list[str],
+        all_blobs: list[dict[str, Any]],
+        med_line_h: float,
+    ) -> list[int] | None:
+        """Paragraph-level Gotoh Affine-Gap Viterbi alignment for n <= m (when OCR dropped 1+ words).
+
+        Aligns all n OCR tokens directly across all m physical 2D CCA word blobs in the paragraph
+        using true physical font scale (never inflated by missing words) + Arabic Rasm count +
+        affine gap penalty (G_open + G_ext). Keeps intact lines 100% locked onto their real boxes
+        instead of spreading a word deficit across line breaks!
+        """
+        n = len(tokens)
+        m = len(all_blobs)
+        if n == 0 or m == 0 or n > m:
+            return None
+        if n == m:
+            return list(range(m))
+
+        weights = [self._visual_word_weight(t) for t in tokens]
+        exp_rasms = [float(self._expected_rasm_count(t)) for t in tokens]
+        blob_widths = [max(4.0, b["x1"] - b["x0"]) for b in all_blobs]
+        blob_rasms = [float(max(1, b["unit_count"])) for b in all_blobs]
+
+        # Calibrate true px_per_unit from median blob width / median token weight,
+        # clamped to physically valid Arabic font proportions so missing words never stretch scale
+        med_bw = sorted(blob_widths)[m // 2]
+        med_tw = sorted(weights)[n // 2]
+        px_per_unit = med_bw / max(1.0, med_tw)
+        px_per_unit = max(med_line_h * 0.25, min(med_line_h * 0.65, px_per_unit))
+
+        INF = 1e18
+        M = [[INF] * (m + 1) for _ in range(n + 1)]
+        S = [[INF] * (m + 1) for _ in range(n + 1)]
+        parM: list[list[tuple[str, int, int] | None]] = [[None] * (m + 1) for _ in range(n + 1)]
+        parS: list[list[tuple[str, int, int] | None]] = [[None] * (m + 1) for _ in range(n + 1)]
+
+        G_OPEN = 0.85
+        G_EXT = 0.22
+        M[0][0] = 0.0
+
+        for j in range(1, m + 1):
+            is_tiny = blob_widths[j - 1] <= med_line_h * 0.45 and blob_rasms[j - 1] <= 1.0
+            open_p = 0.35 if is_tiny else G_OPEN
+            c_open = M[0][j - 1] + open_p
+            c_ext = S[0][j - 1] + G_EXT
+            if c_open <= c_ext:
+                S[0][j] = c_open
+                parS[0][j] = ("M", 0, j - 1)
+            else:
+                S[0][j] = c_ext
+                parS[0][j] = ("S", 0, j - 1)
+
+        for i in range(1, n + 1):
+            exp_w = max(8.0, weights[i - 1] * px_per_unit)
+            exp_r = exp_rasms[i - 1]
+            for j in range(i, m - (n - i) + 1):
+                # 1) Match token i-1 to physical blob j-1
+                w_err = ((blob_widths[j - 1] - exp_w) / max(14.0, exp_w)) ** 2
+                r_err = ((blob_rasms[j - 1] - exp_r) / max(1.8, exp_r)) ** 2
+                match_cost = w_err + 0.30 * r_err
+                best_prev = M[i - 1][j - 1]
+                best_st = "M"
+                if S[i - 1][j - 1] < best_prev:
+                    best_prev = S[i - 1][j - 1]
+                    best_st = "S"
+                if best_prev < INF:
+                    M[i][j] = best_prev + match_cost
+                    parM[i][j] = (best_st, i - 1, j - 1)
+
+                # 2) Skip blob j-1 (affine gap for omitted/truncated words)
+                is_tiny = blob_widths[j - 1] <= med_line_h * 0.45 and blob_rasms[j - 1] <= 1.0
+                open_p = 0.35 if is_tiny else G_OPEN
+                c_open = M[i][j - 1] + open_p
+                c_ext = S[i][j - 1] + G_EXT
+                if c_open <= c_ext and c_open < INF:
+                    S[i][j] = c_open
+                    parS[i][j] = ("M", i, j - 1)
+                elif c_ext < INF:
+                    S[i][j] = c_ext
+                    parS[i][j] = ("S", i, j - 1)
+
+        if min(M[n][m], S[n][m]) >= INF:
+            return None
+
+        st = "M" if M[n][m] <= S[n][m] else "S"
+        ci, cj = n, m
+        mapping = [0] * n
+        while ci > 0 or cj > 0:
+            step = parM[ci][cj] if st == "M" else parS[ci][cj]
+            if step is None:
+                return None
+            pst, pi, pj = step
+            if st == "M":
+                mapping[ci - 1] = cj - 1
+            st, ci, cj = pst, pi, pj
+        return mapping
+
+    def _word_boxes_from_cca_blobs(
+        self,
+        *,
+        tokens: list[str],
+        line_box: tuple[float, float, float, float],
+        blobs: list[dict[str, Any]],
+        word_gaps: list[tuple[float, float, float, float]],
+        tau_word: float,
+        bin_ink: Any | None,
+        is_rtl: bool,
+        space_weight: float = 0.85,
+    ) -> list[tuple[float, float, float, float]]:
+        """Multi-feature monotonic Viterbi/DP alignment between OCR tokens and 2D CCA physical word blobs.
+
+        Combines normalized pixel width AND exact Arabic Rasm connected-component count.
+        Hard physical invariant: never merges two physical word blobs separated by a clear inter-word space.
+        """
+        x0, y0, x1, y1 = line_box
+        n = len(tokens)
+        m = len(blobs)
+        if n == 0:
+            return []
+        if m == 0:
+            return [(x0, y0, x1, y1)] * n
+        if n == 1 and m == 1:
+            return [self._trim_outer_symbol_units(tokens[0], blobs[0]["units"], line_box)]
+
+        # Case 0: Exact 1-to-1 physical match (vast majority of lines!)
+        if m == n:
+            return [
+                self._trim_outer_symbol_units(tok, blob["units"], line_box)
+                for tok, blob in zip(tokens, blobs)
+            ]
+
+        weights = [self._visual_word_weight(t) for t in tokens]
+        exp_rasms = [float(self._expected_rasm_count(t)) for t in tokens]
+        blob_widths = [max(4.0, b["x1"] - b["x0"]) for b in blobs]
+        blob_rasms = [float(max(1, b["unit_count"])) for b in blobs]
+        line_h = max(8.0, y1 - y0)
+
+        # Case A: Fewer OCR tokens than physical blobs (e.g., OCR dropped a word or standalone punctuation blob).
+        # Multi-feature Viterbi DP (width + Rasm component count). NEVER merges across a clear word space!
+        if m > n:
+            avg_px_per_unit = sum(blob_widths) / max(1.0, sum(weights))
+            INF = 1e18
+            dp = [[INF] * (m + 1) for _ in range(n + 1)]
+            par: list[list[tuple[int, int, str] | None]] = [[None] * (m + 1) for _ in range(n + 1)]
+            dp[0][0] = 0.0
+            for j in range(1, m + 1):
+                # Skipping a tiny leading punctuation blob (like `–` or `•`) costs very little
+                is_tiny_punct = blob_widths[j - 1] <= line_h * 0.45 and blob_rasms[j - 1] <= 1.0
+                dp[0][j] = dp[0][j - 1] + (0.35 if is_tiny_punct else 1.15)
+                par[0][j] = (0, j - 1, "skip")
+
+            for i in range(1, n + 1):
+                exp_w = max(8.0, weights[i - 1] * avg_px_per_unit)
+                exp_r = exp_rasms[i - 1]
+                for j in range(1, m + 1):
+                    # 1) Skip physical blob j-1 (standalone symbol or word omitted by OCR)
+                    if dp[i][j - 1] < INF:
+                        is_tiny_punct = blob_widths[j - 1] <= line_h * 0.45 and blob_rasms[j - 1] <= 1.0
+                        skip_pen = 0.35 if is_tiny_punct else (0.68 + 0.28 * (blob_widths[j - 1] / max(12.0, line_h * 1.4)))
+                        skip_cost = dp[i][j - 1] + skip_pen
+                        if skip_cost < dp[i][j]:
+                            dp[i][j] = skip_cost
+                            par[i][j] = (i, j - 1, "skip")
+                    # 2) 1-to-1 match: joint width + Arabic Rasm component-count energy
+                    if dp[i - 1][j - 1] < INF:
+                        w_err = ((blob_widths[j - 1] - exp_w) / max(14.0, exp_w)) ** 2
+                        r_err = ((blob_rasms[j - 1] - exp_r) / max(1.8, exp_r)) ** 2
+                        cost = dp[i - 1][j - 1] + w_err + 0.32 * r_err
+                        if cost < dp[i][j]:
+                            dp[i][j] = cost
+                            par[i][j] = (i - 1, j - 1, "one")
+                    # 3) Hard No-Merge Invariant: ONLY allow merging 2 adjacent blobs if their
+                    #    intervening gap is strictly narrower than a true word space (< 0.65 * tau_word)
+                    if j >= 2 and dp[i - 1][j - 2] < INF and j - 2 < len(word_gaps):
+                        gap_between = word_gaps[j - 2][2]
+                        if gap_between < tau_word * 0.65:
+                            comb_w = abs(blobs[j - 2]["x1"] - blobs[j - 1]["x0"]) if is_rtl else abs(blobs[j - 1]["x1"] - blobs[j - 2]["x0"])
+                            comb_r = blob_rasms[j - 2] + blob_rasms[j - 1]
+                            w_err = ((comb_w - exp_w) / max(16.0, exp_w)) ** 2
+                            r_err = ((comb_r - exp_r) / max(1.8, exp_r)) ** 2
+                            over_penalty = 0.85 if comb_w > exp_w * 1.35 else 0.0
+                            merge_cost = dp[i - 1][j - 2] + w_err + 0.32 * r_err + 0.90 + over_penalty
+                            if merge_cost < dp[i][j]:
+                                dp[i][j] = merge_cost
+                                par[i][j] = (i - 1, j - 2, "two")
+
+            if dp[n][m] < INF:
+                assigned: list[tuple[float, float, float, float]] = [(x0, y0, x1, y1)] * n
+                ci, cj = n, m
+                while ci > 0 and cj > 0:
+                    step = par[ci][cj]
+                    if step is None:
+                        break
+                    pi, pj, kind = step
+                    if kind == "one":
+                        assigned[ci - 1] = self._trim_outer_symbol_units(tokens[ci - 1], blobs[cj - 1]["units"], line_box)
+                    elif kind == "two":
+                        comb_units = blobs[cj - 2]["units"] + blobs[cj - 1]["units"]
+                        assigned[ci - 1] = self._trim_outer_symbol_units(tokens[ci - 1], comb_units, line_box)
+                    ci, cj = pi, pj
+                return assigned
+
+        # Case B: More OCR tokens than physical blobs (e.g., two words physically touched or OCR split 1 word).
+        # Lock every clear inter-word gap, assign extra tokens to the widest/highest-Rasm blobs via DP,
+        # and split inside those blobs strictly along 2D CCA sub-unit boundaries (or watershed valleys)!
+        total_bw = max(1.0, sum(blob_widths))
+        total_tw = max(1.0, sum(weights))
+        pref_tw = [0.0] * (n + 1)
+        pref_r = [0.0] * (n + 1)
+        for i in range(n):
+            pref_tw[i + 1] = pref_tw[i] + weights[i]
+            pref_r[i + 1] = pref_r[i] + exp_rasms[i]
+
+        INF = 1e18
+        dp_b = [[INF] * (n + 1) for _ in range(m + 1)]
+        par_b = [[0] * (n + 1) for _ in range(m + 1)]
+        dp_b[0][0] = 0.0
+        for b_idx in range(1, m + 1):
+            target_tw = (blob_widths[b_idx - 1] / total_bw) * total_tw
+            actual_r = blob_rasms[b_idx - 1]
+            for j in range(b_idx, n - (m - b_idx) + 1):
+                for i in range(b_idx - 1, j):
+                    if dp_b[b_idx - 1][i] >= INF:
+                        continue
+                    seg_tw = pref_tw[j] - pref_tw[i] + space_weight * (j - i - 1) * 0.45
+                    seg_r = pref_r[j] - pref_r[i]
+                    err = ((seg_tw - target_tw) / max(1.5, target_tw)) ** 2
+                    err += 0.22 * ((seg_r - actual_r) / max(2.0, actual_r)) ** 2
+                    if j - i > 1:
+                        err += 0.22 * (j - i - 1)
+                    cost = dp_b[b_idx - 1][i] + err
+                    if cost < dp_b[b_idx][j]:
+                        dp_b[b_idx][j] = cost
+                        par_b[b_idx][j] = i
+
+        if dp_b[m][n] < INF:
+            blob_token_ranges: list[tuple[int, int]] = [(0, 0)] * m
+            cur = n
+            for b_idx in range(m, 0, -1):
+                prev = par_b[b_idx][cur]
+                blob_token_ranges[b_idx - 1] = (prev, cur)
+                cur = prev
+
+            boxes: list[tuple[float, float, float, float]] = []
+            for blob, (ti0, ti1) in zip(blobs, blob_token_ranges):
+                sub_n = ti1 - ti0
+                if sub_n == 1:
+                    boxes.append(self._trim_outer_symbol_units(tokens[ti0], blob["units"], line_box))
+                    continue
+
+                # Split this single blob into sub_n tokens along internal 2D CCA sub-unit gaps first,
+                # falling back to minimum-ink vertical watershed valley if two glyphs literally touch!
+                bx0, by0, bx1, by1 = blob["x0"], blob["y0"], blob["x1"], blob["y1"]
+                sub_units = blob["units"]
+                sub_gaps: list[tuple[float, float, float, float]] = []
+                for ui in range(len(sub_units) - 1):
+                    u_a, u_b = sub_units[ui], sub_units[ui + 1]
+                    if is_rtl:
+                        gx0, gx1 = u_b[2], u_a[0]
+                    else:
+                        gx0, gx1 = u_a[2], u_b[0]
+                    if gx1 > gx0:
+                        sub_gaps.append((gx0, gx1, gx1 - gx0, 0.5 * (gx0 + gx1)))
+
+                sub_w = weights[ti0:ti1]
+                sub_tot = max(1e-6, sum(sub_w))
+                sub_span = max(1.0, bx1 - bx0)
+                split_edges: list[tuple[float, float]] = []
+                used_g: set[int] = set()
+                acc = 0.0
+                for k_idx in range(sub_n - 1):
+                    acc += sub_w[k_idx]
+                    frac = acc / sub_tot
+                    est_x = (bx1 - frac * sub_span) if is_rtl else (bx0 + frac * sub_span)
+                    best_g = None
+                    best_score = 1e18
+                    snap_rad = max(line_h * 0.75, sub_span * 0.38)
+                    for gi, g in enumerate(sub_gaps):
+                        if gi in used_g:
+                            continue
+                        dist = abs(g[3] - est_x)
+                        if dist <= snap_rad:
+                            score = dist - g[2] * 2.5
+                            if score < best_score:
+                                best_score = score
+                                best_g = (gi, g)
+                    if best_g is not None:
+                        used_g.add(best_g[0])
+                        split_edges.append((best_g[1][0], best_g[1][1]))
+                    else:
+                        wx = self._watershed_split_x(bin_ink, bx0, by0, bx1, by1, est_x, max(6.0, sub_span * 0.16))
+                        split_edges.append((wx, wx))
+                split_edges.sort(key=lambda e: 0.5 * (e[0] + e[1]), reverse=is_rtl)
+                for k_idx in range(sub_n):
+                    if is_rtl:
+                        wx1 = bx1 if k_idx == 0 else split_edges[k_idx - 1][0]
+                        wx0 = bx0 if k_idx == sub_n - 1 else split_edges[k_idx][1]
+                    else:
+                        wx0 = bx0 if k_idx == 0 else split_edges[k_idx - 1][1]
+                        wx1 = bx1 if k_idx == sub_n - 1 else split_edges[k_idx][0]
+                    if wx1 <= wx0:
+                        mid = 0.5 * (wx0 + wx1)
+                        wx0, wx1 = mid - 2.0, mid + 2.0
+                    boxes.append((wx0, y0, wx1, y1))
+            if len(boxes) == n:
+                return boxes
+
+        return [(x0, y0, x1, y1)] * n
+
     def _word_boxes_from_gaps(
         self,
         *,
@@ -1315,16 +2069,20 @@ class PageOcrService:
                         if cost < dp[i][j]:
                             dp[i][j] = cost
                             par[i][j] = (i - 1, j - 1, "one")
-                    # 3) Match token i-1 to 2 adjacent blobs j-2..j-1 (only when OCR merged 2 words into 1 token)
+                    # 3) Never merge two physical blobs separated by a clear inter-word space.
+                    # Only allow merging when the intervening gap is narrow (e.g. a wide intra-word split),
+                    # not a full printed word space.
                     if j >= 2 and dp[i - 1][j - 2] < INF:
-                        comb_w = abs(blobs[j - 2][1] - blobs[j - 1][0]) if is_rtl else abs(blobs[j - 1][1] - blobs[j - 2][0])
-                        w_err = ((comb_w - exp_w) / max(16.0, exp_w)) ** 2
-                        # Only merge 2 physical blobs if the token is actually wide enough to span both
-                        over_penalty = 0.85 if comb_w > exp_w * 1.35 else 0.0
-                        merge_cost = dp[i - 1][j - 2] + w_err + 0.85 + over_penalty
-                        if merge_cost < dp[i][j]:
-                            dp[i][j] = merge_cost
-                            par[i][j] = (i - 1, j - 2, "two")
+                        gap_between = nat_gaps[j - 2][2]
+                        median_nat_gap = sorted(g[2] for g in nat_gaps)[len(nat_gaps) // 2]
+                        if gap_between < median_nat_gap * 0.62:
+                            comb_w = abs(blobs[j - 2][1] - blobs[j - 1][0]) if is_rtl else abs(blobs[j - 1][1] - blobs[j - 2][0])
+                            w_err = ((comb_w - exp_w) / max(16.0, exp_w)) ** 2
+                            over_penalty = 0.85 if comb_w > exp_w * 1.35 else 0.0
+                            merge_cost = dp[i - 1][j - 2] + w_err + 0.85 + over_penalty
+                            if merge_cost < dp[i][j]:
+                                dp[i][j] = merge_cost
+                                par[i][j] = (i - 1, j - 2, "two")
 
             if dp[n][m] < INF:
                 assigned: list[tuple[float, float, float, float]] = [(x0, y0, x1, y1)] * n
@@ -1537,15 +2295,109 @@ class PageOcrService:
         is_rtl = self._is_arabic(paragraph_text)
         n = len(tokens)
         k = len(visual_lines_px)
-        all_line_gaps = [self._extract_line_whitespace_gaps(gray, lb) for lb in visual_lines_px]
-        natural_word_gaps = [
-            self._detect_natural_word_gaps(gaps, lb)
-            for gaps, lb in zip(all_line_gaps, visual_lines_px)
-        ]
-        vis_counts = [len(wg) + 1 for wg in natural_word_gaps]
+
+        # Stage 1-3: 2D Connected-Component Analysis + Log-Space Otsu Bimodal Gap Clustering
+        bin_ink = self._binarize_page_ink(gray) if gray is not None else None
+        line_cca_units = [self._extract_line_cca_units(bin_ink, lb) for lb in visual_lines_px]
+        use_cca = bin_ink is not None and any(len(u) > 0 for u in line_cca_units)
+
+        line_blobs: list[list[dict[str, Any]]] = []
+        line_word_gaps: list[list[tuple[float, float, float, float]]] = []
+        line_taus: list[float] = []
+        all_line_gaps: list[list[tuple[float, float, float, float]]] = []
+
+        if use_cca:
+            med_lh = sorted(max(8.0, lb[3] - lb[1]) for lb in visual_lines_px)[k // 2]
+            para_all_gaps: list[float] = []
+            per_line_raw_gaps: list[list[float]] = []
+            for units in line_cca_units:
+                glist = [units[i + 1][0] - units[i][2] for i in range(len(units) - 1) if units[i + 1][0] > units[i][2]]
+                per_line_raw_gaps.append(glist)
+                para_all_gaps.extend(glist)
+            page_prior = self._log_otsu_gap_threshold(para_all_gaps, med_lh)
+            for lb, units, glist in zip(visual_lines_px, line_cca_units, per_line_raw_gaps):
+                lh = max(8.0, lb[3] - lb[1])
+                tau_line, _, _ = self._log_otsu_gap_threshold(glist, lh, page_prior=page_prior)
+                blobs, wgaps = self._group_cca_units_into_blobs(units, tau_line, is_rtl=is_rtl)
+                line_blobs.append(blobs)
+                line_word_gaps.append(wgaps)
+                line_taus.append(tau_line)
+                # Keep all positive inter-unit gaps for Tier 2 fallback
+                all_g = [
+                    (units[i][2], units[i + 1][0], units[i + 1][0] - units[i][2], 0.5 * (units[i][2] + units[i + 1][0]))
+                    for i in range(len(units) - 1)
+                    if units[i + 1][0] > units[i][2]
+                ]
+                all_line_gaps.append(all_g)
+            vis_counts = [max(1, len(b)) for b in line_blobs]
+            natural_word_gaps = line_word_gaps
+        else:
+            all_line_gaps = [self._extract_line_whitespace_gaps(gray, lb) for lb in visual_lines_px]
+            natural_word_gaps = [
+                self._detect_natural_word_gaps(gaps, lb)
+                for gaps, lb in zip(all_line_gaps, visual_lines_px)
+            ]
+            vis_counts = [len(wg) + 1 for wg in natural_word_gaps]
+
+        # Stage 4 (Deficit Fast-Path): When OCR returned FEWER tokens than physical 2D CCA blobs
+        # across a multi-line paragraph (e.g., Surya dropped/truncated words), run Gotoh Affine-Gap
+        # Viterbi directly across ALL paragraph blobs so intact lines never lose tokens across line breaks!
+        if use_cca:
+            flat_blobs: list[dict[str, Any]] = []
+            for li, (lb_px, blist) in enumerate(zip(visual_lines_px, line_blobs)):
+                for b in blist:
+                    flat_blobs.append({**b, "line_idx": li, "line_box": lb_px})
+            if 0 < n < len(flat_blobs):
+                med_lh_g = sorted(max(8.0, lb[3] - lb[1]) for lb in visual_lines_px)[k // 2]
+                gotoh_map = self._gotoh_align_tokens_to_paragraph_blobs(
+                    tokens=tokens,
+                    all_blobs=flat_blobs,
+                    med_line_h=med_lh_g,
+                )
+                if gotoh_map is not None and len(gotoh_map) == n:
+                    safe_w = max(1.0, float(page_width))
+                    safe_h = max(1.0, float(page_height))
+                    per_line_toks: list[list[tuple[str, dict[str, Any]]]] = [[] for _ in range(k)]
+                    for tok, b_idx in zip(tokens, gotoh_map):
+                        b_obj = flat_blobs[b_idx]
+                        per_line_toks[b_obj["line_idx"]].append((tok, b_obj))
+                    words_g: list[dict[str, Any]] = []
+                    out_lines_g: list[str] = []
+                    for l_offset, items in enumerate(per_line_toks):
+                        if not items:
+                            continue
+                        out_lines_g.append(" ".join(t for t, _ in items))
+                        for idx, (tok, b_obj) in enumerate(items):
+                            wb_px = self._trim_outer_symbol_units(tok, b_obj["units"], b_obj["line_box"])
+                            wx0, wy0, wx1, wy1 = wb_px[0] / sx, wb_px[1] / sy, wb_px[2] / sx, wb_px[3] / sy
+                            nx0 = round(max(0.0, min(1.0, wx0 / safe_w)), 7)
+                            ny0 = round(max(0.0, min(1.0, wy0 / safe_h)), 7)
+                            nx1 = round(max(nx0, min(1.0, wx1 / safe_w)), 7)
+                            ny1 = round(max(ny0, min(1.0, wy1 / safe_h)), 7)
+                            polygon = [
+                                {"x": nx0, "y": ny0},
+                                {"x": nx1, "y": ny0},
+                                {"x": nx1, "y": ny1},
+                                {"x": nx0, "y": ny1},
+                            ]
+                            words_g.append(
+                                {
+                                    "text": tok,
+                                    "confidence": round(max(0.0, min(1.0, float(confidence or 0.9))), 6),
+                                    "polygon": polygon,
+                                    "bboxRatio": {"x0": nx0, "y0": ny0, "x1": nx1, "y1": ny1},
+                                    "languages": list(language_hints),
+                                    "breakAfter": "LINE_BREAK" if idx == len(items) - 1 else "SPACE",
+                                    "block": block_index,
+                                    "paragraph": base_line_index + l_offset,
+                                    "providerIndex": idx,
+                                }
+                            )
+                    return words_g, out_lines_g
 
         chosen_line_tokens: list[list[str]] = []
         chosen_line_gaps: list[list[tuple[float, float, float, float]]] = []
+        tier2_blobs: list[list[dict[str, Any]]] | None = None
 
         # Tier 1: Exact visual word-count match across the paragraph's lines
         if sum(vis_counts) == n:
@@ -1579,9 +2431,38 @@ class PageOcrService:
                             chosen_line_tokens.append(tokens[pos : pos + cnt])
                             chosen_line_gaps.append(per_line_sel[li])
                             pos += cnt
+                        if use_cca:
+                            tier2_blobs = []
+                            for li in range(k):
+                                sel_centers = {round(g[3], 2) for g in per_line_sel[li]}
+                                units = line_cca_units[li]
+                                if units:
+                                    grps: list[list[tuple[float, float, float, float, int]]] = [[units[0]]]
+                                    for ui in range(len(units) - 1):
+                                        mid_c = round(0.5 * (units[ui][2] + units[ui + 1][0]), 2)
+                                        if mid_c in sel_centers:
+                                            grps.append([units[ui + 1]])
+                                        else:
+                                            grps[-1].append(units[ui + 1])
+                                    b_list = []
+                                    for grp in grps:
+                                        ou = list(reversed(grp)) if is_rtl else list(grp)
+                                        b_list.append({
+                                            "x0": min(u[0] for u in grp),
+                                            "y0": min(u[1] for u in grp),
+                                            "x1": max(u[2] for u in grp),
+                                            "y1": max(u[3] for u in grp),
+                                            "units": ou,
+                                            "unit_count": len(ou),
+                                        })
+                                    if is_rtl:
+                                        b_list.reverse()
+                                    tier2_blobs.append(b_list)
+                                else:
+                                    tier2_blobs.append([])
                         used_tier2 = True
 
-            # Tier 3: Hybrid DP line wrapping guided by line pixel widths + visual counts, then per-line gap snapping
+            # Tier 3: Hybrid DP line wrapping guided by line pixel widths + visual counts, then 2D CCA Viterbi alignment
             if not used_tier2:
                 chosen_line_tokens = self._assign_tokens_to_lines_dp(
                     tokens,
@@ -1601,12 +2482,24 @@ class PageOcrService:
             if not line_toks:
                 continue
             out_lines.append(" ".join(line_toks))
-            wboxes_px = self._word_boxes_from_gaps(
-                tokens=line_toks,
-                line_box=lb_px,
-                gaps=lgaps,
-                is_rtl=is_rtl,
-            )
+            if use_cca and l_offset < len(line_blobs) and line_blobs[l_offset]:
+                active_blobs = tier2_blobs[l_offset] if (tier2_blobs is not None and l_offset < len(tier2_blobs) and tier2_blobs[l_offset]) else line_blobs[l_offset]
+                wboxes_px = self._word_boxes_from_cca_blobs(
+                    tokens=line_toks,
+                    line_box=lb_px,
+                    blobs=active_blobs,
+                    word_gaps=line_word_gaps[l_offset],
+                    tau_word=line_taus[l_offset],
+                    bin_ink=bin_ink,
+                    is_rtl=is_rtl,
+                )
+            else:
+                wboxes_px = self._word_boxes_from_gaps(
+                    tokens=line_toks,
+                    line_box=lb_px,
+                    gaps=lgaps,
+                    is_rtl=is_rtl,
+                )
             for idx, (tok, wb_px) in enumerate(zip(line_toks, wboxes_px)):
                 wx0, wy0, wx1, wy1 = wb_px[0] / sx, wb_px[1] / sy, wb_px[2] / sx, wb_px[3] / sy
                 nx0 = round(max(0.0, min(1.0, wx0 / safe_w)), 7)
@@ -1889,6 +2782,7 @@ class PageOcrService:
         all_cx0: list[float] = []
         all_cx1: list[float] = []
 
+        word_gap_thresh = max(4.0, line_h * 0.18)
         for ch in chars:
             ch_text = str(getattr(ch, "text", "") or "")
             cb = getattr(ch, "bbox", None)
@@ -1902,6 +2796,21 @@ class PageOcrService:
             bx0, by0, bx1, by1 = map(float, cb[:4])
             if bx1 < lx0 - line_w * 0.15 or bx0 > lx1 + line_w * 0.15 or by1 < ly0 - line_h * 0.6 or by0 > ly1 + line_h * 0.6:
                 return None
+            if cur_boxes:
+                prev_box = cur_boxes[-1]
+                prev_ch = cur_chars[-1][-1] if cur_chars[-1] else ""
+                char_gap = max(bx0 - prev_box[2], prev_box[0] - bx1)
+                prev_is_sep = prev_ch in CLOSING_SEP_SYMBOLS or prev_ch in '."\''
+                cur_is_open = ch_text[0] in OPENING_SYMBOLS or ch_text[0] in '<"'
+                prev_is_letter = any(c.isalnum() for c in "".join(cur_chars))
+                cur_is_letter = any(c.isalnum() for c in ch_text)
+                symbol_split = (
+                    (prev_is_letter and cur_is_open)
+                    or (prev_is_sep and cur_is_letter)
+                )
+                if char_gap >= word_gap_thresh or symbol_split:
+                    grouped.append(("".join(cur_chars), cur_boxes))
+                    cur_chars, cur_boxes = [], []
             all_cx0.append(bx0)
             all_cx1.append(bx1)
             cur_chars.append(ch_text)
@@ -2051,15 +2960,23 @@ class PageOcrService:
             bx0, by0, bx1, by1 = parsed_bbox
             conf = float(self._surya_field(block, "confidence", None) or 0.92)
 
+            # Expand single-column paragraph block horizontal bounds slightly so an indented first line
+            # never clips off the first word on continuation lines (e.g. RTL right-margin words)
+            eff_bx0, eff_bx1 = bx0, bx1
+            if (bx1 - bx0) >= coord_w * 0.48:
+                pad_x = coord_w * 0.06
+                eff_bx0 = max(0.0, bx0 - pad_x)
+                eff_bx1 = min(coord_w, bx1 + pad_x)
+
             row_texts = [
                 " ".join(r["cells"]) if r["kind"] == "table_row" else r["text"]
                 for r in structured_rows
             ]
             visual_lines_px = self._detect_visual_lines_in_box(
                 gray,
-                bx0 * sx,
+                eff_bx0 * sx,
                 by0 * sy,
-                bx1 * sx,
+                eff_bx1 * sx,
                 by1 * sy,
             )
             if gray is None and len(row_texts) > 1:
@@ -2717,9 +3634,16 @@ class PageOcrService:
             same_line = self._vertical_overlap(previous_box, current_box) >= 0.58
             no_explicit_space = str(previous.get("breakAfter") or "TYPE_UNSPECIFIED").upper() not in SPACE_BREAKS
             merge_gap = max(previous_height, current_height) * 0.20
+            prev_txt = str(previous.get("text") or "").strip()
+            curr_txt = str(current.get("text") or "").strip()
+            has_symbol_boundary = bool(
+                (prev_txt and prev_txt[-1] in ALL_SPECIAL_SYMBOLS)
+                or (curr_txt and curr_txt[0] in ALL_SPECIAL_SYMBOLS)
+            )
             can_merge = (
-                self._is_arabic(previous.get("text", ""))
-                and self._is_arabic(current.get("text", ""))
+                not has_symbol_boundary
+                and self._is_arabic(prev_txt)
+                and self._is_arabic(curr_txt)
                 and same_line
                 and no_explicit_space
                 and gap <= merge_gap

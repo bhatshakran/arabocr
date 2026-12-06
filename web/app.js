@@ -28,6 +28,7 @@ import {
   updateBookProgress,
   getPageBundle,
   savePageBundle,
+  deletePageBundle,
 } from "./library.js";
 import { parseSrt } from "./srt.js";
 import { applyPreparedCorrections, MAX_PACK_BYTES } from "./book-pack.js";
@@ -67,10 +68,13 @@ import {
   transcribeHandwritingWithGemini,
   tashkeelPageLinesWithAI,
   translatePageWordsWithAI,
+  extractUniquePageWords,
+  isCommonArabicStopword,
   normalizeBundleWordEntry,
   makeDictionaryId,
   normalizeEntry,
   normalizeWord,
+  arabicLooseKey,
   speakWord,
 } from "./vocabulary.js";
 
@@ -144,6 +148,8 @@ const state = {
   pageTashkilRequests: new Map(),
   pageBundles: new Map(),
   pageBundleRequests: new Map(),
+  pageHalfTriggered: new Set(),
+  inFlightWordLookups: new Map(),
   tashkilTimer: null,
   tashkilTargetPage: null,
   lookupProvider: "smart",
@@ -1392,6 +1398,8 @@ async function startSession({ fromLibrary = false, autoScanFirstPage = !fromLibr
     state.pageTashkilRequests.clear();
     state.pageBundles.clear();
     state.pageBundleRequests.clear();
+    state.pageHalfTriggered.clear();
+    state.inFlightWordLookups.clear();
     releaseObjectUrls();
 
     state.pdfUrl = URL.createObjectURL(state.pdfFile);
@@ -2741,6 +2749,8 @@ function resetPageWordMaps() {
   state.pageTashkilRequests.clear();
   state.pageBundles.clear();
   state.pageBundleRequests.clear();
+  state.pageHalfTriggered.clear();
+  state.inFlightWordLookups.clear();
   document.querySelectorAll(".page-ocr-word-layer, .page-word-map-status, .page-tashkil-layer").forEach((element) => element.remove());
   document.querySelectorAll(".pdf-page").forEach((page) => {
     delete page.dataset.pageOcr;
@@ -4459,28 +4469,155 @@ function renderPageTashkilLayer(pageNumber, wrapper = getPageWrapper(pageNumber)
   wrapper.appendChild(layer);
 }
 
-function makePageGlossaryId(pageNumber, digest, targetLanguage = state.translationLanguage) {
-  return `glossary:v2:${getCurrentBookKey()}:p${pageNumber}:${digest}:${targetLanguage || "English"}`;
+function makePageGlossaryId(pageNumber, targetLanguage = state.translationLanguage) {
+  return `glossary:v5:${getCurrentBookKey()}:p${Number(pageNumber)}:${targetLanguage || "English"}`;
 }
 
 function makePageTashkilId(pageNumber, digest) {
-  return `tashkil:v2:${getCurrentBookKey()}:p${pageNumber}:${digest}`;
+  return `tashkil:v2:${getCurrentBookKey()}:p${Number(pageNumber)}:${digest}`;
+}
+
+function extractPageGlossaryLines(pageNumber, wrapper = getPageWrapper(pageNumber)) {
+  const num = Number(pageNumber);
+  const wordMap = state.pageWordMaps.get(num);
+  if (wordMap?.text && String(wordMap.text).trim()) {
+    const lines = String(wordMap.text)
+      .split(/\r?\n/)
+      .map((l) => l.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (lines.length) return lines;
+  }
+  if (wordMap?.words?.length) {
+    const joined = wordMap.words
+      .map((w) => String(w?.text || "").trim())
+      .filter(Boolean)
+      .join(" ");
+    if (joined) return [joined];
+  }
+  const pageText = state.pageText.get(num);
+  if (pageText && String(pageText).trim()) {
+    const lines = String(pageText)
+      .split(/\r?\n/)
+      .map((l) => l.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (lines.length) return lines;
+  }
+  const segments = wrapper ? extractPageTashkilSegments(num, wrapper) : [];
+  if (segments.length) return segments.map((s) => s.text);
+  return [];
+}
+
+function extractClickablePageWords(pageNumber, wrapper = getPageWrapper(pageNumber), {
+  targetLanguage = state.translationLanguage || "English",
+  excludeWord = "",
+  existingWordsMap = null,
+  maxWords = 240,
+} = {}) {
+  const num = Number(pageNumber);
+  const wordMap = state.pageWordMaps.get(num);
+  const rawTokens = [];
+
+  // 1. Prefer exact clickable OCR word polygons (matches 1:1 with what the user taps!)
+  if (Array.isArray(wordMap?.words) && wordMap.words.length) {
+    for (const w of wordMap.words) {
+      if (w?.text) rawTokens.push(String(w.text));
+    }
+  }
+  // 2. Native PDF word hitboxes (matches 1:1 with native PDF taps!)
+  if (!rawTokens.length && wrapper) {
+    for (const hit of wrapper.querySelectorAll(".native-word-layer .word-hit")) {
+      if (hit.dataset.word) rawTokens.push(hit.dataset.word);
+    }
+  }
+  // 3. Fallback to page text lines
+  if (!rawTokens.length) {
+    for (const ln of extractPageGlossaryLines(num, wrapper)) {
+      for (const tok of ln.split(/\s+/)) rawTokens.push(tok);
+    }
+  }
+
+  const localLangSupported = ["English", "Urdu", "Arabic"].includes(String(targetLanguage || "English").trim());
+  const excludeNorm = normalizeWord(cleanWord(excludeWord));
+  const excludeLoose = arabicLooseKey(cleanWord(excludeWord));
+
+  const filtered = [];
+  const seen = new Set();
+  if (excludeNorm) seen.add(excludeNorm);
+  if (excludeLoose) seen.add(excludeLoose);
+
+  for (const rawTok of rawTokens) {
+    const cleaned = cleanWord(rawTok);
+    if (!cleaned || !/\p{L}/u.test(cleaned)) continue;
+    if (localLangSupported && isCommonArabicStopword(cleaned)) continue;
+    const nk = normalizeWord(cleaned);
+    const lk = arabicLooseKey(cleaned);
+    if (!nk || seen.has(nk) || (lk && seen.has(lk))) continue;
+    if (existingWordsMap && (existingWordsMap[nk] || (lk && existingWordsMap[lk]))) continue;
+    seen.add(nk);
+    if (lk) seen.add(lk);
+    filtered.push(cleaned);
+    if (filtered.length >= maxWords) break;
+  }
+  return filtered;
+}
+
+function compactEntryForPageGlossary(word, entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const clean = cleanWord(word || entry.word);
+  const am = entry.arabicMorphology || {};
+  const compact = {
+    v: String(entry.vocalizedForm || entry.word || clean).trim(),
+    l: String(entry.lemma || "").trim(),
+    pr: String(entry.pronunciation || "").trim(),
+    r: String(entry.root || am.root || "").trim(),
+    pt: String(entry.pattern || am.pattern || "").trim(),
+    fm: String(am.form || "").trim(),
+    p: String(entry.partOfSpeech || "").trim(),
+    g: String(entry.grammarLabel || "").trim(),
+    m: String(entry.meaning || "").trim(),
+    t: String(entry.translation || "").trim(),
+    tn: String(am.tense || "").trim(),
+    md: String(am.mood || "").trim(),
+    pe: String(am.person || "").trim(),
+    gd: String(am.gender || "").trim(),
+    nm: String(am.number || "").trim(),
+    cs: String(am.case || "").trim(),
+    dn: String(am.definiteness || "").trim(),
+    pa: String(am.past || "").trim(),
+    ps: String(am.present || "").trim(),
+    im: String(am.imperative || "").trim(),
+    vn: String(am.verbalNoun || "").trim(),
+    ap: String(am.activeParticiple || "").trim(),
+    pp: String(am.passiveParticiple || "").trim(),
+    sg: String(am.singular || "").trim(),
+    du: String(am.dual || "").trim(),
+    pl: String(am.plural || "").trim(),
+    ms: String(am.masculine || "").trim(),
+    fn: String(am.feminine || "").trim(),
+    df: String(am.definite || "").trim(),
+  };
+  if (Array.isArray(entry.examples) && entry.examples.length) compact.ex = entry.examples.slice(0, 2);
+  if (Array.isArray(entry.synonyms) && entry.synonyms.length) compact.sy = entry.synonyms.slice(0, 3);
+  if (entry.verbForms) compact.vf = entry.verbForms;
+  for (const k of Object.keys(compact)) {
+    if (compact[k] === "" || compact[k] === null || compact[k] === undefined) delete compact[k];
+  }
+  return (compact.m || compact.t) ? compact : null;
 }
 
 function findWordInGlossaryMap(wordsMap, word, targetLanguage = state.translationLanguage) {
   if (!wordsMap || typeof wordsMap !== "object") return null;
   const clean = cleanWord(word);
   const norm = normalizeWord(clean);
-  if (!norm) return null;
-  let hit = wordsMap[norm] || null;
-  if (!hit) {
-    const targetSkel = tashkilWordSkeleton(clean);
-    if (targetSkel) {
-      for (const [k, v] of Object.entries(wordsMap)) {
-        if (tashkilWordSkeleton(k) === targetSkel) {
-          hit = v;
-          break;
-        }
+  const loose = arabicLooseKey(clean);
+  if (!norm && !loose) return null;
+
+  let hit = (norm && wordsMap[norm]) || (loose && wordsMap[loose]) || null;
+  if (!hit && loose) {
+    for (const [k, v] of Object.entries(wordsMap)) {
+      if (arabicLooseKey(k) === loose) {
+        hit = v;
+        break;
       }
     }
   }
@@ -4488,88 +4625,285 @@ function findWordInGlossaryMap(wordsMap, word, targetLanguage = state.translatio
 }
 
 async function getCachedPageGlossary(pageNumber, targetLanguage = state.translationLanguage) {
-  if (!Number.isFinite(Number(pageNumber)) || Number(pageNumber) < 1) return null;
-  const wrapper = getPageWrapper(pageNumber);
-  const segments = wrapper ? extractPageTashkilSegments(pageNumber, wrapper) : [];
-  if (!segments.length) return null;
+  const num = Number(pageNumber);
+  if (!Number.isFinite(num) || num < 1) return null;
+  const lang = targetLanguage || "English";
+  const glossaryId = makePageGlossaryId(num, lang);
 
-  const digest = simpleTextDigest(segments.map((s) => s.text).join("\n"));
-  const glossaryId = makePageGlossaryId(pageNumber, digest, targetLanguage);
-
-  const mem = state.pageBundles.get(pageNumber);
-  if (mem && mem.id === glossaryId && mem.words) return mem;
+  const mem = state.pageBundles.get(glossaryId);
+  if (mem && mem.words && Object.keys(mem.words).length > 0) return mem;
 
   const stored = await getPageBundle(glossaryId);
-  if (stored && stored.words && typeof stored.words === "object") {
-    state.pageBundles.set(pageNumber, stored);
+  if (stored && stored.words && typeof stored.words === "object" && Object.keys(stored.words).length > 0) {
+    state.pageBundles.set(glossaryId, stored);
     return stored;
   }
   return null;
 }
 
-async function ensurePageGlossary(pageNumber, wrapper = getPageWrapper(pageNumber), { signal } = {}) {
-  if (!Number.isFinite(Number(pageNumber)) || Number(pageNumber) < 1) return null;
-  if (state.preparedBook) return null;
-  const targetWrapper = wrapper || getPageWrapper(pageNumber);
-  if (!targetWrapper) return null;
+const pageGlossaryWriteLocks = new Map();
 
-  const segments = extractPageTashkilSegments(pageNumber, targetWrapper);
-  if (!segments.length) return null;
+function mergeWordsIntoPageGlossary(
+  pageNumber,
+  newWordsMap,
+  targetLanguage = state.translationLanguage,
+  { markComplete = false, markHalf1Done = false, markHalf2Done = false, preserveExisting = false } = {},
+) {
+  const num = Number(pageNumber);
+  if (!Number.isFinite(num) || num < 1) return Promise.resolve(null);
+  const lang = targetLanguage || "English";
+  const glossaryId = makePageGlossaryId(num, lang);
+  const incoming = newWordsMap && typeof newWordsMap === "object" ? newWordsMap : {};
 
-  const rawLines = segments.map((s) => s.text);
-  const digest = simpleTextDigest(rawLines.join("\n"));
-  const targetLanguage = state.translationLanguage || "English";
-  const glossaryId = makePageGlossaryId(pageNumber, digest, targetLanguage);
-
-  const mem = state.pageBundles.get(pageNumber);
-  if (mem && mem.id === glossaryId && mem.words) return mem;
-
-  const stored = await getPageBundle(glossaryId);
-  if (stored && stored.words && typeof stored.words === "object") {
-    state.pageBundles.set(pageNumber, stored);
-    return stored;
+  // Update in-memory cache SYNCHRONOUSLY so any immediate click hits in 0 ms!
+  const memExisting = state.pageBundles.get(glossaryId) || {
+    id: glossaryId,
+    kind: "glossary",
+    bookId: getCurrentBookKey(),
+    page: num,
+    targetLanguage: lang,
+    complete: false,
+    half1Done: false,
+    half2Done: false,
+    words: {},
+  };
+  const memMerged = { ...(memExisting.words || {}) };
+  for (const [k, v] of Object.entries(incoming)) {
+    if (!k || !v || typeof v !== "object") continue;
+    if (preserveExisting && memMerged[k]) continue;
+    memMerged[k] = v;
+  }
+  const memHalf1Done = Boolean(memExisting.half1Done || markHalf1Done || markComplete);
+  const memHalf2Done = Boolean(memExisting.half2Done || markHalf2Done || markComplete);
+  const memComplete = Boolean(memExisting.complete || markComplete || (memHalf1Done && memHalf2Done));
+  const memUpdated = {
+    ...memExisting,
+    half1Done: memHalf1Done,
+    half2Done: memHalf2Done,
+    complete: memComplete,
+    words: memMerged,
+    updatedAt: new Date().toISOString(),
+  };
+  if (Object.keys(memMerged).length > 0 || memUpdated.complete || memUpdated.half1Done || memUpdated.half2Done) {
+    state.pageBundles.set(glossaryId, memUpdated);
   }
 
+  // Persist to IndexedDB serially without blocking in-memory hits
+  const prev = pageGlossaryWriteLocks.get(glossaryId) || Promise.resolve();
+  const next = prev.catch(() => {}).then(async () => {
+    const dbExisting = await getPageBundle(glossaryId);
+    const latestMem = state.pageBundles.get(glossaryId) || memUpdated;
+    const mergedWords = { ...(dbExisting?.words || {}), ...(latestMem.words || {}) };
+    for (const [k, v] of Object.entries(incoming)) {
+      if (!k || !v || typeof v !== "object") continue;
+      if (preserveExisting && mergedWords[k]) continue;
+      mergedWords[k] = v;
+    }
+    const half1Done = Boolean(dbExisting?.half1Done || latestMem.half1Done || markHalf1Done || markComplete);
+    const half2Done = Boolean(dbExisting?.half2Done || latestMem.half2Done || markHalf2Done || markComplete);
+    const complete = Boolean(dbExisting?.complete || latestMem.complete || markComplete || (half1Done && half2Done));
+    if (Object.keys(mergedWords).length === 0 && !complete && !half1Done && !half2Done) {
+      return null;
+    }
+    const updated = {
+      id: glossaryId,
+      kind: "glossary",
+      bookId: getCurrentBookKey(),
+      page: num,
+      targetLanguage: lang,
+      half1Done,
+      half2Done,
+      complete,
+      words: mergedWords,
+      updatedAt: new Date().toISOString(),
+    };
+    state.pageBundles.set(glossaryId, updated);
+    await savePageBundle(updated);
+    return updated;
+  });
+
+  pageGlossaryWriteLocks.set(glossaryId, next);
+  next.finally(() => {
+    if (pageGlossaryWriteLocks.get(glossaryId) === next) {
+      pageGlossaryWriteLocks.delete(glossaryId);
+    }
+  });
+  return next;
+}
+
+async function mergeWordIntoPageGlossary(pageNumber, word, entry, targetLanguage = state.translationLanguage) {
+  const clean = cleanWord(word);
+  const norm = normalizeWord(clean);
+  const loose = arabicLooseKey(clean);
+  if (!norm && !loose) return;
+  const compact = compactEntryForPageGlossary(clean, entry);
+  if (!compact) return;
+  const map = {};
+  if (norm) map[norm] = compact;
+  if (loose && loose !== norm) map[loose] = compact;
+  await mergeWordsIntoPageGlossary(pageNumber, map, targetLanguage, { preserveExisting: false });
+}
+
+function addWordKeysToSet(targetSet, words) {
+  for (const w of words) {
+    const nk = normalizeWord(w);
+    const lk = arabicLooseKey(w);
+    if (nk) targetSet.add(nk);
+    if (lk) targetSet.add(lk);
+  }
+}
+
+function triggerSplitPageGlossaryPrefetch(pageNumber, { excludeWord = "", wrapper = getPageWrapper(pageNumber) } = {}) {
+  const num = Number(pageNumber);
+  if (!Number.isFinite(num) || num < 1 || state.preparedBook) return null;
+  const hasGemini = Boolean(state.geminiApiKey || state.geminiConfigured);
+  if (!hasGemini) return null;
+
+  const targetLanguage = state.translationLanguage || "English";
+  const glossaryId = makePageGlossaryId(num, targetLanguage);
+
+  // Already running for this page
   if (state.pageBundleRequests.has(glossaryId)) {
     return state.pageBundleRequests.get(glossaryId);
   }
 
+  const h1LockKey = `${glossaryId}:h1`;
+  const h2LockKey = `${glossaryId}:h2`;
+  const mem = state.pageBundles.get(glossaryId);
+
+  // STRICT SINGLE-FIRE LATCH: once a half has been requested/triggered (or persisted as done),
+  // NEVER fire another request for that half whatsoever!
+  const allowHalf1 = !state.pageHalfTriggered.has(h1LockKey) && !mem?.half1Done && !mem?.complete;
+  const allowHalf2 = !state.pageHalfTriggered.has(h2LockKey) && !mem?.half2Done && !mem?.complete;
+  if (!allowHalf1 && !allowHalf2) return null;
+
+  const targetWrapper = wrapper || getPageWrapper(num);
+  const rawLines = extractPageGlossaryLines(num, targetWrapper);
+  const allPageWords = extractClickablePageWords(num, targetWrapper, {
+    targetLanguage,
+    excludeWord,
+    existingWordsMap: null,
+    maxWords: 240,
+  });
+  if (!allPageWords.length) return null;
+
+  // Deterministic split of the page into First Half and Second Half
+  const mid = Math.ceil(allPageWords.length / 2);
+  const existingMap = mem?.words || null;
+  const filterUncached = (list) => list.filter((w) => {
+    if (!existingMap) return true;
+    const nk = normalizeWord(w);
+    const lk = arabicLooseKey(w);
+    return !(existingMap[nk] || (lk && existingMap[lk]));
+  });
+
+  const half1Words = allowHalf1 ? filterUncached(allPageWords.slice(0, mid)) : [];
+  const half2Words = allowHalf2 ? filterUncached(allPageWords.slice(mid)) : [];
+  if (!half1Words.length && !half2Words.length) return null;
+
+  // Lock synchronously RIGHT NOW before any async work so concurrent/subsequent clicks
+  // can NEVER schedule a duplicate request for either half!
+  if (allowHalf1) state.pageHalfTriggered.add(h1LockKey);
+  if (allowHalf2) state.pageHalfTriggered.add(h2LockKey);
+
+  const half1Keys = new Set();
+  const half2Keys = new Set();
+  addWordKeysToSet(half1Keys, half1Words);
+  addWordKeysToSet(half2Keys, half2Words);
   const generation = state.wordMapGeneration;
-  const task = (async () => {
-    const words = await translatePageWordsWithAI({
-      lines: rawLines,
-      targetLanguage,
-      sourceLanguage: state.documentLanguage || "Arabic",
-      apiKey: state.geminiApiKey,
-      model: state.geminiModel,
-      signal,
-    });
-    if (generation !== state.wordMapGeneration) return null;
-    const record = {
-      id: glossaryId,
-      kind: "glossary",
-      bookId: getCurrentBookKey(),
-      page: Number(pageNumber),
-      digest,
-      targetLanguage,
-      words: words && typeof words === "object" ? words : {},
-      updatedAt: new Date().toISOString(),
+
+  console.info(
+    `[Mutalaah] Page ${num} prefetch locked: half 1 (${half1Words.length} words @ +2s), half 2 (${half2Words.length} words @ +7s).`,
+  );
+
+  // Check IndexedDB first asynchronously; if a half is already persisted there, skip sending it
+  const gatePromise = (async () => {
+    const stored = await getPageBundle(glossaryId);
+    if (stored && stored.words && Object.keys(stored.words).length > 0) {
+      state.pageBundles.set(glossaryId, stored);
+    }
+    return {
+      half1AlreadyDone: Boolean(stored?.complete || stored?.half1Done),
+      half2AlreadyDone: Boolean(stored?.complete || stored?.half2Done),
     };
-    state.pageBundles.set(pageNumber, record);
-    void savePageBundle(record);
-    return record;
   })();
 
-  state.pageBundleRequests.set(glossaryId, task);
-  try {
-    return await task;
-  } finally {
-    if (state.pageBundleRequests.get(glossaryId) === task) {
-      state.pageBundleRequests.delete(glossaryId);
-    }
-  }
-}
+  const startedAt = Date.now();
+  const HALF1_DELAY_MS = 2000; // 2s after Request 1 (clicked word)
+  const HALF2_DELAY_MS = HALF1_DELAY_MS + 5000; // 5s after Request 2 (7s total)
+  const waitUntilOffset = (offsetMs) => {
+    const remaining = Math.max(0, startedAt + offsetMs - Date.now());
+    if (remaining <= 0) return Promise.resolve();
+    return new Promise((resolve) => window.setTimeout(resolve, remaining));
+  };
 
+  const runHalf = async (halfTag, wordsSubset, delayMs) => {
+    if (!wordsSubset.length) return { count: 0, ok: true };
+    const gate = await gatePromise;
+    if (generation !== state.wordMapGeneration) return { count: 0, ok: false };
+    if (halfTag === "half1" && gate.half1AlreadyDone) return { count: 0, ok: true };
+    if (halfTag === "half2" && gate.half2AlreadyDone) return { count: 0, ok: true };
+
+    await waitUntilOffset(delayMs);
+    if (generation !== state.wordMapGeneration) return { count: 0, ok: false };
+
+    try {
+      const wordsMap = await translatePageWordsWithAI({
+        lines: rawLines,
+        targetWords: wordsSubset,
+        targetLanguage,
+        sourceLanguage: state.documentLanguage || "Arabic",
+        apiKey: state.geminiApiKey,
+        model: state.geminiModel,
+        requestTag: `p${num}-${halfTag}`,
+      });
+      if (generation !== state.wordMapGeneration) return { count: 0, ok: false };
+      const count = Object.keys(wordsMap || {}).length;
+      if (count > 0) {
+        await mergeWordsIntoPageGlossary(num, wordsMap, targetLanguage, {
+          preserveExisting: true,
+          markHalf1Done: halfTag === "half1",
+          markHalf2Done: halfTag === "half2",
+        });
+        console.info(`[Mutalaah] Page ${num} ${halfTag} cached (${count} keys for ${wordsSubset.length} words).`);
+        return { count, ok: true };
+      }
+      console.warn(`[Mutalaah] Page ${num} ${halfTag} returned 0 words.`);
+      return { count: 0, ok: false };
+    } catch (err) {
+      console.warn(`[Mutalaah] Page ${num} ${halfTag} background glossary failed:`, err);
+      return { count: 0, ok: false };
+    }
+  };
+
+  // Staggered schedule (each half fires AT MOST ONCE):
+  // Request 1 (clicked word) runs at t = 0s
+  // Request 2 (first half)   runs at t = 2s (+2s after Request 1)
+  // Request 3 (second half)  runs at t = 7s (+5s after Request 2)
+  const half1Promise = half1Words.length
+    ? runHalf("half1", half1Words, HALF1_DELAY_MS)
+    : Promise.resolve({ count: 0, ok: true });
+  const half2Promise = half2Words.length
+    ? runHalf("half2", half2Words, HALF2_DELAY_MS)
+    : Promise.resolve({ count: 0, ok: true });
+
+  const allPromise = Promise.all([half1Promise, half2Promise])
+    .then(async ([r1, r2]) => {
+      if (generation === state.wordMapGeneration && r1.ok && r2.ok && (r1.count + r2.count) > 0) {
+        await mergeWordsIntoPageGlossary(num, {}, targetLanguage, { markComplete: true });
+      }
+      return (r1.count || 0) + (r2.count || 0);
+    })
+    .finally(() => {
+      if (state.pageBundleRequests.get(glossaryId)?.allPromise === allPromise) {
+        state.pageBundleRequests.delete(glossaryId);
+      }
+    });
+
+  const tracker = { half1Keys, half2Keys, half1Promise, half2Promise, allPromise };
+  state.pageBundleRequests.set(glossaryId, tracker);
+  return tracker;
+}
 async function ensurePageTashkil(pageNumber, wrapper = getPageWrapper(pageNumber)) {
   if (!state.tashkilMode || !wrapper) return null;
   if (!state.pageWordMaps.has(pageNumber) && pageOcrModeEnabled()) {
@@ -5729,7 +6063,11 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
     if (validPage && !state.preparedBook) {
       const cachedPage = await getCachedPageGlossary(validPage, state.translationLanguage);
       const hit = findWordInGlossaryMap(cachedPage?.words, word, state.translationLanguage);
-      if (hit && hit.meaning) return hit;
+      if (hit && hit.meaning) {
+        console.info(`[Mutalaah] Page ${validPage} cache HIT for "${word}" (0 API calls).`);
+        state.lookupCache.set(cacheKey, hit);
+        return hit;
+      }
     }
   }
 
@@ -5748,28 +6086,53 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
 
   const hasGemini = Boolean(state.geminiApiKey || state.geminiConfigured);
 
-  // 2. Single-request Page Glossary optimization:
-  //    On the first uncached word tapped on a page, make ONE request to translate all unique
-  //    content words on that page, store them in IndexedDB, and return this word from it.
-  //    Subsequent words on the same page hit IndexedDB with 0 AI calls!
+  // 2. Staggered 3-Request Strategy:
+  //    - If a background half-page glossary is ALREADY scheduled/in-flight for this page,
+  //      await the matching half so we NEVER fire a redundant 4th request for words already
+  //      queued in Half 1 or Half 2.
+  //    - Otherwise (first uncached click on this page), schedule Half 1 (Req 2 @ +2s) and
+  //      Half 2 (Req 3 @ +5s after Req 2) while falling straight through to single-word
+  //      lookupWithAI (Req 1 @ 0s) so the first clicked word opens immediately!
   if (
     !forceDeepAi
     && hasGemini
     && !state.preparedBook
     && validPage
-    && (arabicWord || state.documentLanguage === "Arabic")
   ) {
-    try {
-      els.lookupLoadingDetail.textContent = state.uiLang === "ar"
-        ? "جارٍ ترجمة كلمات هذه الصفحة وحفظها للاستخدام الفوري…"
-        : "Translating page words (cached for instant lookups on this page)…";
-      const pageGlossary = await ensurePageGlossary(validPage, getPageWrapper(validPage), { signal });
-      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      const hit = findWordInGlossaryMap(pageGlossary?.words, word, state.translationLanguage);
-      if (hit && hit.meaning) return hit;
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      // If whole-page glossary fails, fall through to single-word lookup below
+    const glossaryId = makePageGlossaryId(validPage, state.translationLanguage);
+    const inFlight = state.pageBundleRequests.get(glossaryId);
+    // If this exact single word already has an in-flight Request 1, reuse it instead of making another call
+    if (state.inFlightWordLookups.has(cacheKey)) {
+      return state.inFlightWordLookups.get(cacheKey);
+    }
+
+    if (inFlight) {
+      const norm = normalizeWord(cleanWord(word));
+      const loose = arabicLooseKey(cleanWord(word));
+      const inHalf1 = inFlight.half1Keys.has(norm) || (loose && inFlight.half1Keys.has(loose));
+      const inHalf2 = inFlight.half2Keys.has(norm) || (loose && inFlight.half2Keys.has(loose));
+      if (inHalf1 || inHalf2) {
+        const targetPromise = inHalf1 ? inFlight.half1Promise : inFlight.half2Promise;
+        els.lookupLoadingDetail.textContent = state.uiLang === "ar"
+          ? "جارٍ جلب المعنى من ذاكرة الصفحة…"
+          : "Loading word from page cache…";
+        await targetPromise;
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        const freshPage = await getCachedPageGlossary(validPage, state.translationLanguage);
+        const hit = findWordInGlossaryMap(freshPage?.words, word, state.translationLanguage);
+        if (hit && hit.meaning) {
+          console.info(`[Mutalaah] Page ${validPage} in-flight HIT for "${word}" (0 extra API calls).`);
+          state.lookupCache.set(cacheKey, hit);
+          return hit;
+        }
+        console.warn(`[Mutalaah] Page ${validPage} MISS after ${inHalf1 ? "half1" : "half2"} finished for "${word}" (falling back to single-word AI).`);
+      }
+    } else {
+      // Schedule Request 2 (first half at +2s) and Request 3 (second half at +5s after Req 2)
+      triggerSplitPageGlossaryPrefetch(validPage, {
+        excludeWord: word,
+        wrapper: getPageWrapper(validPage),
+      });
     }
   }
 
@@ -5788,6 +6151,7 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
       signal,
     });
     state.lookupCache.set(cacheKey, result);
+    if (validPage && !state.preparedBook) void mergeWordIntoPageGlossary(validPage, word, result, state.translationLanguage);
     return result;
   }
 
@@ -5798,7 +6162,7 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
       els.lookupLoadingDetail.textContent = arabicWord
         ? "Asking Mutalaah AI for the Arabic lemma, root, contextual meaning, and morphology."
         : "Asking Mutalaah AI for a contextual definition and translation.";
-      const result = await lookupWithAI({
+      const wordReq = lookupWithAI({
         word,
         context,
         sourceLanguage: state.documentLanguage,
@@ -5807,7 +6171,17 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
         model: state.geminiModel,
         signal,
       });
+      state.inFlightWordLookups.set(cacheKey, wordReq);
+      let result;
+      try {
+        result = await wordReq;
+      } finally {
+        if (state.inFlightWordLookups.get(cacheKey) === wordReq) {
+          state.inFlightWordLookups.delete(cacheKey);
+        }
+      }
       state.lookupCache.set(cacheKey, result);
+      if (validPage && !state.preparedBook) void mergeWordIntoPageGlossary(validPage, word, result, state.translationLanguage);
       return result;
     } catch (error) {
       if (signal.aborted) throw error;
@@ -6753,7 +7127,12 @@ els.rescanCurrentPageButton.addEventListener("click", async () => {
   els.rescanCurrentPageButton.disabled = true;
   state.pageWordMaps.delete(state.currentPage);
   state.pageTashkilMaps.delete(state.currentPage);
-  state.pageBundles.delete(state.currentPage);
+  const staleGlossaryId = makePageGlossaryId(state.currentPage, state.translationLanguage);
+  state.pageBundles.delete(staleGlossaryId);
+  state.pageBundleRequests.delete(staleGlossaryId);
+  state.pageHalfTriggered.delete(`${staleGlossaryId}:h1`);
+  state.pageHalfTriggered.delete(`${staleGlossaryId}:h2`);
+  void deletePageBundle(staleGlossaryId);
   try {
     await ensurePageWordMap(state.currentPage, getPageWrapper(state.currentPage), { force: true });
     if (state.tashkilMode) {
@@ -6771,6 +7150,8 @@ els.translationLanguageSelect.addEventListener("change", () => {
   storageSet("captionReader.translationLanguage", state.translationLanguage);
   state.pageBundles.clear();
   state.pageBundleRequests.clear();
+  state.pageHalfTriggered.clear();
+  state.inFlightWordLookups.clear();
   state.lookupCache.clear();
 });
 els.ocrLanguageSelect.addEventListener("change", () => {
