@@ -780,6 +780,131 @@
       }
       .toast.show { opacity: 1; transform: translateY(0); }
 
+
+      /* Analytics Dashboard */
+      .analytics-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .seg-group {
+        display: inline-flex;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 2px;
+        gap: 2px;
+      }
+      .seg-btn {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        padding: 5px 10px;
+        border-radius: 7px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .seg-btn.active {
+        background: var(--accent);
+        color: #fff;
+      }
+      .analytics-kpis {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .analytics-grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        margin-bottom: 14px;
+      }
+      .chart-wrap {
+        position: relative;
+        width: 100%;
+        overflow-x: auto;
+      }
+      .chart-svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      .chart-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+      .chart-tooltip {
+        margin-top: 8px;
+        padding: 7px 11px;
+        border-radius: 8px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--text);
+        min-height: 34px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .hbar-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .hbar-row {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .hbar-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 12.5px;
+      }
+      .hbar-track {
+        height: 8px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        overflow: hidden;
+        position: relative;
+      }
+      .hbar-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: var(--accent);
+        transition: width 0.2s ease;
+      }
+      .hbar-fill.blue { background: var(--blue); }
+      .hbar-fill.amber { background: var(--amber); }
+      .hbar-fill.purple { background: var(--purple); }
+      .hbar-fill.danger { background: var(--danger); }
+      .meter-card {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 11px 13px;
+        margin-bottom: 10px;
+      }
+      .meter-card:last-child { margin-bottom: 0; }
+      @media (max-width: 1100px) {
+        .analytics-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .analytics-grid-2 { grid-template-columns: 1fr; }
+      }
       @media (max-width: 960px) {
         .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .workspace { grid-template-columns: 1fr; overflow-y: auto; }
@@ -804,6 +929,7 @@
           <button id="globalSearchClear" class="search-clear" type="button" title="Clear search">×</button>
         </div>
         <div class="top-actions">
+          <button id="analyticsQuickBtn" class="btn" type="button" title="Open Token Spend, Latency & Storage Analytics">📊 Analytics</button>
           <button id="themeToggleBtn" class="btn" type="button" title="Toggle dark/light theme">◐ Theme</button>
           <button id="refreshBtn" class="btn" type="button">↻ Refresh</button>
           <a class="btn btn-primary" href="/">← Reader</a>
@@ -861,6 +987,11 @@
         corrections: [],
         server: null,
         serverError: "",
+        analytics: null,
+        analyticsDays: 30,
+        currency: localStorage.getItem("mutalaah.analyticsCurrency") || "USD",
+        inrPerUsd: 86.0,
+        browserStorage: { usage: 0, quota: 0, lsBytes: 0, lsBreakdown: [] },
         dictionary: [],
         aiCache: {},
         tashkilLs: {},
@@ -1407,15 +1538,45 @@
           STORE.bundles = [];
         }
 
-        // 3. Read Server SQLite cache summary
+        // 3. Read Server SQLite cache summary & analytics + browser storage estimate
         try {
-          const resp = await fetch("/api/admin/cache/summary", { cache: "no-store" });
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          STORE.server = await resp.json();
+          const [sumResp, anaResp] = await Promise.all([
+            fetch("/api/admin/cache/summary", { cache: "no-store" }),
+            fetch(`/api/admin/analytics?days=${encodeURIComponent(STORE.analyticsDays)}`, { cache: "no-store" }).catch(() => null),
+          ]);
+          if (!sumResp.ok) throw new Error(`HTTP ${sumResp.status}`);
+          STORE.server = await sumResp.json();
           STORE.serverError = "";
+          if (anaResp && anaResp.ok) {
+            STORE.analytics = await anaResp.json();
+          }
         } catch (err) {
           STORE.server = null;
           STORE.serverError = err instanceof Error ? err.message : String(err);
+        }
+
+        // Measure browser storage quota (IndexedDB + Cache) & exact localStorage key breakdown
+        try {
+          const est = navigator.storage?.estimate ? await navigator.storage.estimate() : {};
+          const lsBreakdown = [];
+          let lsTotal = 0;
+          for (let i = 0; i < localStorage.length; i += 1) {
+            const k = localStorage.key(i);
+            if (!k) continue;
+            const v = localStorage.getItem(k) || "";
+            const bytes = (k.length + v.length) * 2;
+            lsTotal += bytes;
+            lsBreakdown.push({ key: k, bytes });
+          }
+          lsBreakdown.sort((a, b) => b.bytes - a.bytes);
+          STORE.browserStorage = {
+            usage: Number(est.usage || 0),
+            quota: Number(est.quota || 0),
+            lsBytes: lsTotal,
+            lsBreakdown: lsBreakdown.slice(0, 12),
+          };
+        } catch {
+          // Ignore storage estimation errors
         }
 
         // 4. Link local books -> pdfHash using dictionary pdfHash, prepared hash, or SHA-256 of stored PDF blob
@@ -1620,7 +1781,8 @@
           STORE.selectedKey = list[0].key;
           STORE.selectedPage = list[0].allCachedPages[0] || null;
         } else if (
-          STORE.selectedKey !== "__search_all__"
+          STORE.selectedKey !== "__analytics__"
+          && STORE.selectedKey !== "__search_all__"
           && STORE.selectedKey !== "__local_storage__"
           && !itemsByKey.has(STORE.selectedKey)
         ) {
@@ -1677,7 +1839,19 @@
         $("#sidebarCount").textContent = `${filtered.length} PDFs`;
         const parts = [];
 
+        const totalSpendBadge = STORE.analytics?.kpis
+          ? (STORE.currency === "INR"
+              ? `₹${(STORE.analytics.kpis.totalCostUsd * STORE.inrPerUsd).toFixed(2)}`
+              : `$${STORE.analytics.kpis.totalCostUsd.toFixed(4)}`)
+          : "Live";
         parts.push(`
+          <button type="button" class="tree-item ${STORE.selectedKey === "__analytics__" ? "active" : ""}" data-select="__analytics__">
+            <div class="tree-item-title">📊 Analytics, Spend &amp; Health</div>
+            <div class="tree-item-sub">
+              <span class="pill green">${esc(totalSpendBadge)}</span>
+              <span class="pill blue">${STORE.analytics?.kpis?.aiLiveCalls ?? 0} AI calls</span>
+            </div>
+          </button>
           <button type="button" class="tree-item ${STORE.selectedKey === "__search_all__" ? "active" : ""}" data-select="__search_all__">
             <div class="tree-item-title">🔎 All Cached Words &amp; Search</div>
             <div class="tree-item-sub"><span class="pill">Global Directory</span></div>
@@ -2556,7 +2730,475 @@
         }
       }
 
+
+      function fmtMoney(usd) {
+        const val = Number(usd || 0);
+        if (STORE.currency === "INR") {
+          const inr = val * STORE.inrPerUsd;
+          if (inr === 0) return "₹0.00";
+          if (inr < 0.1) return `₹${inr.toFixed(3)}`;
+          return `₹${inr.toFixed(2)}`;
+        }
+        if (val === 0) return "$0.00";
+        if (val < 0.01) return `$${val.toFixed(4)}`;
+        return `$${val.toFixed(3)}`;
+      }
+
+      function fmtTokens(n) {
+        const v = Number(n || 0);
+        if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+        if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`;
+        return String(v);
+      }
+
+      function fmtMs(ms) {
+        const v = Number(ms || 0);
+        if (!v) return "—";
+        if (v >= 1000) return `${(v / 1000).toFixed(2)} s`;
+        return `${Math.round(v)} ms`;
+      }
+
+      function buildDailySpendSvg(series) {
+        if (!series || !series.length) {
+          return `<div class="empty-state" style="padding:26px;">No AI spend recorded in this period yet.</div>`;
+        }
+        const W = 720;
+        const H = 210;
+        const padL = 56;
+        const padR = 14;
+        const padT = 16;
+        const padB = 34;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const maxVal = Math.max(0.001, ...series.map((d) => Number(d.totalUsd || 0)));
+        const n = series.length;
+        const slotW = plotW / Math.max(1, n);
+        const barW = Math.max(4, Math.min(34, slotW * 0.68));
+        const labelStep = n <= 8 ? 1 : n <= 16 ? 2 : Math.ceil(n / 8);
+
+        const yTicks = [0, 0.5, 1.0].map((frac) => {
+          const y = padT + plotH * (1 - frac);
+          const lbl = fmtMoney(maxVal * frac);
+          return `
+            <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="currentColor" stroke-opacity="0.12" stroke-dasharray="3 3" />
+            <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="currentColor" fill-opacity="0.6">${esc(lbl)}</text>
+          `;
+        }).join("");
+
+        const bars = series.map((d, idx) => {
+          const x = padL + idx * slotW + (slotW - barW) / 2;
+          const hPre = (Number(d.preloadUsd || 0) / maxVal) * plotH;
+          const hWord = (Number(d.wordUsd || 0) / maxVal) * plotH;
+          const hOther = (Number(d.otherUsd || 0) / maxVal) * plotH;
+
+          let curY = padT + plotH;
+          const rects = [];
+          if (hPre > 0.3) {
+            curY -= hPre;
+            rects.push(`<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${hPre.toFixed(1)}" rx="2" fill="var(--accent)" />`);
+          }
+          if (hWord > 0.3) {
+            curY -= hWord;
+            rects.push(`<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${hWord.toFixed(1)}" rx="2" fill="var(--blue)" />`);
+          }
+          if (hOther > 0.3) {
+            curY -= hOther;
+            rects.push(`<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${hOther.toFixed(1)}" rx="2" fill="var(--amber)" />`);
+          }
+          if (!rects.length) {
+            rects.push(`<rect x="${x.toFixed(1)}" y="${(padT + plotH - 1.5).toFixed(1)}" width="${barW.toFixed(1)}" height="1.5" fill="currentColor" fill-opacity="0.16" />`);
+          }
+
+          const showLbl = idx % labelStep === 0 || idx === n - 1;
+          const shortDay = String(d.day || "").slice(5);
+          const xCenter = x + barW / 2;
+          const lblHtml = showLbl
+            ? `<text x="${xCenter.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="10.5" fill="currentColor" fill-opacity="0.6">${esc(shortDay)}</text>`
+            : "";
+
+          // Invisible hover hitbox covering the full column
+          return `
+            <g class="daily-bar-group" data-day-idx="${idx}" style="cursor:pointer;">
+              <rect x="${(padL + idx * slotW).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent" />
+              ${rects.join("")}
+              ${lblHtml}
+            </g>
+          `;
+        }).join("");
+
+        return `
+          <svg class="chart-svg" viewBox="0 0 ${W} ${H}" id="dailySpendSvg">
+            ${yTicks}
+            ${bars}
+          </svg>
+        `;
+      }
+
+      async function reloadAnalyticsOnly() {
+        try {
+          const resp = await fetch(`/api/admin/analytics?days=${encodeURIComponent(STORE.analyticsDays)}`, { cache: "no-store" });
+          if (resp.ok) STORE.analytics = await resp.json();
+        } catch {
+          // Ignore network error
+        }
+        renderSidebar();
+        renderMainPane();
+      }
+
+      function renderAnalyticsView() {
+        const ana = STORE.analytics;
+        const k = ana?.kpis || {
+          totalCostUsd: 0,
+          todayCostUsd: 0,
+          projected30dUsd: 0,
+          totalInputTokens: 0,
+          totalCachedTokens: 0,
+          totalOutputTokens: 0,
+          aiLiveCalls: 0,
+          aiRamHits: 0,
+          aiErrors: 0,
+          ocrLiveScans: 0,
+          ocrCacheHits: 0,
+          clientCacheHits: 0,
+          clientCacheMisses: 0,
+          cacheHitRate: 0,
+          estimatedSavedUsd: 0,
+          sqliteDbBytes: STORE.server?.dbBytes || 0,
+          sqlitePayloadBytes: STORE.server?.totalPayloadBytes || 0,
+          totalOcrCachedPages: STORE.server?.totalCachedRows || 0,
+          deskewedPagesCount: 0,
+          overallAvgConfidence: 0,
+        };
+        const daily = ana?.dailySeries || [];
+        const features = ana?.featureBreakdown || [];
+        const lats = ana?.latencyBenchmarks || [];
+        const booksStor = ana?.storageByBook || [];
+        const recent = ana?.recentEvents || [];
+
+        const totalTokens = k.totalInputTokens + k.totalOutputTokens;
+        const totalClicks = k.clientCacheHits + k.clientCacheMisses;
+        const hitPct = totalClicks > 0 ? Math.round(k.cacheHitRate * 100) : null;
+
+        const wordLat = lats.find((l) => l.key === "ai:word");
+        const preLat = lats.find((l) => l.key === "ai:preload");
+        const ocrLat = lats.find((l) => l.key.startsWith("ocr:"));
+
+        // Browser storage & low-end mobile health calculation
+        const bs = STORE.browserStorage || { usage: 0, quota: 0, lsBytes: 0, lsBreakdown: [] };
+        const lsCapBytes = 5 * 1024 * 1024;
+        const lsPct = Math.min(100, (bs.lsBytes / lsCapBytes) * 100);
+        const lsTone = lsPct >= 75 ? "danger" : lsPct >= 45 ? "amber" : "";
+        const idbPct = bs.quota > 0 ? Math.min(100, (bs.usage / bs.quota) * 100) : 0;
+        const sqliteMb = (k.sqliteDbBytes || 0) / (1024 * 1024);
+        const idbMb = (bs.usage || 0) / (1024 * 1024);
+        const mobileStatus = lsPct >= 70 || idbMb >= 90
+          ? { cls: "amber", text: "Mobile caution: prune heavy drawings/PDFs" }
+          : { cls: "green", text: "Healthy for M4 & low-end mobile" };
+
+        const maxLatMs = Math.max(500, ...lats.map((l) => Number(l.p95Ms || l.p50Ms || 0)));
+        const maxBookBytes = Math.max(1, ...booksStor.map((b) => Number(b.sqliteBytes || 0)));
+        const totalFeatCost = Math.max(1e-9, features.reduce((acc, f) => acc + Number(f.costUsd || 0), 0));
+
+        const featLabels = {
+          preload: "Full-Page Preload",
+          word: "Single-Word Lookup",
+          fill: "Partial Backfill (/feed)",
+          sentence: "Sentence Analysis",
+          box: "Box Explanation",
+          tashkil: "Page Tashkil",
+          reread: "Manual Word Re-read",
+          handwriting: "Handwriting Lasso",
+          other: "Other AI",
+        };
+        const featColors = {
+          preload: "",
+          word: "blue",
+          fill: "purple",
+          sentence: "amber",
+          box: "amber",
+          tashkil: "purple",
+          reread: "danger",
+        };
+
+        $("#mainPane").innerHTML = `
+          <div class="analytics-toolbar">
+            <div>
+              <h2 style="margin:0 0 2px;font-size:18px;">📊 App Performance, Token Spend &amp; Storage Analytics</h2>
+              <span class="mono">SQLite telemetry · OpenAI gpt-4.1-mini exact token pricing · Live browser storage audit</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+              <div class="seg-group" role="group" aria-label="Time range">
+                <button type="button" class="seg-btn ${STORE.analyticsDays === 7 ? "active" : ""}" data-ana-days="7">7d</button>
+                <button type="button" class="seg-btn ${STORE.analyticsDays === 30 ? "active" : ""}" data-ana-days="30">30d</button>
+                <button type="button" class="seg-btn ${STORE.analyticsDays === 0 ? "active" : ""}" data-ana-days="0">All</button>
+              </div>
+              <div class="seg-group" role="group" aria-label="Currency">
+                <button type="button" class="seg-btn ${STORE.currency === "USD" ? "active" : ""}" data-ana-cur="USD">USD $</button>
+                <button type="button" class="seg-btn ${STORE.currency === "INR" ? "active" : ""}" data-ana-cur="INR">INR ₹</button>
+              </div>
+              <button id="exportAnalyticsBtn" class="btn btn-sm" type="button">↓ Export JSON</button>
+              <button id="clearAnalyticsBtn" class="btn btn-sm btn-danger" type="button">Clear Telemetry</button>
+            </div>
+          </div>
+
+          <section class="analytics-kpis">
+            <div class="kpi-card">
+              <small>AI Spend (${STORE.analyticsDays ? `${STORE.analyticsDays}d` : "All"})</small>
+              <strong>${esc(fmtMoney(k.totalCostUsd))}</strong>
+              <span>Today: ${esc(fmtMoney(k.todayCostUsd))} · ~${esc(fmtMoney(k.projected30dUsd))}/30d</span>
+            </div>
+            <div class="kpi-card">
+              <small>Tokens Consumed</small>
+              <strong>${esc(fmtTokens(totalTokens))}</strong>
+              <span>In: ${esc(fmtTokens(k.totalInputTokens))} (${esc(fmtTokens(k.totalCachedTokens))} cached) · Out: ${esc(fmtTokens(k.totalOutputTokens))}</span>
+            </div>
+            <div class="kpi-card">
+              <small>Cache Hit Rate &amp; Saved</small>
+              <strong>${hitPct !== null ? `${hitPct}%` : "—"}</strong>
+              <span>${k.clientCacheHits} hits / ${k.clientCacheMisses} misses · Saved ~${esc(fmtMoney(k.estimatedSavedUsd))}</span>
+            </div>
+            <div class="kpi-card">
+              <small>Latency (p50 / p95)</small>
+              <strong>${wordLat ? esc(fmtMs(wordLat.p50Ms)) : (preLat ? esc(fmtMs(preLat.p50Ms)) : (ocrLat ? esc(fmtMs(ocrLat.p50Ms)) : "—"))}</strong>
+              <span>Word p95: ${wordLat ? esc(fmtMs(wordLat.p95Ms)) : "—"} · Preload p50: ${preLat ? esc(fmtMs(preLat.p50Ms)) : "—"}</span>
+            </div>
+            <div class="kpi-card">
+              <small>Storage &amp; Mobile Health</small>
+              <strong>${esc(fmtBytes(k.sqliteDbBytes))} DB</strong>
+              <span>Browser: ${esc(fmtBytes(bs.usage))} · LS: ${lsPct.toFixed(1)}% / 5 MB</span>
+            </div>
+          </section>
+
+          <div class="card">
+            <div class="tabs-bar">
+              <strong>Daily AI Spend Trend</strong>
+              <span class="mono">${k.aiLiveCalls} live calls · ${k.aiRamHits} RAM cache hits · ${k.aiErrors} errors</span>
+            </div>
+            <div class="chart-legend">
+              <span><i class="dot dot-both"></i>Full-Page Preloads &amp; Backfills</span>
+              <span><i class="dot dot-ocr"></i>Single-Word Lookups</span>
+              <span><i class="dot dot-partial"></i>Sentence / Box / Tashkil / Re-read</span>
+            </div>
+            <div class="chart-wrap">${buildDailySpendSvg(daily)}</div>
+            <div class="chart-tooltip" id="dailyChartTooltip">
+              <span class="mono">Hover any day bar to inspect exact spend, token counts, OCR scans, and cache hits</span>
+            </div>
+          </div>
+
+          <div class="analytics-grid-2">
+            <div class="card" style="margin-bottom:0;">
+              <div class="tabs-bar">
+                <strong>Spend &amp; Tokens by Feature</strong>
+                <span class="mono">gpt-4.1-mini ($0.40 in / $0.10 cached / $1.60 out)</span>
+              </div>
+              ${features.length ? `
+                <div class="hbar-list" style="margin-bottom:14px;">
+                  ${features.map((f) => {
+                    const pct = Math.max(2, Math.round((Number(f.costUsd || 0) / totalFeatCost) * 100));
+                    const colorCls = featColors[f.tag] || "";
+                    return `
+                      <div class="hbar-row">
+                        <div class="hbar-head">
+                          <strong>${esc(featLabels[f.tag] || f.tag)} <span class="mono">(${f.calls}×)</span></strong>
+                          <span><strong>${esc(fmtMoney(f.costUsd))}</strong> <span class="mono">(${pct}%)</span></span>
+                        </div>
+                        <div class="hbar-track"><div class="hbar-fill ${colorCls}" style="width:${pct}%"></div></div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Feature</th><th>Calls</th><th>In / Out</th><th>p50 / p95</th><th>Cost</th></tr></thead>
+                    <tbody>
+                      ${features.map((f) => `
+                        <tr>
+                          <td><strong>${esc(featLabels[f.tag] || f.tag)}</strong></td>
+                          <td class="mono">${f.calls}</td>
+                          <td class="mono">${esc(fmtTokens(f.inputTokens))} / ${esc(fmtTokens(f.outputTokens))}</td>
+                          <td class="mono">${esc(fmtMs(f.p50Ms))} / ${esc(fmtMs(f.p95Ms))}</td>
+                          <td><strong>${esc(fmtMoney(f.costUsd))}</strong></td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              ` : `<div class="empty-state" style="padding:20px;">No AI requests recorded yet. Click a word or preload a page in the reader to see live token spend here.</div>`}
+            </div>
+
+            <div class="card" style="margin-bottom:0;">
+              <div class="tabs-bar">
+                <strong>Latency Benchmarks (p50 vs. p95)</strong>
+                <span class="mono">OCR scans: ${k.ocrLiveScans} live · ${k.ocrCacheHits} cached</span>
+              </div>
+              ${lats.length ? `
+                <div class="hbar-list">
+                  ${lats.map((l) => {
+                    const p50W = Math.max(2, Math.round((l.p50Ms / maxLatMs) * 100));
+                    const p95W = Math.max(p50W, Math.round((l.p95Ms / maxLatMs) * 100));
+                    const isOcr = l.key.startsWith("ocr:");
+                    return `
+                      <div class="hbar-row">
+                        <div class="hbar-head">
+                          <strong>${esc(l.label)} <span class="mono">(${l.count}×)</span></strong>
+                          <span class="mono">p50 <strong>${esc(fmtMs(l.p50Ms))}</strong> · p95 ${esc(fmtMs(l.p95Ms))}</span>
+                        </div>
+                        <div class="hbar-track">
+                          <div class="hbar-fill ${isOcr ? "blue" : ""}" style="width:${p95W}%;opacity:0.28;position:absolute;inset:0 auto 0 0;"></div>
+                          <div class="hbar-fill ${isOcr ? "blue" : ""}" style="width:${p50W}%;position:relative;"></div>
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              ` : `<div class="empty-state" style="padding:20px;">Latency benchmarks populate automatically as you scan pages and look up words.</div>`}
+
+              <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;">
+                <span class="pill green">Avg OCR Confidence: ${k.overallAvgConfidence ? `${Math.round(k.overallAvgConfidence * 100)}%` : "—"}</span>
+                <span class="pill blue">Deskewed Pages: ${k.deskewedPagesCount} / ${k.totalOcrCachedPages}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="analytics-grid-2">
+            <div class="card" style="margin-bottom:0;">
+              <div class="tabs-bar">
+                <strong>Browser Storage &amp; Low-End Mobile Guard</strong>
+                <span class="pill ${mobileStatus.cls}">${esc(mobileStatus.text)}</span>
+              </div>
+              <div class="meter-card">
+                <div class="hbar-head" style="margin-bottom:5px;">
+                  <strong>localStorage (5 MB Hard Browser Cap)</strong>
+                  <span class="mono">${esc(fmtBytes(bs.lsBytes))} / 5.0 MB (${lsPct.toFixed(1)}%)</span>
+                </div>
+                <div class="hbar-track"><div class="hbar-fill ${lsTone}" style="width:${Math.max(1, lsPct).toFixed(1)}%"></div></div>
+                <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;">
+                  ${bs.lsBreakdown.slice(0, 6).map((e) => `<span class="pill">${esc(e.key.replace(/^captionReader\.|^mutalaah\./, ""))}: ${esc(fmtBytes(e.bytes))}</span>`).join("")}
+                </div>
+              </div>
+              <div class="meter-card">
+                <div class="hbar-head" style="margin-bottom:5px;">
+                  <strong>IndexedDB + Origin Quota (PDFs &amp; Glossaries)</strong>
+                  <span class="mono">${esc(fmtBytes(bs.usage))} / ${bs.quota ? esc(fmtBytes(bs.quota)) : "Unknown"} (${idbPct.toFixed(2)}%)</span>
+                </div>
+                <div class="hbar-track"><div class="hbar-fill blue" style="width:${Math.max(1, idbPct).toFixed(1)}%"></div></div>
+                <div class="mono" style="margin-top:6px;">
+                  M4 Air safe limit: multi-GB · Low-end phone safe budget: &lt; 100 MB IndexedDB &amp; &lt; 3 MB localStorage
+                </div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom:0;">
+              <div class="tabs-bar">
+                <strong>SQLite Storage &amp; Quality by Book (${esc(fmtBytes(k.sqliteDbBytes))})</strong>
+                <span class="mono">${sqliteMb.toFixed(1)} MB on disk (target &lt; 200 MB uncompressed)</span>
+              </div>
+              ${booksStor.length ? `
+                <div class="hbar-list">
+                  ${booksStor.slice(0, 8).map((b) => {
+                    const pct = Math.max(3, Math.round((b.sqliteBytes / maxBookBytes) * 100));
+                    const confPct = b.avgConfidence ? `${Math.round(b.avgConfidence * 100)}% conf` : "";
+                    return `
+                      <div class="hbar-row">
+                        <div class="hbar-head">
+                          <strong class="${isArabic(b.title) ? "ar" : ""}" style="${isArabic(b.title) ? "font-size:15px" : ""}">${esc(b.title)}</strong>
+                          <span class="mono">${esc(fmtBytes(b.sqliteBytes))} · ${b.pagesCached}p · ${b.totalWords.toLocaleString()}w${confPct ? ` · ${confPct}` : ""}${b.deskewedPages ? ` · ${b.deskewedPages} deskewed` : ""}</span>
+                        </div>
+                        <div class="hbar-track"><div class="hbar-fill" style="width:${pct}%"></div></div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              ` : `<div class="empty-state" style="padding:18px;">No OCR word maps in SQLite yet.</div>`}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="tabs-bar">
+              <strong>Recent Live AI &amp; OCR Activity (${recent.length})</strong>
+              <span class="mono">Most recent 60 server events</span>
+            </div>
+            ${recent.length ? `
+              <div class="table-wrap" style="max-height:380px;overflow-y:auto;">
+                <table>
+                  <thead>
+                    <tr><th>Time</th><th>Type</th><th>Feature / Tag</th><th>Page</th><th>Tokens (In / Cached / Out)</th><th>Cost</th><th>Latency</th><th>Status</th></tr>
+                  </thead>
+                  <tbody>
+                    ${recent.map((ev) => `
+                      <tr>
+                        <td class="mono">${esc(fmtDate(ev.createdAt))}</td>
+                        <td><span class="pill ${ev.eventType === "ai" ? "green" : "blue"}">${esc(ev.eventType.toUpperCase())}</span></td>
+                        <td><strong>${esc(featLabels[ev.tag] || ev.tag)}</strong>${ev.deskewAngle ? ` <span class="mono">(deskew ${ev.deskewAngle}°)</span>` : ""}</td>
+                        <td class="mono">${ev.pageNumber ? `p. ${ev.pageNumber}` : "—"}</td>
+                        <td class="mono">${ev.eventType === "ai" ? `${ev.inputTokens.toLocaleString()} / ${ev.cachedTokens.toLocaleString()} / ${ev.outputTokens.toLocaleString()}` : `${ev.wordCount}w · ${ev.avgConfidence ? `${Math.round(ev.avgConfidence * 100)}%` : "—"}`}</td>
+                        <td>${ev.eventType === "ai" ? `<strong>${esc(fmtMoney(ev.costUsd))}</strong>` : "—"}</td>
+                        <td class="mono">${esc(fmtMs(ev.latencyMs))}</td>
+                        <td><span class="pill ${ev.status !== "ok" ? "amber" : (ev.cacheHit ? "blue" : "green")}">${ev.status !== "ok" ? esc(ev.status) : (ev.cacheHit ? "Cache Hit" : "Live")}</span></td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="empty-state" style="padding:20px;">No live AI or OCR events logged yet since telemetry was enabled.</div>`}
+          </div>
+        `;
+
+        // Interactive hover tooltips for daily spend chart
+        $("#dailySpendSvg")?.querySelectorAll(".daily-bar-group").forEach((g) => {
+          g.addEventListener("mouseenter", () => {
+            const d = daily[Number(g.dataset.dayIdx)];
+            if (!d) return;
+            $("#dailyChartTooltip").innerHTML = `
+              <strong>${esc(d.day)}</strong>
+              <span>Total: <strong>${esc(fmtMoney(d.totalUsd))}</strong> (Preload ${esc(fmtMoney(d.preloadUsd))} · Word ${esc(fmtMoney(d.wordUsd))} · Other ${esc(fmtMoney(d.otherUsd))})</span>
+              <span class="mono">${d.aiCalls} AI · ${esc(fmtTokens(d.inputTokens + d.outputTokens))} tok · ${d.ocrScans} OCR · ${d.cacheHits} cache hits</span>
+            `;
+          });
+        });
+
+        $("#mainPane").querySelectorAll("[data-ana-days]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            STORE.analyticsDays = Number(btn.dataset.anaDays);
+            void reloadAnalyticsOnly();
+          });
+        });
+
+        $("#mainPane").querySelectorAll("[data-ana-cur]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            STORE.currency = btn.dataset.anaCur;
+            localStorage.setItem("mutalaah.analyticsCurrency", STORE.currency);
+            renderSidebar();
+            renderAnalyticsView();
+          });
+        });
+
+        $("#exportAnalyticsBtn")?.addEventListener("click", () => {
+          const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), analytics: STORE.analytics, browserStorage: STORE.browserStorage }, null, 2)], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `mutalaah-analytics-${new Date().toISOString().slice(0, 10)}.json`;
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast("Exported analytics JSON.");
+        });
+
+        $("#clearAnalyticsBtn")?.addEventListener("click", async () => {
+          if (!confirm("Clear all recorded AI spend, latency, and cache telemetry events? (Your OCR word maps and word meanings will NOT be touched.)")) return;
+          const resp = await fetch("/api/admin/analytics", { method: "DELETE" });
+          if (resp.ok) {
+            showToast("Telemetry history cleared.");
+            await reloadAnalyticsOnly();
+          }
+        });
+      }
+
       function renderMainPane() {
+        if (STORE.selectedKey === "__analytics__") {
+          renderAnalyticsView();
+          return;
+        }
         if (STORE.selectedKey === "__search_all__") {
           renderGlobalSearchView();
           return;
@@ -2574,6 +3216,11 @@
       if (["dark", "dim", "navy"].includes(savedTheme)) document.body.classList.add("dark");
       $("#themeToggleBtn").addEventListener("click", () => {
         document.body.classList.toggle("dark");
+      });
+      $("#analyticsQuickBtn").addEventListener("click", () => {
+        STORE.selectedKey = "__analytics__";
+        renderSidebar();
+        renderMainPane();
       });
 
       // Global search wiring (filters local caches immediately + queries SQLite server cache debounced)

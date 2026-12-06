@@ -374,6 +374,7 @@ const els = {
   lookupRecognitionConfidence: document.querySelector("#lookupRecognitionConfidence"),
   lookupCorrectionInput: document.querySelector("#lookupCorrectionInput"),
   applyCorrectionButton: document.querySelector("#applyCorrectionButton"),
+  rereadLookupWordButton: document.querySelector("#rereadLookupWordButton"),
   lookupMeaning: document.querySelector("#lookupMeaning"),
   translationBlock: document.querySelector("#translationBlock"),
   lookupTargetLanguage: document.querySelector("#lookupTargetLanguage"),
@@ -3150,20 +3151,21 @@ async function rereadPageOcrWordWithTesseract(pageNumber, word) {
   };
 }
 
-async function rereadPageOcrWord(pageNumber, word) {
+async function rereadPageOcrWord(pageNumber, word, { manual = false } = {}) {
   const confidence = normalizeOcrConfidence(word?.confidence) ?? 0;
-  if (confidence >= PAGE_OCR_CONFIDENCE_REREAD_THRESHOLD || state.ocrEngine === "none") {
+  const effectiveEngine = manual && state.ocrEngine === "none" ? "gemini" : state.ocrEngine;
+  if (!manual && (confidence >= PAGE_OCR_CONFIDENCE_REREAD_THRESHOLD || effectiveEngine === "none")) {
     return { text: cleanWord(word.text), provider: null };
   }
-  if (state.ocrEngine === "tesseract") {
+  if (effectiveEngine === "tesseract") {
     return rereadPageOcrWordWithTesseract(pageNumber, word);
   }
-  if (state.ocrEngine === "gemini" && !state.geminiApiKey && !state.geminiConfigured) {
+  if (effectiveEngine === "gemini" && !state.geminiApiKey && !state.geminiConfigured) {
     return { text: cleanWord(word.text), provider: null, skipped: "Mutalaah AI key not configured" };
   }
 
   if (!state.serverPdfSession) {
-    if (state.ocrEngine === "tesseract") return rereadPageOcrWordWithTesseract(pageNumber, word);
+    if (effectiveEngine === "tesseract") return rereadPageOcrWordWithTesseract(pageNumber, word);
     const canvas = getPageWrapper(pageNumber)?.querySelector("canvas.pdf-canvas");
     const box = word.bboxRatio || polygonBounds(normalizeMapPolygon(word));
     if (!canvas || !box) return { text: cleanWord(word.text), provider: null };
@@ -3176,7 +3178,7 @@ async function rereadPageOcrWord(pageNumber, word) {
     const crop = document.createElement("canvas");
     crop.width = width; crop.height = height;
     crop.getContext("2d").drawImage(canvas, x, y, width, height, 0, 0, width, height);
-    if (state.ocrEngine === "gemini" && state.geminiApiKey) {
+    if (effectiveEngine === "gemini" && state.geminiApiKey) {
       const text = await recognizeArabicWordWithGemini({ imageBase64: crop.toDataURL("image/png"), apiKey: state.geminiApiKey, model: state.geminiModel });
       return { text: cleanWord(text) || cleanWord(word.text), provider: "Mutalaah AI" };
     }
@@ -3184,7 +3186,7 @@ async function rereadPageOcrWord(pageNumber, word) {
     if (!blob) return { text: cleanWord(word.text), provider: null };
     const form = new FormData();
     form.append("image", blob, "word.png");
-    form.append("provider", state.ocrEngine);
+    form.append("provider", effectiveEngine);
     form.append("gemini_model", state.geminiModel);
     form.append("nuqta_model", state.nuqtaModel);
     if (state.geminiApiKey) form.append("gemini_api_key", state.geminiApiKey);
@@ -3201,8 +3203,8 @@ async function rereadPageOcrWord(pageNumber, word) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         bbox_ratio: word.bboxRatio || polygonBounds(normalizeMapPolygon(word)),
-        provider: state.ocrEngine === "gemini" && state.geminiApiKey ? "gemini-browser" : state.ocrEngine,
-        gemini_api_key: state.ocrEngine === "smart" ? state.geminiApiKey : null,
+        provider: effectiveEngine === "gemini" && state.geminiApiKey ? "gemini-browser" : effectiveEngine,
+        gemini_api_key: effectiveEngine === "smart" ? state.geminiApiKey : null,
         gemini_model: state.geminiModel,
         nuqta_model: state.nuqtaModel,
         padding_ratio: 0.32,
@@ -3241,23 +3243,9 @@ async function selectPageOcrWord(wrapper, pageNumber, word) {
 
   const polygon = normalizeMapPolygon(word);
   showOcrHighlightPolygon(wrapper, polygon);
-  let selectedText = selectedTextInitial;
-  let rereadProvider = null;
-
-  let rereadFailed = false;
-  if (!state.preparedBook && state.ocrEngine !== "none" && (normalizeOcrConfidence(word.confidence) ?? 0) < PAGE_OCR_CONFIDENCE_REREAD_THRESHOLD) {
-    showToast("Rereading low-confidence word crop…", { persistent: true });
-    try {
-      const reread = await rereadPageOcrWord(pageNumber, word);
-      selectedText = reread.text || selectedText;
-      rereadProvider = reread.provider;
-    } catch (error) {
-      rereadFailed = true;
-      showToast(`${error instanceof Error ? error.message : "Rereading failed."} Using the page OCR result.`, { duration: 4000, kind: "warning" });
-    }
-  }
-
-  if (!rereadFailed) hideToast();
+  // Never auto-call OpenAI Vision on low-confidence words; user can trigger manual AI reread inside the lookup dialog
+  hideToast();
+  const selectedText = selectedTextInitial;
   const context = word.sentenceSegment?.text || getSentenceContext(pageText, selectedText);
   const providerLabel = publicProviderLabel(wordMap.providerLabel || wordMap.provider || "Page OCR");
   const confidence = normalizeOcrConfidence(word.confidence);
@@ -3267,7 +3255,7 @@ async function selectPageOcrWord(wrapper, pageNumber, word) {
     preparedWordId: state.preparedBook ? word.id : null,
     pageNumber,
     context,
-    extractionSource: rereadProvider ? `${providerLabel} → ${rereadProvider}` : providerLabel,
+    extractionSource: providerLabel,
     ocrProvider: providerLabel,
     ocrConfidence: confidence,
     polygon,
@@ -6266,6 +6254,51 @@ async function applyLookupCorrection() {
   });
 }
 
+async function manualRereadCurrentLookupWord() {
+  const ctx = state.currentLookupContext;
+  if (!ctx || !ctx.pageNumber || !ctx.bboxRatio) return;
+  const btn = els.rereadLookupWordButton;
+  const prevLabel = btn?.textContent || "Re-read with AI";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = state.uiLang === "ar" ? "جارٍ القراءة…" : "Reading crop…";
+  }
+  try {
+    const reread = await rereadPageOcrWord(
+      ctx.pageNumber,
+      { text: ctx.word, bboxRatio: ctx.bboxRatio, polygon: ctx.polygon, confidence: ctx.ocrConfidence },
+      { manual: true },
+    );
+    const recognized = cleanWord(reread?.text || "");
+    if (!recognized) {
+      showToast("AI could not read a word from this crop.", { kind: "warning" });
+      return;
+    }
+    els.lookupCorrectionInput.value = recognized;
+    const prevSource = ctx.ocrProvider || ctx.extractionSource || "Page OCR";
+    const providerTag = reread?.provider || "Mutalaah AI";
+    if (recognized === cleanWord(ctx.word)) {
+      showToast(`Confirmed “${recognized}” (${providerTag}).`, { duration: 2400 });
+      return;
+    }
+    void beginWordLookup({
+      ...ctx,
+      word: recognized,
+      originalWord: ctx.originalWord || ctx.word,
+      extractionSource: `${prevSource} → ${providerTag}`,
+      ocrConfidence: null,
+    });
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Could not re-read this word crop.", { duration: 4500, kind: "error" });
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevLabel;
+    }
+  }
+}
+
+
 function loadDictionary() {
   try {
     const parsed = JSON.parse(storageGet(DICTIONARY_STORAGE_KEY, "[]"));
@@ -6329,6 +6362,49 @@ function closeLookupPanel() {
   clearActiveWordHighlight();
 }
 
+
+const _clientTelemetryQueue = [];
+let _clientTelemetryTimer = null;
+
+function flushClientTelemetry({ useBeacon = false } = {}) {
+  clearTimeout(_clientTelemetryTimer);
+  _clientTelemetryTimer = null;
+  if (!_clientTelemetryQueue.length || isPublicWeb()) return;
+  const batch = _clientTelemetryQueue.splice(0, 60);
+  const body = JSON.stringify({ events: batch });
+  try {
+    if (useBeacon && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      navigator.sendBeacon("/api/admin/telemetry/client", new Blob([body], { type: "application/json" }));
+      return;
+    }
+    void apiFetch("/api/admin/telemetry/client", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    }).catch(() => {});
+  } catch {
+    // Telemetry is strictly best-effort and never interrupts reading.
+  }
+}
+
+function recordClientCacheMetric({ tag, cacheHit, pageNumber = 0 }) {
+  if (isPublicWeb()) return;
+  _clientTelemetryQueue.push({
+    eventType: "cache",
+    tag: String(tag || (cacheHit ? "page_cache_hit" : "cache_miss")),
+    bookHash: state.serverPdfHash || "",
+    bookTitle: state.pdfFile?.name || "",
+    pageNumber: Number(pageNumber || 0),
+    cacheHit: Boolean(cacheHit),
+    latencyMs: 0,
+  });
+  if (_clientTelemetryQueue.length >= 12) {
+    flushClientTelemetry();
+  } else if (_clientTelemetryTimer === null) {
+    _clientTelemetryTimer = window.setTimeout(() => flushClientTelemetry(), 12000);
+  }
+}
+
 async function resolveWordLookup(word, context, signal, { allowPrepared = true, pageNumber = null, forceDeepAi = false } = {}) {
   if (!forceDeepAi && allowPrepared && state.preparedBook) {
     const candidates = state.preparedBook.vocabulary.filter(e => (e.targetLanguage || "English") === state.translationLanguage && normalizeWord(e.word) === normalizeWord(word));
@@ -6345,6 +6421,7 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
   if (!forceDeepAi) {
     const savedEntry = findSavedEntry(word);
     if (savedEntry && savedEntry.meaning) {
+      recordClientCacheMetric({ tag: "dict_hit", cacheHit: true, pageNumber: validPage || 0 });
       state.lookupCache.set(cacheKey, savedEntry);
       return savedEntry;
     }
@@ -6355,6 +6432,7 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
       const hit = findWordInGlossaryMap(cachedPage?.words, word, state.translationLanguage);
       if (hit && hit.meaning) {
         console.info(`[Mutalaah] Page ${validPage} cache HIT for "${word}" (0 API calls).`);
+        recordClientCacheMetric({ tag: "page_cache_hit", cacheHit: true, pageNumber: validPage });
         state.lookupCache.set(cacheKey, hit);
         return hit;
       }
@@ -6374,7 +6452,11 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
 
   // Built-in stopword lexicon resolves instantly with 0 AI calls
   if (localEntry && localEntry.translation) {
+    recordClientCacheMetric({ tag: "lexicon_hit", cacheHit: true, pageNumber: validPage || 0 });
     return localEntry;
+  }
+  if (!forceDeepAi && validPage && !state.preparedBook) {
+    recordClientCacheMetric({ tag: "cache_miss", cacheHit: false, pageNumber: validPage });
   }
 
   const hasGemini = Boolean(state.geminiApiKey || state.geminiConfigured);
@@ -6596,6 +6678,19 @@ function renderLookupEntry(entry, contextInfo = {}) {
   els.lookupRecognitionConfidence.textContent = formatOcrConfidence(contextInfo.ocrConfidence);
   els.lookupCorrectionInput.value = contextInfo.preparedWordId ? contextInfo.word : normalizedEntry.word;
   els.applyCorrectionButton.disabled = true;
+  if (els.rereadLookupWordButton) {
+    const canManualReread = Boolean(
+      !state.preparedBook
+      && contextInfo.pageNumber
+      && contextInfo.bboxRatio
+      && (state.geminiApiKey || state.geminiConfigured || state.ocrEngine === "tesseract"),
+    );
+    els.rereadLookupWordButton.classList.toggle("is-hidden", !canManualReread);
+    els.rereadLookupWordButton.disabled = false;
+    els.rereadLookupWordButton.textContent = state.uiLang === "ar"
+      ? "إعادة قراءة بالذكاء"
+      : (state.uiLang === "ur" ? "AI سے دوبارہ پڑھیں" : "Re-read with AI");
+  }
   els.lookupLoading.classList.add("is-hidden");
   els.lookupError.classList.add("is-hidden");
   els.lookupRetryButton.classList.add("is-hidden");
@@ -7378,6 +7473,7 @@ els.lookupCorrectionInput.addEventListener("keydown", (event) => {
   }
 });
 els.applyCorrectionButton.addEventListener("click", applyLookupCorrection);
+els.rereadLookupWordButton?.addEventListener("click", manualRereadCurrentLookupWord);
 
 els.lookupProviderSelect.addEventListener("change", () => {
   state.lookupProvider = els.lookupProviderSelect.value;
@@ -7561,6 +7657,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     if (!els.mediaElement.paused) updateCaption();
     void saveCurrentReadingProgress();
+    flushClientTelemetry({ useBeacon: true });
   }
 });
 

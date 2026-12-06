@@ -15,6 +15,7 @@ import ssl
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -156,6 +157,10 @@ class GeminiGenerateRequest(BaseModel):
     contents: list[dict[str, Any]] = Field(default_factory=list)
     messages: list[dict[str, Any]] | None = None
     generation_config: dict[str, Any] = Field(default_factory=dict)
+
+
+class ClientTelemetryBatchRequest(BaseModel):
+    events: list[dict[str, Any]] = Field(default_factory=list)
 
 
 _sessions: dict[str, PdfSession] = {}
@@ -840,6 +845,34 @@ def _extract_openai_text(response: dict[str, Any]) -> str:
     return ""
 
 
+def _parse_ai_tag(raw_tag: str, page_hint: int = 0) -> tuple[str, int]:
+    t = str(raw_tag or "").strip().lower()
+    page_num = max(0, int(page_hint or 0))
+    m = re.match(r"^p(\d+)-(preload|fill|half1|half2|tashkil)$", t)
+    if m:
+        if page_num <= 0:
+            page_num = int(m.group(1))
+        kind = m.group(2)
+        if kind in {"half1", "half2"}:
+            kind = "preload"
+        return kind, page_num
+    if t in {"word", "preload", "fill", "sentence", "box", "handwriting", "tashkil", "reread"}:
+        return t, page_num
+    if "preload" in t:
+        return "preload", page_num
+    if "fill" in t:
+        return "fill", page_num
+    if "sentence" in t:
+        return "sentence", page_num
+    if "box" in t:
+        return "box", page_num
+    if "tashkil" in t:
+        return "tashkil", page_num
+    if "reread" in t:
+        return "reread", page_num
+    return (t or "other"), page_num
+
+
 def _call_openai_chat(
     *,
     api_key: str,
@@ -847,10 +880,16 @@ def _call_openai_chat(
     messages: list[dict[str, Any]],
     generation_config: dict[str, Any] | None = None,
     timeout: float = 90.0,
+    telemetry_tag: str = "",
+    book_hash: str = "",
+    book_title: str = "",
+    page_number: int = 0,
 ) -> dict[str, Any]:
+    t0 = time.perf_counter()
     cfg = generation_config or {}
     resolved_model = _resolve_openai_model(model)
     reasoning = _is_reasoning_model(resolved_model)
+    norm_tag, norm_page = _parse_ai_tag(telemetry_tag, page_number)
     payload: dict[str, Any] = {
         "model": resolved_model,
         "messages": messages,
@@ -882,20 +921,79 @@ def _call_openai_chat(
     with _AI_RESPONSE_CACHE_LOCK:
         cached = _AI_RESPONSE_CACHE.get(cache_key)
         if cached is not None:
+            page_ocr_service.record_telemetry_event(
+                event_type="ai",
+                tag=norm_tag,
+                model=str(cached.get("model") or resolved_model),
+                book_hash=book_hash,
+                book_title=book_title,
+                page_number=norm_page,
+                cost_usd=0.0,
+                latency_ms=int((time.perf_counter() - t0) * 1000),
+                cache_hit=True,
+                status="ok",
+            )
             return cached
 
-    response = _request_json(
-        OPENAI_CHAT_URL,
-        payload,
-        headers={"Authorization": f"Bearer {api_key}"},
-        timeout=timeout,
-    )
+    try:
+        response = _request_json(
+            OPENAI_CHAT_URL,
+            payload,
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=timeout,
+        )
+    except Exception:
+        page_ocr_service.record_telemetry_event(
+            event_type="ai",
+            tag=norm_tag,
+            model=resolved_model,
+            book_hash=book_hash,
+            book_title=book_title,
+            page_number=norm_page,
+            cost_usd=0.0,
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            cache_hit=False,
+            status="error",
+        )
+        raise
+
+    latency_ms = int((time.perf_counter() - t0) * 1000)
     text = _extract_openai_text(response)
+    usage = response.get("usage") if isinstance(response.get("usage"), dict) else {}
+    in_tokens = int(usage.get("prompt_tokens") or 0)
+    out_tokens = int(usage.get("completion_tokens") or 0)
+    prompt_details = usage.get("prompt_tokens_details") if isinstance(usage.get("prompt_tokens_details"), dict) else {}
+    cached_tokens = int(prompt_details.get("cached_tokens") or 0)
+    used_model = str(response.get("model") or payload["model"])
+    cost_usd = page_ocr_service.estimate_ai_cost_usd(used_model, in_tokens, cached_tokens, out_tokens)
+    page_ocr_service.record_telemetry_event(
+        event_type="ai",
+        tag=norm_tag,
+        model=used_model,
+        book_hash=book_hash,
+        book_title=book_title,
+        page_number=norm_page,
+        input_tokens=in_tokens,
+        cached_tokens=cached_tokens,
+        output_tokens=out_tokens,
+        cost_usd=cost_usd,
+        latency_ms=latency_ms,
+        cache_hit=False,
+        status="ok",
+    )
+
     result = {
         "candidates": [{"content": {"parts": [{"text": text}]}}],
         "choices": response.get("choices", []),
-        "model": response.get("model", payload["model"]),
+        "model": used_model,
         "text": text,
+        "usage": {
+            "promptTokens": in_tokens,
+            "cachedTokens": cached_tokens,
+            "completionTokens": out_tokens,
+            "costUsd": cost_usd,
+            "latencyMs": latency_ms,
+        },
     }
     if text:
         with _AI_RESPONSE_CACHE_LOCK:
@@ -927,6 +1025,7 @@ def _recognize_with_openai(image_png: bytes, api_key: str, model: str) -> tuple[
         messages=messages,
         generation_config={"temperature": 1, "maxOutputTokens": 96},
         timeout=25.0,
+        telemetry_tag="reread",
     )
     raw = result.get("text", "").strip()
     return _clean_recognized_arabic(raw), raw
@@ -978,7 +1077,12 @@ async def get_config() -> JSONResponse:
 @app.post("/api/openai/generate")
 @app.post("/api/ai/generate")
 @app.post("/api/gemini/generate")
-async def gemini_generate(request: GeminiGenerateRequest) -> JSONResponse:
+async def gemini_generate(
+    request: GeminiGenerateRequest,
+    tag: str = "",
+    book_hash: str = "",
+    page: int = 0,
+) -> JSONResponse:
     api_key = (request.api_key or OPENAI_API_KEY).strip()
     if not api_key:
         raise HTTPException(
@@ -1000,6 +1104,9 @@ async def gemini_generate(request: GeminiGenerateRequest) -> JSONResponse:
             messages=messages,
             generation_config=request.generation_config or {},
             timeout=180.0,
+            telemetry_tag=tag,
+            book_hash=book_hash,
+            page_number=page,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"OpenAI request failed: {exc}") from exc
@@ -1576,6 +1683,47 @@ async def admin_cache_delete_page(
 async def admin_cache_delete_pdf(pdf_hash: str) -> JSONResponse:
     deleted = await asyncio.to_thread(page_ocr_service.delete_cached_pdf, pdf_hash)
     return JSONResponse({"ok": True, "deleted": deleted}, headers={"Cache-Control": "no-store"})
+
+@app.get("/api/admin/analytics")
+async def admin_analytics(days: int = 30) -> JSONResponse:
+    with _sessions_lock:
+        session_meta = {
+            s.pdf_hash: {
+                "filename": s.filename,
+                "title": s.title,
+                "pageCount": len(s.page_sizes),
+            }
+            for s in _sessions.values()
+        }
+    with _AI_RESPONSE_CACHE_LOCK:
+        ai_mem_count = len(_AI_RESPONSE_CACHE)
+    with _ocr_cache_lock:
+        tap_ocr_mem_count = len(_ocr_cache)
+
+    safe_days = 0 if int(days) <= 0 else min(365, max(1, int(days)))
+    data = await asyncio.to_thread(
+        page_ocr_service.get_analytics_summary,
+        days=safe_days,
+        session_meta=session_meta,
+    )
+    data["memoryCaches"] = {
+        "aiResponses": ai_mem_count,
+        "tapOcrCrops": tap_ocr_mem_count,
+    }
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/admin/telemetry/client")
+async def record_client_telemetry(request: ClientTelemetryBatchRequest) -> JSONResponse:
+    saved = await asyncio.to_thread(page_ocr_service.record_telemetry_batch, request.events)
+    return JSONResponse({"ok": True, "recorded": saved}, headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/admin/analytics")
+async def admin_clear_analytics() -> JSONResponse:
+    deleted = await asyncio.to_thread(page_ocr_service.clear_telemetry)
+    return JSONResponse({"ok": True, "deleted": deleted}, headers={"Cache-Control": "no-store"})
+
 
 
 # Static files are optional. Tauri and Capacitor normally serve the frontend themselves.

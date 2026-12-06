@@ -641,6 +641,7 @@ export async function recognizeArabicWordWithGemini({ imageBase64, apiKey, model
     temperature: 1,
     maxOutputTokens: 96,
     jsonMode: false,
+    requestTag: "reread",
     signal,
   });
   const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```(?:arabic)?/gi, "").trim();
@@ -758,6 +759,7 @@ Return ONLY valid JSON with these keys:
     temperature: 1,
     maxOutputTokens: 700,
     jsonMode: true,
+    requestTag: "box",
     signal,
   });
   const parsed = parseJsonText(text);
@@ -802,6 +804,7 @@ Return ONLY valid JSON:
     temperature: 1,
     maxOutputTokens: 500,
     jsonMode: true,
+    requestTag: "handwriting",
     signal,
   });
   const parsed = parseJsonText(raw);
@@ -846,6 +849,7 @@ Keep keyWords to at most 6 useful vocabulary items.`;
     temperature: 1,
     maxOutputTokens: 850,
     jsonMode: true,
+    requestTag: "sentence",
     signal,
   });
   const parsed = parseJsonText(raw);
@@ -1017,6 +1021,7 @@ ${JSON.stringify(batch)}`;
       temperature: 1,
       maxOutputTokens: 3200,
       jsonMode: true,
+      requestTag: "tashkil",
       signal,
     });
 

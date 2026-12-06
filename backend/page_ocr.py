@@ -5,10 +5,12 @@ from html.parser import HTMLParser
 import importlib.util
 import io
 import json
+import math
 import os
 import re
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -150,6 +152,33 @@ class PageOcrService:
                     page_count INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS telemetry_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    day_key TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    tag TEXT NOT NULL DEFAULT '',
+                    model TEXT NOT NULL DEFAULT '',
+                    book_hash TEXT NOT NULL DEFAULT '',
+                    book_title TEXT NOT NULL DEFAULT '',
+                    page_number INTEGER NOT NULL DEFAULT 0,
+                    input_tokens INTEGER NOT NULL DEFAULT 0,
+                    cached_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens INTEGER NOT NULL DEFAULT 0,
+                    cost_usd REAL NOT NULL DEFAULT 0.0,
+                    latency_ms INTEGER NOT NULL DEFAULT 0,
+                    cache_hit INTEGER NOT NULL DEFAULT 0,
+                    word_count INTEGER NOT NULL DEFAULT 0,
+                    avg_confidence REAL NOT NULL DEFAULT 0.0,
+                    deskew_angle REAL NOT NULL DEFAULT 0.0,
+                    status TEXT NOT NULL DEFAULT 'ok'
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_telemetry_day_type
+                    ON telemetry_events(day_key, event_type);
+                CREATE INDEX IF NOT EXISTS idx_telemetry_created
+                    ON telemetry_events(created_at DESC);
                 """
             )
 
@@ -667,6 +696,559 @@ class PageOcrService:
             connection.execute("DELETE FROM pdf_cache_meta WHERE pdf_hash = ?", (clean_hash,))
             return int(cur.rowcount or 0)
 
+    @staticmethod
+    def estimate_ai_cost_usd(
+        model: str,
+        input_tokens: int,
+        cached_tokens: int,
+        output_tokens: int,
+    ) -> float:
+        """Compute exact USD cost from token counts using current OpenAI per-1M pricing."""
+        m = str(model or "gpt-4.1-mini").strip().lower()
+        # (uncached_input_per_1m, cached_input_per_1m, output_per_1m)
+        if "4.1-nano" in m:
+            in_r, cache_r, out_r = 0.10, 0.025, 0.40
+        elif "4.1-mini" in m:
+            in_r, cache_r, out_r = 0.40, 0.10, 1.60
+        elif "gpt-4.1" in m:
+            in_r, cache_r, out_r = 2.00, 0.50, 8.00
+        elif "4o-mini" in m:
+            in_r, cache_r, out_r = 0.15, 0.075, 0.60
+        elif "gpt-4o" in m:
+            in_r, cache_r, out_r = 2.50, 1.25, 10.00
+        elif "gpt-5-nano" in m:
+            in_r, cache_r, out_r = 0.05, 0.005, 0.40
+        elif "gpt-5-mini" in m:
+            in_r, cache_r, out_r = 0.25, 0.025, 2.00
+        elif "gpt-5" in m:
+            in_r, cache_r, out_r = 1.25, 0.125, 10.00
+        else:
+            in_r, cache_r, out_r = 0.40, 0.10, 1.60
+
+        in_t = max(0, int(input_tokens or 0))
+        cached_t = min(in_t, max(0, int(cached_tokens or 0)))
+        uncached_t = max(0, in_t - cached_t)
+        out_t = max(0, int(output_tokens or 0))
+        cost = (uncached_t * in_r + cached_t * cache_r + out_t * out_r) / 1_000_000.0
+        return round(cost, 8)
+
+    @staticmethod
+    def _percentile(sorted_vals: list[float | int], p: float) -> float:
+        if not sorted_vals:
+            return 0.0
+        n = len(sorted_vals)
+        if n == 1:
+            return float(sorted_vals[0])
+        pos = max(0.0, min(float(n - 1), (p / 100.0) * (n - 1)))
+        lo = int(math.floor(pos))
+        hi = min(n - 1, lo + 1)
+        frac = pos - lo
+        return float(sorted_vals[lo]) * (1.0 - frac) + float(sorted_vals[hi]) * frac
+
+    def record_telemetry_event(
+        self,
+        *,
+        event_type: str,
+        tag: str = "",
+        model: str = "",
+        book_hash: str = "",
+        book_title: str = "",
+        page_number: int = 0,
+        input_tokens: int = 0,
+        cached_tokens: int = 0,
+        output_tokens: int = 0,
+        cost_usd: float | None = None,
+        latency_ms: int = 0,
+        cache_hit: bool = False,
+        word_count: int = 0,
+        avg_confidence: float = 0.0,
+        deskew_angle: float = 0.0,
+        status: str = "ok",
+    ) -> None:
+        now = self._utc_timestamp()
+        day_key = now[:10]
+        if cost_usd is None and event_type == "ai" and not cache_hit:
+            cost_usd = self.estimate_ai_cost_usd(model, input_tokens, cached_tokens, output_tokens)
+        safe_cost = max(0.0, float(cost_usd or 0.0))
+        try:
+            with self._db_lock, self._connect() as connection:
+                connection.execute(
+                    """
+                    INSERT INTO telemetry_events (
+                        created_at, day_key, event_type, tag, model,
+                        book_hash, book_title, page_number,
+                        input_tokens, cached_tokens, output_tokens, cost_usd,
+                        latency_ms, cache_hit, word_count, avg_confidence, deskew_angle, status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        now,
+                        day_key,
+                        str(event_type or "ai")[:32],
+                        str(tag or "")[:64],
+                        str(model or "")[:64],
+                        str(book_hash or "")[:128],
+                        str(book_title or "")[:200],
+                        max(0, int(page_number or 0)),
+                        max(0, int(input_tokens or 0)),
+                        max(0, int(cached_tokens or 0)),
+                        max(0, int(output_tokens or 0)),
+                        safe_cost,
+                        max(0, int(latency_ms or 0)),
+                        1 if cache_hit else 0,
+                        max(0, int(word_count or 0)),
+                        round(max(0.0, min(1.0, float(avg_confidence or 0.0))), 4),
+                        round(float(deskew_angle or 0.0), 2),
+                        str(status or "ok")[:32],
+                    ),
+                )
+        except Exception:
+            pass
+
+    def record_telemetry_batch(self, events: list[dict[str, Any]]) -> int:
+        if not events:
+            return 0
+        now = self._utc_timestamp()
+        day_key = now[:10]
+        rows_to_insert: list[tuple[Any, ...]] = []
+        for ev in events[:200]:
+            if not isinstance(ev, dict):
+                continue
+            ev_type = str(ev.get("eventType") or ev.get("event_type") or "cache")[:32]
+            rows_to_insert.append(
+                (
+                    now,
+                    day_key,
+                    ev_type,
+                    str(ev.get("tag") or "")[:64],
+                    str(ev.get("model") or "")[:64],
+                    str(ev.get("bookHash") or ev.get("book_hash") or "")[:128],
+                    str(ev.get("bookTitle") or ev.get("book_title") or "")[:200],
+                    max(0, int(ev.get("pageNumber") or ev.get("page_number") or 0)),
+                    max(0, int(ev.get("inputTokens") or 0)),
+                    max(0, int(ev.get("cachedTokens") or 0)),
+                    max(0, int(ev.get("outputTokens") or 0)),
+                    max(0.0, float(ev.get("costUsd") or 0.0)),
+                    max(0, int(ev.get("latencyMs") or ev.get("latency_ms") or 0)),
+                    1 if ev.get("cacheHit") or ev.get("cache_hit") else 0,
+                    max(0, int(ev.get("wordCount") or 0)),
+                    round(max(0.0, min(1.0, float(ev.get("avgConfidence") or 0.0))), 4),
+                    round(float(ev.get("deskewAngle") or 0.0), 2),
+                    str(ev.get("status") or "ok")[:32],
+                )
+            )
+        if not rows_to_insert:
+            return 0
+        with self._db_lock, self._connect() as connection:
+            connection.executemany(
+                """
+                INSERT INTO telemetry_events (
+                    created_at, day_key, event_type, tag, model,
+                    book_hash, book_title, page_number,
+                    input_tokens, cached_tokens, output_tokens, cost_usd,
+                    latency_ms, cache_hit, word_count, avg_confidence, deskew_angle, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows_to_insert,
+            )
+        return len(rows_to_insert)
+
+    def clear_telemetry(self) -> int:
+        with self._db_lock, self._connect() as connection:
+            cur = connection.execute("DELETE FROM telemetry_events")
+            return int(cur.rowcount or 0)
+
+    def get_analytics_summary(
+        self,
+        *,
+        days: int = 30,
+        session_meta: dict[str, dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Aggregate token spend, latency percentiles, cache ROI, and SQLite storage health."""
+        from datetime import timedelta
+
+        now_dt = datetime.now(timezone.utc)
+        today_key = now_dt.strftime("%Y-%m-%d")
+        safe_days = int(days or 0)
+        cutoff_day = ""
+        if safe_days > 0:
+            cutoff_day = (now_dt - timedelta(days=max(0, safe_days - 1))).strftime("%Y-%m-%d")
+
+        with self._db_lock, self._connect() as connection:
+            if cutoff_day:
+                ev_rows = connection.execute(
+                    """
+                    SELECT *
+                    FROM telemetry_events
+                    WHERE day_key >= ?
+                    ORDER BY created_at DESC
+                    """,
+                    (cutoff_day,),
+                ).fetchall()
+            else:
+                ev_rows = connection.execute(
+                    "SELECT * FROM telemetry_events ORDER BY created_at DESC"
+                ).fetchall()
+
+            meta_rows = connection.execute(
+                "SELECT pdf_hash, filename, title, page_count FROM pdf_cache_meta"
+            ).fetchall()
+            cache_rows = connection.execute(
+                """
+                SELECT pdf_hash, page_number, provider, LENGTH(payload_json) AS payload_bytes, payload_json, created_at
+                FROM page_ocr_cache
+                ORDER BY created_at DESC
+                """
+            ).fetchall()
+
+        meta_map: dict[str, dict[str, Any]] = {}
+        for r in meta_rows:
+            meta_map[str(r["pdf_hash"])] = {
+                "filename": str(r["filename"] or ""),
+                "title": str(r["title"] or ""),
+                "pageCount": int(r["page_count"] or 0),
+            }
+        if session_meta:
+            for p_hash, info in session_meta.items():
+                m = meta_map.setdefault(p_hash, {"filename": "", "title": "", "pageCount": 0})
+                if not m["filename"] and info.get("filename"):
+                    m["filename"] = str(info["filename"])
+                if not m["title"] and info.get("title"):
+                    m["title"] = str(info["title"])
+                if not m["pageCount"] and info.get("pageCount"):
+                    m["pageCount"] = int(info["pageCount"])
+
+        # 1. Aggregate telemetry events
+        total_cost_usd = 0.0
+        today_cost_usd = 0.0
+        total_in = 0
+        total_cached_in = 0
+        total_out = 0
+        ai_live_calls = 0
+        ai_ram_hits = 0
+        ai_errors = 0
+        ocr_live_scans = 0
+        ocr_cache_hits = 0
+        client_cache_hits = 0
+        client_cache_misses = 0
+
+        daily_map: dict[str, dict[str, Any]] = {}
+        if safe_days > 0 and safe_days <= 90:
+            for d_off in range(safe_days - 1, -1, -1):
+                dk = (now_dt - timedelta(days=d_off)).strftime("%Y-%m-%d")
+                daily_map[dk] = {
+                    "day": dk,
+                    "preloadUsd": 0.0,
+                    "wordUsd": 0.0,
+                    "otherUsd": 0.0,
+                    "totalUsd": 0.0,
+                    "inputTokens": 0,
+                    "cachedTokens": 0,
+                    "outputTokens": 0,
+                    "aiCalls": 0,
+                    "ocrScans": 0,
+                    "cacheHits": 0,
+                    "cacheMisses": 0,
+                }
+
+        def ensure_day(dk: str) -> dict[str, Any]:
+            if dk not in daily_map:
+                daily_map[dk] = {
+                    "day": dk,
+                    "preloadUsd": 0.0,
+                    "wordUsd": 0.0,
+                    "otherUsd": 0.0,
+                    "totalUsd": 0.0,
+                    "inputTokens": 0,
+                    "cachedTokens": 0,
+                    "outputTokens": 0,
+                    "aiCalls": 0,
+                    "ocrScans": 0,
+                    "cacheHits": 0,
+                    "cacheMisses": 0,
+                }
+            return daily_map[dk]
+
+        by_feature: dict[str, dict[str, Any]] = {}
+        latencies: dict[str, list[int]] = {}
+        spend_by_book: dict[str, dict[str, Any]] = {}
+        recent_events: list[dict[str, Any]] = []
+
+        for r in ev_rows:
+            ev_type = str(r["event_type"])
+            tag = str(r["tag"] or "other")
+            day_k = str(r["day_key"])
+            d_bucket = ensure_day(day_k)
+            is_hit = bool(r["cache_hit"])
+            lat = int(r["latency_ms"] or 0)
+            in_t = int(r["input_tokens"] or 0)
+            c_t = int(r["cached_tokens"] or 0)
+            out_t = int(r["output_tokens"] or 0)
+            cost = float(r["cost_usd"] or 0.0)
+            b_hash = str(r["book_hash"] or "")
+            b_title = str(r["book_title"] or "")
+            st = str(r["status"] or "ok")
+
+            if ev_type == "ai":
+                if st != "ok":
+                    ai_errors += 1
+                elif is_hit:
+                    ai_ram_hits += 1
+                else:
+                    ai_live_calls += 1
+                    total_cost_usd += cost
+                    if day_k == today_key:
+                        today_cost_usd += cost
+                    total_in += in_t
+                    total_cached_in += c_t
+                    total_out += out_t
+
+                    d_bucket["totalUsd"] += cost
+                    d_bucket["inputTokens"] += in_t
+                    d_bucket["cachedTokens"] += c_t
+                    d_bucket["outputTokens"] += out_t
+                    d_bucket["aiCalls"] += 1
+                    if tag in {"preload", "fill"}:
+                        d_bucket["preloadUsd"] += cost
+                    elif tag == "word":
+                        d_bucket["wordUsd"] += cost
+                    else:
+                        d_bucket["otherUsd"] += cost
+
+                    feat = by_feature.setdefault(
+                        tag,
+                        {
+                            "tag": tag,
+                            "calls": 0,
+                            "inputTokens": 0,
+                            "cachedTokens": 0,
+                            "outputTokens": 0,
+                            "costUsd": 0.0,
+                            "_lats": [],
+                        },
+                    )
+                    feat["calls"] += 1
+                    feat["inputTokens"] += in_t
+                    feat["cachedTokens"] += c_t
+                    feat["outputTokens"] += out_t
+                    feat["costUsd"] += cost
+                    if lat > 0:
+                        feat["_lats"].append(lat)
+                        latencies.setdefault(f"ai:{tag}", []).append(lat)
+
+                    book_k = b_hash or b_title
+                    if book_k:
+                        sb = spend_by_book.setdefault(book_k, {"costUsd": 0.0, "aiCalls": 0, "tokens": 0})
+                        sb["costUsd"] += cost
+                        sb["aiCalls"] += 1
+                        sb["tokens"] += in_t + out_t
+
+            elif ev_type == "ocr":
+                if is_hit:
+                    ocr_cache_hits += 1
+                else:
+                    ocr_live_scans += 1
+                    d_bucket["ocrScans"] += 1
+                    if lat > 0:
+                        latencies.setdefault(f"ocr:{tag}", []).append(lat)
+
+            elif ev_type == "cache":
+                if is_hit:
+                    client_cache_hits += 1
+                    d_bucket["cacheHits"] += 1
+                else:
+                    client_cache_misses += 1
+                    d_bucket["cacheMisses"] += 1
+
+            if ev_type in {"ai", "ocr"} and len(recent_events) < 60:
+                recent_events.append(
+                    {
+                        "id": int(r["id"]),
+                        "createdAt": str(r["created_at"]),
+                        "eventType": ev_type,
+                        "tag": tag,
+                        "model": str(r["model"] or ""),
+                        "bookTitle": b_title or (meta_map.get(b_hash, {}).get("title") or meta_map.get(b_hash, {}).get("filename") or ""),
+                        "pageNumber": int(r["page_number"] or 0),
+                        "inputTokens": in_t,
+                        "cachedTokens": c_t,
+                        "outputTokens": out_t,
+                        "costUsd": round(cost, 6),
+                        "latencyMs": lat,
+                        "cacheHit": is_hit,
+                        "wordCount": int(r["word_count"] or 0),
+                        "avgConfidence": float(r["avg_confidence"] or 0.0),
+                        "deskewAngle": float(r["deskew_angle"] or 0.0),
+                        "status": st,
+                    }
+                )
+
+        # 2. Aggregate SQLite Storage, OCR Confidence & Deskew stats across all cached pages
+        books_storage: dict[str, dict[str, Any]] = {}
+        total_sqlite_payload_bytes = 0
+        all_page_confs: list[float] = []
+        deskewed_pages_count = 0
+        total_ocr_cached_pages = 0
+
+        for row in cache_rows:
+            total_ocr_cached_pages += 1
+            p_hash = str(row["pdf_hash"])
+            p_bytes = int(row["payload_bytes"] or 0)
+            total_sqlite_payload_bytes += p_bytes
+            meta = meta_map.get(p_hash, {})
+            title = meta.get("title") or (meta.get("filename") or "").removesuffix(".pdf") or f"PDF #{p_hash[:10]}"
+
+            b_stat = books_storage.setdefault(
+                p_hash,
+                {
+                    "pdfHash": p_hash,
+                    "title": title,
+                    "filename": meta.get("filename") or "",
+                    "pagesCached": 0,
+                    "totalWords": 0,
+                    "sqliteBytes": 0,
+                    "deskewedPages": 0,
+                    "_confSum": 0.0,
+                    "_confCnt": 0,
+                    "aiCostUsd": round(spend_by_book.get(p_hash, {}).get("costUsd", 0.0), 6),
+                    "aiCalls": int(spend_by_book.get(p_hash, {}).get("aiCalls", 0)),
+                },
+            )
+            b_stat["pagesCached"] += 1
+            b_stat["sqliteBytes"] += p_bytes
+
+            try:
+                pl = json.loads(str(row["payload_json"]))
+                words = pl.get("words") if isinstance(pl, dict) else None
+                if isinstance(words, list):
+                    b_stat["totalWords"] += len(words)
+                    confs = [float(w.get("confidence", 0.0) or 0.0) for w in words if float(w.get("confidence", 0.0) or 0.0) > 0]
+                    if confs:
+                        avg_c = sum(confs) / len(confs)
+                        b_stat["_confSum"] += avg_c
+                        b_stat["_confCnt"] += 1
+                        all_page_confs.append(avg_c)
+                qual = pl.get("quality") if isinstance(pl, dict) else None
+                if isinstance(qual, dict) and qual.get("deskewApplied"):
+                    deskewed_pages_count += 1
+                    b_stat["deskewedPages"] += 1
+            except Exception:
+                pass
+
+        storage_by_book = []
+        for b in books_storage.values():
+            cnt = b.pop("_confCnt")
+            csum = b.pop("_confSum")
+            b["avgConfidence"] = round(csum / cnt, 4) if cnt > 0 else 0.0
+            storage_by_book.append(b)
+        storage_by_book.sort(key=lambda x: x["sqliteBytes"], reverse=True)
+
+        # 3. Format feature breakdown & latency percentiles
+        feature_breakdown = []
+        for feat in by_feature.values():
+            ls = sorted(feat.pop("_lats"))
+            feat["costUsd"] = round(feat["costUsd"], 6)
+            feat["p50Ms"] = int(round(self._percentile(ls, 50)))
+            feat["p95Ms"] = int(round(self._percentile(ls, 95)))
+            feat["avgMs"] = int(round(sum(ls) / len(ls))) if ls else 0
+            feature_breakdown.append(feat)
+        feature_breakdown.sort(key=lambda x: x["costUsd"], reverse=True)
+
+        latency_benchmarks = []
+        label_map = {
+            "ai:word": "Single-Word AI Lookup",
+            "ai:preload": "Full-Page Preload AI",
+            "ai:fill": "Partial-Page Backfill AI",
+            "ai:sentence": "Sentence Analysis AI",
+            "ai:box": "Box Explanation AI",
+            "ai:tashkil": "Page Tashkil AI",
+            "ai:reread": "Manual Word Re-read AI",
+            "ai:handwriting": "Handwriting Lasso AI",
+            "ocr:surya": "Surya Local OCR (Page)",
+            "ocr:google_vision": "Google Cloud Vision OCR",
+            "ocr:google_document_ai": "Document AI OCR",
+        }
+        for key, ls_raw in sorted(latencies.items()):
+            ls = sorted(ls_raw)
+            if not ls:
+                continue
+            latency_benchmarks.append(
+                {
+                    "key": key,
+                    "label": label_map.get(key, key),
+                    "count": len(ls),
+                    "p50Ms": int(round(self._percentile(ls, 50))),
+                    "p95Ms": int(round(self._percentile(ls, 95))),
+                    "maxMs": int(ls[-1]),
+                }
+            )
+
+        # Daily series sorted chronologically
+        daily_series = sorted(daily_map.values(), key=lambda x: x["day"])
+        for row_d in daily_series:
+            row_d["preloadUsd"] = round(row_d["preloadUsd"], 6)
+            row_d["wordUsd"] = round(row_d["wordUsd"], 6)
+            row_d["otherUsd"] = round(row_d["otherUsd"], 6)
+            row_d["totalUsd"] = round(row_d["totalUsd"], 6)
+
+        # Estimate active days for 30-day burn projection
+        active_spend_days = sum(1 for r in daily_series if r["totalUsd"] > 0)
+        projected_30d_usd = (total_cost_usd / active_spend_days * 30.0) if active_spend_days > 0 else 0.0
+
+        # Estimate money saved by caching:
+        # - Cached input token discount (saved $0.30/1M vs uncached input on gpt-4.1-mini)
+        # - Client 0ms word cache hits + server AI RAM hits (each avoiding a ~$0.00088 single-word call)
+        avg_word_cost = 0.00088
+        word_feat = by_feature.get("word")
+        if word_feat and word_feat["calls"] >= 3 and word_feat["costUsd"] > 0:
+            avg_word_cost = word_feat["costUsd"] / word_feat["calls"]
+        cached_prompt_savings_usd = (total_cached_in * 0.30) / 1_000_000.0
+        hit_savings_usd = (client_cache_hits + ai_ram_hits) * avg_word_cost
+        total_client_lookups = client_cache_hits + client_cache_misses
+        cache_hit_rate = (client_cache_hits / total_client_lookups) if total_client_lookups > 0 else 0.0
+
+        db_bytes = 0
+        try:
+            if self.db_path.exists():
+                db_bytes = int(self.db_path.stat().st_size)
+        except OSError:
+            pass
+
+        return {
+            "ok": True,
+            "days": safe_days,
+            "todayKey": today_key,
+            "kpis": {
+                "totalCostUsd": round(total_cost_usd, 6),
+                "todayCostUsd": round(today_cost_usd, 6),
+                "projected30dUsd": round(projected_30d_usd, 4),
+                "totalInputTokens": total_in,
+                "totalCachedTokens": total_cached_in,
+                "totalOutputTokens": total_out,
+                "aiLiveCalls": ai_live_calls,
+                "aiRamHits": ai_ram_hits,
+                "aiErrors": ai_errors,
+                "ocrLiveScans": ocr_live_scans,
+                "ocrCacheHits": ocr_cache_hits,
+                "clientCacheHits": client_cache_hits,
+                "clientCacheMisses": client_cache_misses,
+                "cacheHitRate": round(cache_hit_rate, 4),
+                "estimatedSavedUsd": round(hit_savings_usd + cached_prompt_savings_usd, 6),
+                "avgWordCostUsd": round(avg_word_cost, 6),
+                "sqliteDbBytes": db_bytes,
+                "sqlitePayloadBytes": total_sqlite_payload_bytes,
+                "totalOcrCachedPages": total_ocr_cached_pages,
+                "deskewedPagesCount": deskewed_pages_count,
+                "overallAvgConfidence": round(sum(all_page_confs) / len(all_page_confs), 4) if all_page_confs else 0.0,
+            },
+            "dailySeries": daily_series,
+            "featureBreakdown": feature_breakdown,
+            "latencyBenchmarks": latency_benchmarks,
+            "storageByBook": storage_by_book,
+            "recentEvents": recent_events,
+        }
+
+
     def _increment_usage(self, provider: str) -> None:
         month = self._utc_month()
         now = self._utc_timestamp()
@@ -818,6 +1400,176 @@ class PageOcrService:
                 ),
             )
 
+    @classmethod
+    def _estimate_deskew_angle(cls, gray_arr: Any, max_angle: float = 6.0) -> tuple[float, float]:
+        """Estimate small page skew angle (degrees CCW to straighten) via horizontal projection variance."""
+        try:
+            import numpy as np
+            from PIL import Image
+        except Exception:
+            return 0.0, 1.0
+
+        h, w = gray_arr.shape[:2]
+        if h < 120 or w < 120:
+            return 0.0, 1.0
+
+        target_w = min(w, 320)
+        scale = target_w / float(w)
+        target_h = max(60, int(round(h * scale)))
+        pil_small = Image.fromarray(gray_arr).resize((target_w, target_h), Image.BILINEAR)
+        small = np.asarray(pil_small, dtype=np.float32)
+
+        # Crop outer 4% border so dark scanner borders do not bias horizontal projections
+        mx = max(4, int(target_w * 0.04))
+        my = max(4, int(target_h * 0.04))
+        inner = small[my:target_h - my, mx:target_w - mx]
+        if inner.size == 0:
+            return 0.0, 1.0
+
+        bg = float(np.percentile(inner, 90))
+        thresh = min(220.0, max(90.0, bg - 35.0))
+        ink = (inner < thresh).astype(np.uint8) * 255
+        ink_ratio = float(np.count_nonzero(ink)) / float(ink.size)
+        if ink_ratio < 0.002 or ink_ratio > 0.60:
+            return 0.0, 1.0
+
+        ink_img = Image.fromarray(ink, mode="L")
+
+        def score_angle(deg: float, fine: bool = False) -> float:
+            if abs(deg) < 1e-6:
+                arr = ink
+            else:
+                rot = ink_img.rotate(
+                    deg,
+                    resample=Image.BILINEAR if fine else Image.NEAREST,
+                    expand=False,
+                    fillcolor=0,
+                )
+                arr = np.asarray(rot)
+            row_sums = arr.sum(axis=1, dtype=np.float32)
+            return float(np.var(row_sums))
+
+        zero_score = score_angle(0.0, fine=True)
+        if zero_score <= 1e-6:
+            return 0.0, 1.0
+
+        best_angle = 0.0
+        best_score = zero_score
+        steps = int(round(max_angle * 2))
+        for k in range(-steps, steps + 1):
+            deg = k * 0.5
+            sc = score_angle(deg, fine=False)
+            if sc > best_score:
+                best_score = sc
+                best_angle = deg
+
+        coarse_best = best_angle
+        best_score = zero_score
+        best_angle = 0.0
+        for k in range(-5, 6):
+            deg = round(coarse_best + k * 0.1, 2)
+            if abs(deg) > max_angle:
+                continue
+            sc = score_angle(deg, fine=True)
+            if sc > best_score:
+                best_score = sc
+                best_angle = deg
+
+        gain = best_score / zero_score
+        if abs(best_angle) < 0.4 or gain < 1.03:
+            return 0.0, gain
+        return best_angle, gain
+
+    @classmethod
+    def _prepare_deskewed_image(
+        cls,
+        image_bytes: bytes,
+        image_width: int,
+        image_height: int,
+    ) -> tuple[bytes, int, int, float, float]:
+        """Auto-straighten tilted scanned pages before OCR; leaves straight pages untouched."""
+        try:
+            import numpy as np
+            from PIL import Image
+        except Exception:
+            return image_bytes, int(image_width), int(image_height), 0.0, 1.0
+
+        try:
+            with Image.open(io.BytesIO(image_bytes)) as opened:
+                rgb_img = opened.convert("RGB")
+                orig_w, orig_h = rgb_img.size
+                gray_arr = np.asarray(rgb_img.convert("L"), dtype=np.uint8)
+                angle_deg, gain = cls._estimate_deskew_angle(gray_arr)
+                if abs(angle_deg) < 0.4:
+                    return image_bytes, int(image_width or orig_w), int(image_height or orig_h), 0.0, gain
+
+                bg_lum = int(round(min(255.0, max(210.0, float(np.percentile(gray_arr, 90))))))
+                rotated = rgb_img.rotate(
+                    angle_deg,
+                    resample=Image.BICUBIC,
+                    expand=True,
+                    fillcolor=(bg_lum, bg_lum, bg_lum),
+                )
+                rot_w, rot_h = rotated.size
+                buf = io.BytesIO()
+                rotated.save(buf, format="PNG")
+                return buf.getvalue(), int(rot_w), int(rot_h), float(angle_deg), float(gain)
+        except Exception:
+            return image_bytes, int(image_width), int(image_height), 0.0, 1.0
+
+    @classmethod
+    def _unrotate_words_from_deskew(
+        cls,
+        words: list[dict[str, Any]],
+        *,
+        orig_width: int,
+        orig_height: int,
+        rot_width: int,
+        rot_height: int,
+        angle_deg: float,
+    ) -> list[dict[str, Any]]:
+        """Map normalized word polygons from deskewed image space back onto the original tilted page."""
+        if abs(angle_deg) < 1e-6 or orig_width <= 0 or orig_height <= 0 or rot_width <= 0 or rot_height <= 0:
+            return words
+
+        rad = math.radians(angle_deg)
+        c, s = math.cos(rad), math.sin(rad)
+        half_rw, half_rh = rot_width / 2.0, rot_height / 2.0
+        half_ow, half_oh = orig_width / 2.0, orig_height / 2.0
+
+        def map_pt(pt: dict[str, Any]) -> dict[str, float]:
+            x2 = float(pt.get("x", 0.0)) * rot_width
+            y2 = float(pt.get("y", 0.0)) * rot_height
+            dx2 = x2 - half_rw
+            dy2 = y2 - half_rh
+            dx1 = dx2 * c - dy2 * s
+            dy1 = dx2 * s + dy2 * c
+            nx = max(0.0, min(1.0, (dx1 + half_ow) / orig_width))
+            ny = max(0.0, min(1.0, (dy1 + half_oh) / orig_height))
+            return {"x": round(nx, 6), "y": round(ny, 6)}
+
+        mapped_words: list[dict[str, Any]] = []
+        for word in words:
+            item = dict(word)
+            poly = item.get("polygon") or []
+            if len(poly) < 3:
+                box = item.get("bboxRatio") or {}
+                x0 = float(box.get("x0", 0.0))
+                y0 = float(box.get("y0", 0.0))
+                x1 = float(box.get("x1", x0))
+                y1 = float(box.get("y1", y0))
+                poly = [
+                    {"x": x0, "y": y0},
+                    {"x": x1, "y": y0},
+                    {"x": x1, "y": y1},
+                    {"x": x0, "y": y1},
+                ]
+            mapped_poly = [map_pt(p) for p in poly]
+            item["polygon"] = mapped_poly
+            item["bboxRatio"] = cls._polygon_bbox(mapped_poly)
+            mapped_words.append(item)
+        return mapped_words
+
     def map_page(
         self,
         *,
@@ -834,6 +1586,7 @@ class PageOcrService:
         reuse_existing: bool = False,
         before_provider: Any | None = None,
     ) -> dict[str, Any]:
+        t_start = time.perf_counter()
         descriptor = self.provider_descriptor(provider)
         language_values = [value for value in self._language_key(language_hints).split(",") if value]
         language_key = self._language_key(language_values)
@@ -848,6 +1601,15 @@ class PageOcrService:
                 render_scale=safe_scale,
             )
             if cached is not None:
+                self.record_telemetry_event(
+                    event_type="ocr",
+                    tag=descriptor.key,
+                    book_hash=pdf_hash,
+                    page_number=page_number,
+                    latency_ms=int((time.perf_counter() - t_start) * 1000),
+                    cache_hit=True,
+                    word_count=int(cached.get("wordCount") or len(cached.get("words") or [])),
+                )
                 return cached
             if reuse_existing:
                 compatible = self._get_compatible_cached_page(
@@ -856,22 +1618,51 @@ class PageOcrService:
                     descriptor=descriptor, language_key=language_key,
                 )
                 if compatible is not None:
+                    self.record_telemetry_event(
+                        event_type="ocr",
+                        tag=descriptor.key,
+                        book_hash=pdf_hash,
+                        page_number=page_number,
+                        latency_ms=int((time.perf_counter() - t_start) * 1000),
+                        cache_hit=True,
+                        word_count=int(compatible.get("wordCount") or len(compatible.get("words") or [])),
+                    )
                     return compatible
 
         self._enforce_monthly_limit(descriptor.key)
         if before_provider is not None:
             before_provider()
+        ocr_bytes, ocr_width, ocr_height, deskew_angle, deskew_gain = self._prepare_deskewed_image(
+            image_bytes=image_bytes,
+            image_width=int(image_width),
+            image_height=int(image_height),
+        )
         provider_result = self._run_provider(
             descriptor=descriptor,
-            image_bytes=image_bytes,
-            image_width=image_width,
-            image_height=image_height,
+            image_bytes=ocr_bytes,
+            image_width=ocr_width,
+            image_height=ocr_height,
             language_hints=language_values,
         )
         words = provider_result.get("words") or []
         if merge_arabic_fragments:
             words = self._merge_arabic_fragments(words)
+        if abs(deskew_angle) > 1e-6:
+            words = self._unrotate_words_from_deskew(
+                words,
+                orig_width=int(image_width),
+                orig_height=int(image_height),
+                rot_width=ocr_width,
+                rot_height=ocr_height,
+                angle_deg=deskew_angle,
+            )
         words = [self._finalize_word(word, index) for index, word in enumerate(words) if str(word.get("text") or "").strip()]
+
+        quality_meta = dict(provider_result.get("quality") or {})
+        quality_meta["deskewAngle"] = round(float(deskew_angle), 2)
+        quality_meta["deskewApplied"] = bool(abs(deskew_angle) > 1e-6)
+        if abs(deskew_angle) > 1e-6:
+            quality_meta["deskewGain"] = round(float(deskew_gain), 3)
 
         payload = {
             "ok": True,
@@ -888,7 +1679,7 @@ class PageOcrService:
             "words": words,
             "wordCount": len(words),
             "createdAt": self._utc_timestamp(),
-            "quality": provider_result.get("quality") or {},
+            "quality": quality_meta,
         }
         if descriptor.key != "surya" or words:
             self._save_cached(
@@ -902,6 +1693,19 @@ class PageOcrService:
                 payload=payload,
             )
         self._increment_usage(descriptor.key)
+        word_confs = [float(w.get("confidence", 0.0) or 0.0) for w in words if float(w.get("confidence", 0.0) or 0.0) > 0]
+        avg_conf = (sum(word_confs) / len(word_confs)) if word_confs else 0.0
+        self.record_telemetry_event(
+            event_type="ocr",
+            tag=descriptor.key,
+            book_hash=pdf_hash,
+            page_number=page_number,
+            latency_ms=int((time.perf_counter() - t_start) * 1000),
+            cache_hit=False,
+            word_count=len(words),
+            avg_confidence=avg_conf,
+            deskew_angle=deskew_angle,
+        )
         payload["usage"] = self.usage()
         return payload
 
