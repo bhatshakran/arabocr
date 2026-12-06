@@ -17,8 +17,10 @@
         --accent-soft: rgba(36, 83, 65, 0.11);
         --blue: #2563eb;
         --blue-soft: rgba(37, 99, 235, 0.12);
-        --amber: #b45309;
-        --amber-soft: rgba(180, 83, 9, 0.12);
+        --amber: #d97706;
+        --amber-soft: rgba(217, 119, 6, 0.13);
+        --purple: #7c3aed;
+        --purple-soft: rgba(124, 58, 237, 0.12);
         --danger: #b91c1c;
         --danger-soft: rgba(185, 28, 28, 0.11);
         --shadow: 0 2px 10px rgba(18, 36, 30, 0.05);
@@ -36,8 +38,10 @@
         --accent-soft: rgba(74, 163, 126, 0.16);
         --blue: #60a5fa;
         --blue-soft: rgba(96, 165, 250, 0.15);
-        --amber: #fbbf24;
-        --amber-soft: rgba(251, 191, 36, 0.15);
+        --amber: #f59e0b;
+        --amber-soft: rgba(245, 158, 11, 0.16);
+        --purple: #a78bfa;
+        --purple-soft: rgba(167, 139, 250, 0.15);
         --danger: #f87171;
         --danger-soft: rgba(248, 113, 113, 0.16);
         --shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
@@ -366,8 +370,9 @@
         margin-right: 4px;
       }
       .dot-both { background: var(--accent); }
+      .dot-partial { background: var(--amber); }
       .dot-ocr { background: var(--blue); }
-      .dot-gloss { background: var(--amber); }
+      .dot-gloss { background: var(--purple); }
 
       .pages-grid {
         display: flex;
@@ -375,7 +380,7 @@
         gap: 7px;
       }
       .page-tile {
-        min-width: 72px;
+        min-width: 78px;
         padding: 6px 9px;
         border-radius: 9px;
         border: 1px solid var(--border);
@@ -387,17 +392,34 @@
         display: flex;
         flex-direction: column;
         gap: 2px;
+        transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
       }
       .page-tile:hover { border-color: var(--accent); }
       .page-tile.has-both { border-left: 4px solid var(--accent); }
+      .page-tile.has-partial { border-left: 4px solid var(--amber); }
       .page-tile.has-ocr { border-left: 4px solid var(--blue); }
-      .page-tile.has-gloss { border-left: 4px solid var(--amber); }
+      .page-tile.has-gloss { border-left: 4px solid var(--purple); }
       .page-tile.active {
-        background: var(--accent);
+        background: var(--accent-soft);
         border-color: var(--accent);
-        color: #fff;
+        box-shadow: 0 0 0 1px var(--accent);
       }
-      .page-tile.active small { color: rgba(255, 255, 255, 0.85); }
+      .page-tile.has-partial.active {
+        background: var(--amber-soft);
+        border-color: var(--amber);
+        box-shadow: 0 0 0 1px var(--amber);
+      }
+      .page-tile.has-ocr.active {
+        background: var(--blue-soft);
+        border-color: var(--blue);
+        box-shadow: 0 0 0 1px var(--blue);
+      }
+      .page-tile.has-gloss.active {
+        background: var(--purple-soft);
+        border-color: var(--purple);
+        box-shadow: 0 0 0 1px var(--purple);
+      }
+      .page-tile.active small { color: var(--text); opacity: 0.85; }
       .page-tile strong { font-size: 12.5px; }
       .page-tile small { font-size: 10.5px; color: var(--muted); }
 
@@ -532,11 +554,179 @@
         fill: rgba(74, 163, 126, 0.18);
         stroke: rgba(74, 163, 126, 0.78);
       }
+
+      .wm-poly.missing {
+        fill: rgba(180, 83, 9, 0.14);
+        stroke: rgba(217, 119, 6, 0.72);
+        stroke-dasharray: 3 2;
+      }
+      body.dark .wm-poly.missing {
+        fill: rgba(251, 191, 36, 0.13);
+        stroke: rgba(251, 191, 36, 0.68);
+      }
+      .wm-poly.punct {
+        fill: rgba(148, 163, 184, 0.08);
+        stroke: rgba(148, 163, 184, 0.35);
+        stroke-width: 0.9;
+      }
       .wm-poly:hover, .wm-poly.selected {
         fill: rgba(234, 88, 12, 0.35);
         stroke: #ea580c;
         stroke-width: 2.2;
+        stroke-dasharray: none;
       }
+      .status-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        vertical-align: middle;
+        margin-right: 6px;
+      }
+      .status-dot.hit { background: var(--accent); }
+      .status-dot.miss { background: var(--amber); }
+
+      /* Word Meaning Dialog */
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(10, 18, 15, 0.62);
+        backdrop-filter: blur(4px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+        z-index: 1000;
+      }
+      .modal-backdrop.open { display: flex; }
+      .meaning-modal {
+        width: 100%;
+        max-width: 620px;
+        max-height: 88vh;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.38);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .meaning-modal-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 18px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      .meaning-head-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .speak-btn {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--accent-soft);
+        color: var(--accent);
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+        font-size: 16px;
+        flex-shrink: 0;
+      }
+      .speak-btn:hover { filter: brightness(1.08); }
+      .meaning-title-wrap {
+        flex: 1 1 auto;
+        text-align: right;
+      }
+      .meaning-word-main {
+        margin: 0;
+        font-size: 28px;
+        line-height: 1.25;
+      }
+      .meaning-meta-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 6px;
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .meaning-close-btn {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 22px;
+        line-height: 1;
+        cursor: pointer;
+        padding: 4px 8px;
+        border-radius: 8px;
+      }
+      .meaning-close-btn:hover { background: var(--surface-2); color: var(--text); }
+      .meaning-modal-body {
+        padding: 14px 18px 18px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .def-box {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px 14px;
+      }
+      .def-box.highlight {
+        background: var(--accent-soft);
+        border-color: rgba(74, 163, 126, 0.25);
+      }
+      .def-box-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 6px;
+      }
+      .def-box h4 {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .def-box p {
+        margin: 0;
+        font-size: 14.5px;
+      }
+      .morph-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .morph-cell {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 7px 10px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      .morph-cell small { color: var(--muted); font-size: 11.5px; }
+      .morph-cell strong { font-size: 15px; }
+      .meaning-examples {
+        margin: 4px 0 0;
+        padding-left: 18px;
+      }
+      .meaning-examples li { margin-bottom: 4px; }
+
       .wm-inspect-bar {
         margin-top: 8px;
         padding: 8px 10px;
@@ -643,6 +833,23 @@
       </div>
     </div>
 
+
+    <div id="meaningBackdrop" class="modal-backdrop" aria-hidden="true">
+      <section class="meaning-modal" role="dialog" aria-modal="true" aria-labelledby="mdWordTitle">
+        <div class="meaning-modal-head">
+          <div class="meaning-head-left">
+            <button id="mdSpeakBtn" class="speak-btn" type="button" title="Pronounce word">🔊</button>
+          </div>
+          <div class="meaning-title-wrap">
+            <h2 id="mdWordTitle" class="meaning-word-main ar"></h2>
+            <div id="mdMetaRow" class="meaning-meta-row"></div>
+          </div>
+          <button id="mdCloseBtn" class="meaning-close-btn" type="button" aria-label="Close">×</button>
+        </div>
+        <div id="mdBody" class="meaning-modal-body"></div>
+      </section>
+    </div>
+
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script>
@@ -666,6 +873,7 @@
         selectedPage: null,
         selectedTab: "glossary", // "glossary" | "wordmap" | "extras" | "raw"
         pageDetailCache: new Map(),
+        pageCoverage: new Map(),
         globalQuery: "",
         serverSearchHits: null,
         serverSearchLoading: false,
@@ -730,6 +938,400 @@
       function isArabic(s) {
         return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(String(s || ""));
       }
+
+      const ARABIC_DIACRITICS_RE = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/gu;
+      function cleanWord(val) {
+        return String(val || "")
+          .normalize("NFC")
+          .trim()
+          .replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}'’\-]+$/gu, "")
+          .replace(/[’]/g, "'");
+      }
+      function normalizeWord(val) {
+        const clean = cleanWord(val)
+          .normalize("NFKC")
+          .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
+        if (!clean) return "";
+        if (isArabic(clean)) {
+          return clean
+            .replace(ARABIC_DIACRITICS_RE, "")
+            .replace(/[أإآٱ]/g, "ا")
+            .replace(/[ؤ]/g, "و")
+            .replace(/[ئىی]/g, "ي")
+            .replace(/[ک]/g, "ك")
+            .replace(/[ہھ]/g, "ه")
+            .toLocaleLowerCase("ar");
+        }
+        return clean.toLocaleLowerCase("en");
+      }
+      function arabicLooseKey(val) {
+        const norm = normalizeWord(val);
+        if (!norm) return "";
+        return norm.replace(/ة/g, "ه").replace(/[^\p{L}\p{N}]/gu, "").trim();
+      }
+
+      const STOPWORDS = {
+        "في": { v: "فِي", p: "particle", g: "حرف جر", m: "in, at, inside, regarding", t: "میں" },
+        "من": { v: "مِنْ", p: "particle", g: "حرف جر", m: "from, of, out of, than", t: "سے" },
+        "علي": { v: "عَلَى", p: "particle", g: "حرف جر", m: "on, upon, over, against", t: "پر" },
+        "الي": { v: "إِلَى", p: "particle", g: "حرف جر", m: "to, toward, until", t: "کی طرف، تک" },
+        "عن": { v: "عَنْ", p: "particle", g: "حرف جر", m: "about, from, off, concerning", t: "کے بارے میں، سے" },
+        "مع": { v: "مَعَ", p: "adverb", g: "ظرف مكان/زمان", m: "with, together with", t: "کے ساتھ" },
+        "بين": { v: "بَيْنَ", p: "adverb", g: "ظرف مكان/زمان", m: "between, among", t: "کے درمیان" },
+        "حتي": { v: "حَتَّى", p: "particle", g: "حرف غاية/جر", m: "until, up to, even", t: "یہاں تک کہ، تک" },
+        "منذ": { v: "مُنْذُ", p: "particle", g: "حرف جر/ظرف", m: "since, for (time)", t: "جب سے، سے" },
+        "قبل": { v: "قَبْلَ", p: "adverb", g: "ظرف زمان", m: "before, prior to", t: "سے پہلے" },
+        "بعد": { v: "بَعْدَ", p: "adverb", g: "ظرف زمان", m: "after, following", t: "کے بعد" },
+        "عند": { v: "عِنْدَ", p: "adverb", g: "ظرف مكان/زمان", m: "at, near, by, with", t: "کے پاس، پر" },
+        "حول": { v: "حَوْلَ", p: "adverb", g: "ظرف مكان", m: "around, about", t: "کے ارد گرد" },
+        "دون": { v: "دُونَ", p: "adverb", g: "ظرف", m: "without, beneath", t: "بغیر، سے کم" },
+        "تحت": { v: "تَحْتَ", p: "adverb", g: "ظرف مكان", m: "under, beneath, below", t: "کے نیچے" },
+        "فوق": { v: "فَوْقَ", p: "adverb", g: "ظرف مكان", m: "above, over", t: "کے اوپر" },
+        "امام": { v: "أَمَامَ", p: "adverb", g: "ظرف مكان", m: "in front of, before", t: "کے سامنے" },
+        "خلف": { v: "خَلْفَ", p: "adverb", g: "ظرف مكان", m: "behind, in back of", t: "کے پیچھے" },
+        "و": { v: "وَ", p: "particle", g: "حرف عطف", m: "and", t: "اور" },
+        "او": { v: "أَوْ", p: "particle", g: "حرف عطف", m: "or", t: "یا" },
+        "ثم": { v: "ثُمَّ", p: "particle", g: "حرف عطف", m: "then, afterwards", t: "پھر" },
+        "بل": { v: "بَلْ", p: "particle", g: "حرف إضراب", m: "rather, instead", t: "بلکہ" },
+        "لكن": { v: "لَكِنْ", p: "particle", g: "حرف استدراك", m: "but, however, yet", t: "لیکن، مگر" },
+        "لا": { v: "لَا", p: "particle", g: "حرف نفي/نهي", m: "no, not, do not", t: "نہیں، مت" },
+        "لم": { v: "لَمْ", p: "particle", g: "حرف جزم ونفي", m: "did not", t: "نہیں (ماضی)" },
+        "لن": { v: "لَنْ", p: "particle", g: "حرف نصب ونفي", m: "will not, never", t: "ہرگز نہیں" },
+        "ما": { v: "مَا", p: "particle", g: "حرف نفي / اسم موصول", m: "not; what, that which", t: "نہیں؛ جو، کیا" },
+        "قد": { v: "قَدْ", p: "particle", g: "حرف تحقيق/تقليل", m: "already, indeed; may, might", t: "بے شک، شاید" },
+        "هل": { v: "هَلْ", p: "particle", g: "حرف استفهام", m: "question particle", t: "کیا" },
+        "اذا": { v: "إِذَا", p: "particle", g: "أداة شرط", m: "when, if, whenever", t: "جب، اگر" },
+        "اذ": { v: "إِذْ", p: "particle", g: "ظرف زمان", m: "when, since", t: "جب، چونکہ" },
+        "لو": { v: "لَوْ", p: "particle", g: "حرف شرط", m: "if (counterfactual)", t: "اگر" },
+        "ان": { v: "أَنْ / إِنَّ", p: "particle", g: "حرف مصدري / توكيد", m: "that, to; indeed; if", t: "کہ، بے شک، اگر" },
+        "لان": { v: "لِأَنَّ", p: "particle", g: "حرف تعليل", m: "because, since", t: "کیونکہ" },
+        "هذا": { v: "هَذَا", p: "noun", g: "اسم إشارة للمفرد المذكر", m: "this (masc. sing.)", t: "یہ (مذکر)" },
+        "هذه": { v: "هَذِهِ", p: "noun", g: "اسم إشارة للمفردة المؤنثة", m: "this (fem. sing.)", t: "یہ (مؤنث)" },
+        "ذلك": { v: "ذَلِكَ", p: "noun", g: "اسم إشارة للبعيد المذكر", m: "that (masc. sing.)", t: "وہ (مذکر)" },
+        "تلك": { v: "تِلْكَ", p: "noun", g: "اسم إشارة للبعيد المؤنث", m: "that (fem. sing.)", t: "وہ (مؤنث)" },
+        "هؤلاء": { v: "هَؤُلَاءِ", p: "noun", g: "اسم إشارة للجمع", m: "these (plural)", t: "یہ سب" },
+        "هو": { v: "هُوَ", p: "noun", g: "ضمير منفصل للغائب", m: "he, it", t: "وہ (مذکر)" },
+        "هي": { v: "هِيَ", p: "noun", g: "ضمير منفصل للغائبة", m: "she, it", t: "وہ (مؤنث)" },
+        "هم": { v: "هُمْ", p: "noun", g: "ضمير منفصل للغائبين", m: "they (masc. pl.)", t: "وہ سب" },
+        "انا": { v: "أَنَا", p: "noun", g: "ضمير منفصل للمتكلم", m: "I", t: "میں" },
+        "نحن": { v: "نَحْنُ", p: "noun", g: "ضمير منفصل للمتكلمين", m: "we", t: "ہم" },
+        "انت": { v: "أَنْتَ / أَنْتِ", p: "noun", g: "ضمير منفصل للمخاطب", m: "you (singular)", t: "آپ، تم" },
+        "الذي": { v: "الَّذِي", p: "noun", g: "اسم موصول للمفرد المذكر", m: "who, which, that (masc.)", t: "جو (مذکر)" },
+        "التي": { v: "الَّتِي", p: "noun", g: "اسم موصول للمفردة المؤنثة", m: "who, which, that (fem.)", t: "جو (مؤنث)" },
+        "الذين": { v: "الَّذِينَ", p: "noun", g: "اسم موصول لجمع المذكر", m: "who, whom, those who", t: "جو لوگ" },
+        "كان": { v: "كَانَ", p: "verb", g: "فعل ماضٍ ناقص", m: "was, used to be, existed", t: "تھا" },
+        "كانت": { v: "كَانَتْ", p: "verb", g: "فعل ماضٍ ناقص", m: "she/it was", t: "تھی" },
+        "كانوا": { v: "كَانُوا", p: "verb", g: "فعل ماضٍ ناقص", m: "they were", t: "وہ تھے" },
+        "يكون": { v: "يَكُونُ", p: "verb", g: "فعل مضارع ناقص", m: "is, will be, becomes", t: "ہوتا ہے، ہوگا" },
+        "ليس": { v: "لَيْسَ", p: "verb", g: "فعل ماضٍ ناقص جامد", m: "is not", t: "نہیں ہے" },
+        "كل": { v: "كُلّ", p: "noun", g: "اسم يفيد الشمول", m: "every, each, all", t: "ہر، سب" },
+        "بعض": { v: "بَعْض", p: "noun", g: "اسم", m: "some, a part of", t: "کچھ، بعض" },
+        "غير": { v: "غَيْر", p: "noun", g: "اسم للاستثناء/النفي", m: "other than, without", t: "غیر، کے سوا" },
+        "ايضا": { v: "أَيْضًا", p: "adverb", g: "مفعول مطلق / ظرف", m: "also, too, as well", t: "بھی" },
+        "هنا": { v: "هُنَا", p: "adverb", g: "ظرف مكان", m: "here", t: "یہاں" },
+        "هناك": { v: "هُنَاكَ", p: "adverb", g: "ظرف مكان", m: "there; there is/are", t: "وہاں" },
+      };
+
+      function resolveCachedWordForFeed(rawWord, { item = null, pageNum = null, directEntry = null } = {}) {
+        const clean = cleanWord(rawWord);
+        const nk = normalizeWord(clean);
+        const lk = arabicLooseKey(clean);
+        const activeLang = localStorage.getItem("captionReader.translationLanguage") || "English";
+
+        if (directEntry && typeof directEntry === "object") {
+          return { found: true, source: directEntry._source || "Page Glossary Cache", targetLanguage: directEntry.targetLanguage || activeLang, entry: directEntry };
+        }
+
+        // 1. Check current page glossary bundle
+        const glossBundle = item && pageNum ? item.glossaryPages.get(Number(pageNum)) : null;
+        if (glossBundle?.words) {
+          let hit = (nk && glossBundle.words[nk]) || (lk && glossBundle.words[lk]) || null;
+          if (!hit && lk) {
+            for (const [k, v] of Object.entries(glossBundle.words)) {
+              if (arabicLooseKey(k) === lk || (v && arabicLooseKey(v.v || v.vocalizedForm || "") === lk)) {
+                hit = v;
+                break;
+              }
+            }
+          }
+          if (hit) {
+            return { found: true, source: "Page Glossary Cache", targetLanguage: glossBundle.targetLanguage || activeLang, entry: hit };
+          }
+        }
+
+        // 2. Check Saved Dictionary
+        const dictHit = STORE.dictionary.find((d) => {
+          const dk = arabicLooseKey(d.word || "");
+          const dl = arabicLooseKey(d.lemma || "");
+          return (lk && (dk === lk || dl === lk)) || (nk && normalizeWord(d.word || "") === nk);
+        });
+        if (dictHit) {
+          return { found: true, source: "Saved Dictionary", targetLanguage: dictHit.targetLanguage || activeLang, entry: dictHit };
+        }
+
+        // 3. Check Single-Word Persistent AI Cache
+        for (const [k, v] of Object.entries(STORE.aiCache || {})) {
+          if (!v || typeof v !== "object") continue;
+          const vk = arabicLooseKey(v.word || "");
+          if ((lk && vk === lk) || (nk && k.includes(`:${nk}:`))) {
+            return { found: true, source: "Single-Word AI Cache", targetLanguage: activeLang, entry: v };
+          }
+        }
+
+        // 4. Built-in Arabic Stopword Lexicon
+        if (nk && STOPWORDS[nk]) {
+          const sw = STOPWORDS[nk];
+          return {
+            found: true,
+            source: "Built-in Arabic Lexicon",
+            targetLanguage: activeLang,
+            entry: {
+              v: sw.v,
+              l: sw.v,
+              p: sw.p,
+              g: sw.g,
+              m: sw.m,
+              t: activeLang === "Urdu" ? sw.t : (activeLang === "English" ? sw.m : sw.t),
+            },
+          };
+        }
+
+        return { found: false, source: "Not cached yet", targetLanguage: activeLang, entry: null };
+      }
+
+      async function saveWordToPageGlossaryIdb({ item, pageNum, word, entry, targetLanguage }) {
+        if (!item?.bookId || !pageNum) return;
+        const lang = targetLanguage || localStorage.getItem("captionReader.translationLanguage") || "English";
+        const bundleId = `glossary:v5:${item.bookId}:p${Number(pageNum)}:${lang}`;
+        const db = await openLibraryDb();
+        if (!db.objectStoreNames.contains("pageBundles")) { db.close(); return; }
+
+        const clean = cleanWord(word);
+        const nk = normalizeWord(clean);
+        const lk = arabicLooseKey(clean);
+        const am = entry.arabicMorphology || {};
+        const compact = {
+          v: String(entry.vocalizedForm || entry.v || clean).trim(),
+          l: String(entry.lemma || entry.l || "").trim(),
+          pr: String(entry.pronunciation || entry.pr || "").trim(),
+          r: String(entry.root || am.root || entry.r || "").trim(),
+          pt: String(entry.pattern || am.pattern || entry.pt || "").trim(),
+          fm: String(am.form || entry.fm || "").trim(),
+          p: String(entry.partOfSpeech || entry.p || "").trim(),
+          g: String(entry.grammarLabel || entry.g || "").trim(),
+          m: String(entry.meaning || entry.m || "").trim(),
+          t: String(entry.translation || entry.t || "").trim(),
+          pa: String(am.past || entry.pa || "").trim(),
+          ps: String(am.present || entry.ps || "").trim(),
+          im: String(am.imperative || entry.im || "").trim(),
+          vn: String(am.verbalNoun || entry.vn || "").trim(),
+          sg: String(am.singular || entry.sg || "").trim(),
+          du: String(am.dual || entry.du || "").trim(),
+          pl: String(am.plural || entry.pl || "").trim(),
+        };
+        if (Array.isArray(entry.examples) && entry.examples.length) compact.ex = entry.examples.slice(0, 2);
+        for (const k of Object.keys(compact)) if (!compact[k]) delete compact[k];
+
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("pageBundles", "readwrite");
+          const store = tx.objectStore("pageBundles");
+          const getReq = store.get(bundleId);
+          getReq.onsuccess = () => {
+            const existing = getReq.result || {
+              id: bundleId,
+              kind: "glossary",
+              bookId: item.bookId,
+              page: Number(pageNum),
+              targetLanguage: lang,
+              complete: false,
+              words: {},
+            };
+            const words = { ...(existing.words || {}) };
+            if (nk) words[nk] = compact;
+            if (lk) words[lk] = compact;
+            store.put({ ...existing, words, updatedAt: new Date().toISOString() });
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      }
+
+      const MORPH_LABELS = [
+        ["r", "root", "Root", "الجذر"],
+        ["pt", "pattern", "Pattern", "الوزن"],
+        ["fm", "form", "Form", "الباب"],
+        ["tn", "tense", "Tense", "الزمن"],
+        ["gd", "gender", "Gender", "الجنس"],
+        ["nm", "number", "Number", "العدد"],
+        ["pa", "past", "Past", "الماضي"],
+        ["ps", "present", "Present", "المضارع"],
+        ["im", "imperative", "Imperative", "الأمر"],
+        ["vn", "verbalNoun", "Verbal noun", "المصدر"],
+        ["sg", "singular", "Singular", "المفرد"],
+        ["du", "dual", "Dual", "المثنى"],
+        ["pl", "plural", "Plural", "الجمع"],
+        ["df", "definite", "Definite", "المعرّف"],
+      ];
+
+      function speakDialogWord(text) {
+        if (!("speechSynthesis" in window)) return;
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(String(text || ""));
+        u.lang = isArabic(text) ? "ar-SA" : "en-US";
+        u.rate = isArabic(text) ? 0.78 : 0.9;
+        window.speechSynthesis.speak(u);
+      }
+
+      function closeMeaningModal() {
+        $("#meaningBackdrop")?.classList.remove("open");
+        $("#meaningBackdrop")?.setAttribute("aria-hidden", "true");
+      }
+
+      function openWordMeaningDialog({ rawWord, item = null, pageNum = null, directEntry = null, ocrMeta = null, pageText = "" }) {
+        const clean = cleanWord(rawWord) || String(rawWord || "").trim();
+        const resolved = resolveCachedWordForFeed(clean, { item, pageNum, directEntry });
+        const e = resolved.entry || {};
+        const am = e.arabicMorphology || {};
+        const vocalized = String(e.v || e.vocalizedForm || clean).trim();
+        const lemma = String(e.l || e.lemma || "").trim();
+        const pron = String(e.pr || e.pronunciation || "").trim();
+        const pos = String(e.p || e.partOfSpeech || "").trim();
+        const gram = String(e.g || e.grammarLabel || "").trim();
+        const meaning = String(e.m || e.meaning || "").trim();
+        const translation = String(e.t || e.translation || "").trim();
+        const examples = Array.isArray(e.ex || e.examples) ? (e.ex || e.examples) : [];
+        const tLang = resolved.targetLanguage || "English";
+
+        $("#mdWordTitle").textContent = clean;
+        $("#mdWordTitle").className = `meaning-word-main ${isArabic(clean) ? "ar" : ""}`;
+        $("#mdSpeakBtn").onclick = () => speakDialogWord(vocalized || clean);
+
+        const metaParts = [];
+        if (vocalized && vocalized !== clean) metaParts.push(`<span class="ar" style="font-size:17px;color:var(--accent)">${esc(vocalized)}</span>`);
+        if (pron) metaParts.push(`<span>${esc(pron)}</span>`);
+        if (lemma && normalizeWord(lemma) !== normalizeWord(clean)) metaParts.push(`<span>Lemma: <strong class="ar" style="font-size:15px">${esc(lemma)}</strong></span>`);
+        if (pos) metaParts.push(`<span class="pill">${esc(pos)}</span>`);
+        if (gram) metaParts.push(`<span class="pill green ar" style="font-size:13px">${esc(gram)}</span>`);
+        $("#mdMetaRow").innerHTML = metaParts.join("");
+
+        const sourcePillClass = resolved.found ? "green" : "amber";
+        const ocrLine = ocrMeta
+          ? `<div class="def-box">
+               <div class="def-box-head"><h4>OCR Word Map Info</h4><span class="pill blue">${ocrMeta.conf}% confidence</span></div>
+               <div class="mono">Word #${ocrMeta.index + 1} · Page ${pageNum || "?"} · BBox (${ocrMeta.x0}, ${ocrMeta.y0}) → (${ocrMeta.x1}, ${ocrMeta.y1})</div>
+             </div>`
+          : "";
+
+        let contentHtml = `
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+            <span class="pill ${sourcePillClass}">${resolved.found ? "✓ " : "⚠ "}${esc(resolved.source)}</span>
+            <span class="mono">norm="${esc(normalizeWord(clean))}" · loose="${esc(arabicLooseKey(clean))}"</span>
+          </div>
+          ${ocrLine}
+        `;
+
+        if (!resolved.found) {
+          contentHtml += `
+            <div class="def-box">
+              <div class="def-box-head"><h4>Not Cached on Page ${pageNum || "?"}</h4><span class="pill amber">${esc(tLang)}</span></div>
+              <p style="margin-bottom:12px;color:var(--muted);">This word is in the OCR word map, but its meaning was not stored in the cached page glossary yet.</p>
+              <button id="mdFetchAiBtn" class="btn btn-primary" type="button">✨ Fetch meaning with Mutalaah AI &amp; cache on page ${pageNum || ""}</button>
+            </div>
+          `;
+        } else {
+          contentHtml += `
+            <div class="def-box highlight">
+              <div class="def-box-head"><h4>Meaning</h4></div>
+              <p>${esc(meaning || "—")}</p>
+            </div>
+            ${translation ? `
+              <div class="def-box">
+                <div class="def-box-head"><h4>Translation</h4><span class="pill">${esc(tLang)}</span></div>
+                <p class="${isArabic(translation) ? "ar" : ""}" style="${isArabic(translation) ? "font-size:19px" : ""}">${esc(translation)}</p>
+              </div>
+            ` : ""}
+          `;
+
+          if (examples.length) {
+            contentHtml += `
+              <div class="def-box">
+                <div class="def-box-head"><h4>Examples</h4></div>
+                <ul class="meaning-examples">
+                  ${examples.map((ex) => `<li class="${isArabic(ex) ? "ar" : ""}" style="${isArabic(ex) ? "font-size:17px" : ""}">${esc(ex)}</li>`).join("")}
+                </ul>
+              </div>
+            `;
+          }
+
+          const morphRows = [];
+          for (const [shortK, fullK, enLbl, arLbl] of MORPH_LABELS) {
+            const val = String(e[shortK] || e[fullK] || am[fullK] || "").trim();
+            if (val) morphRows.push({ enLbl, arLbl, val });
+          }
+          if (morphRows.length) {
+            contentHtml += `
+              <div class="def-box">
+                <div class="def-box-head"><h4>Arabic Morphology · الصرف</h4></div>
+                <div class="morph-grid">
+                  ${morphRows.map((r) => `
+                    <div class="morph-cell">
+                      <small>${esc(r.enLbl)} <span class="ar" style="font-size:12px">${esc(r.arLbl)}</span></small>
+                      <strong class="ar">${esc(r.val)}</strong>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            `;
+          }
+        }
+
+        $("#mdBody").innerHTML = contentHtml;
+        $("#meaningBackdrop").classList.add("open");
+        $("#meaningBackdrop").setAttribute("aria-hidden", "false");
+
+        $("#mdFetchAiBtn")?.addEventListener("click", async (ev) => {
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          btn.textContent = "Asking Mutalaah AI (gpt-4.1-mini)…";
+          try {
+            const ctxSnippet = String(pageText || "").replace(/\s+/g, " ").trim().slice(0, 220);
+            const prompt = `Detailed scholarly learner dictionary JSON for ${JSON.stringify(clean)} (Arabic)${ctxSnippet ? ` in context ${JSON.stringify(ctxSnippet)}` : ""}. Target language: ${tLang}. Return ONLY minified valid RFC-8259 JSON: {"word":"...","vocalizedForm":"...","lemma":"...","pronunciation":"...","partOfSpeech":"noun|verb|adjective|adverb|particle","grammarLabel":"...","meaning":"clear English contextual meaning","translation":"clear ${tLang} translation","examples":["1-2 short vocalized Arabic examples"],"arabicMorphology":{"root":"","pattern":"","form":"","tense":"","gender":"","number":"","past":"","present":"","imperative":"","verbalNoun":"","singular":"","dual":"","plural":"","definite":""}}`;
+            const resp = await fetch("/api/openai/generate?tag=word", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                model: "gpt-4.1-mini",
+                contents: [{ role: "user", parts: [{ text: prompt }] }],
+                generation_config: { temperature: 1, maxOutputTokens: 900, responseMimeType: "application/json" },
+              }),
+            });
+            const payload = await resp.json().catch(() => ({}));
+            if (!resp.ok) throw new Error(payload?.detail || `HTTP ${resp.status}`);
+            const rawText = payload?.choices?.[0]?.message?.content || payload?.text || payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            const stripped = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+            const parsed = JSON.parse(stripped.slice(stripped.indexOf("{"), stripped.lastIndexOf("}") + 1));
+            await saveWordToPageGlossaryIdb({ item, pageNum, word: clean, entry: parsed, targetLanguage: tLang });
+            showToast(`Cached "${clean}" on page ${pageNum}.`);
+            await loadAllData();
+            const refreshedItem = STORE.directory.find((d) => d.key === item?.key) || item;
+            openWordMeaningDialog({ rawWord: clean, item: refreshedItem, pageNum, directEntry: { ...parsed, _source: "Mutalaah AI · Just Cached" }, ocrMeta, pageText });
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = "Retry AI lookup";
+            showToast(`Lookup failed: ${err.message}`);
+          }
+        });
+      }
+
+      $("#mdCloseBtn")?.addEventListener("click", closeMeaningModal);
+      $("#meaningBackdrop")?.addEventListener("click", (e) => {
+        if (e.target === $("#meaningBackdrop")) closeMeaningModal();
+      });
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeMeaningModal();
+      });
+
 
       async function sha256Blob(blob) {
         if (!blob || !crypto?.subtle) return "";
@@ -948,8 +1550,19 @@
           if (pNum > 0) {
             if (bundle.kind === "glossary" || String(bundle.id || "").startsWith("glossary:")) {
               const existing = it.glossaryPages.get(pNum);
-              if (!existing || String(bundle.updatedAt || "") >= String(existing.updatedAt || "")) {
-                it.glossaryPages.set(pNum, bundle);
+              if (!existing) {
+                it.glossaryPages.set(pNum, { ...bundle, words: { ...(bundle.words || {}) }, _allBundleIds: [bundle.id] });
+              } else {
+                const newer = String(bundle.updatedAt || "") >= String(existing.updatedAt || "");
+                const mergedWords = newer
+                  ? { ...(existing.words || {}), ...(bundle.words || {}) }
+                  : { ...(bundle.words || {}), ...(existing.words || {}) };
+                it.glossaryPages.set(pNum, {
+                  ...(newer ? bundle : existing),
+                  words: mergedWords,
+                  complete: Boolean(existing.complete || bundle.complete),
+                  _allBundleIds: [...new Set([...(existing._allBundleIds || [existing.id]), bundle.id])],
+                });
               }
             } else if (bundle.kind === "tashkil" || String(bundle.id || "").startsWith("tashkil:")) {
               it.tashkilPages.set(pNum, bundle);
@@ -1207,8 +1820,8 @@
                     <tr><th>Word</th><th>Root</th><th>Meaning</th><th>Translation</th><th>Book / Page</th><th>Cache</th></tr>
                   </thead>
                   <tbody>
-                    ${limited.map((r) => `
-                      <tr>
+                    ${limited.map((r, rIdx) => `
+                      <tr data-global-widx="${rIdx}" style="cursor:pointer;" title="Click to view meaning dialog">
                         <td class="${isArabic(r.word) ? "ar" : ""}"><strong>${esc(r.word)}</strong><div class="mono">${esc(r.grammar)}</div></td>
                         <td class="ar" style="font-size:15px">${esc(r.root || "—")}</td>
                         <td>${esc(r.meaning || "—")}</td>
@@ -1225,6 +1838,16 @@
             ` : `<div class="empty-state"><strong>No cached words found</strong>${q ? `Try a different search term.` : `Click a word in the reader or turn on "Auto-preload next 5 pages" in Settings.`}</div>`}
           </div>
         `;
+
+        $("#mainPane").querySelectorAll("[data-global-widx]").forEach((tr) => {
+          tr.addEventListener("click", (ev) => {
+            if (ev.target.closest?.("button")) return;
+            const r = limited[Number(tr.dataset.globalWidx)];
+            if (!r) return;
+            const bItem = STORE.directory.find((d) => d.key === r.bookKey) || null;
+            openWordMeaningDialog({ rawWord: r.word, item: bItem, pageNum: r.page || null });
+          });
+        });
 
         $("#mainPane").querySelectorAll("[data-jump-key]").forEach((btn) => {
           btn.addEventListener("click", () => {
@@ -1352,21 +1975,48 @@
           }
         }
 
+        const getPageTileMeta = (pNum) => {
+          const hasOcr = item.ocrPages.has(pNum);
+          const hasGloss = item.glossaryPages.has(pNum);
+          const ocrRow = hasOcr ? item.ocrPages.get(pNum)[0] : null;
+          const glossB = hasGloss ? item.glossaryPages.get(pNum) : null;
+          const gCnt = glossB ? new Set(Object.values(glossB.words || {})).size : 0;
+          const cov = STORE.pageCoverage.get(`${item.key}:${pNum}`) || null;
+
+          let cls = "";
+          let missBadge = 0;
+          if (hasOcr && hasGloss) {
+            if (cov) {
+              missBadge = cov.missCount;
+              cls = cov.missCount > 0 ? "has-partial" : "has-both";
+            } else if (Number(glossB?.missingCount) > 0) {
+              missBadge = Number(glossB.missingCount);
+              cls = "has-partial";
+            } else if (!glossB?.complete || (ocrRow && ocrRow.wordCount >= 12 && gCnt === 0)) {
+              cls = "has-partial";
+            } else {
+              cls = "has-both";
+            }
+          } else if (hasOcr) {
+            cls = "has-ocr";
+          } else if (hasGloss) {
+            cls = gCnt === 0 ? "has-partial" : "has-gloss";
+          }
+
+          const subParts = [];
+          if (ocrRow) subParts.push(`${ocrRow.wordCount} map`);
+          if (hasGloss) subParts.push(`${gCnt} def`);
+          if (missBadge > 0) subParts.push(`${missBadge} miss`);
+          return { cls, subText: subParts.join(" · ") || "saved" };
+        };
+
         const pageTilesHtml = item.allCachedPages.length
           ? item.allCachedPages.map((pNum) => {
-              const hasOcr = item.ocrPages.has(pNum);
-              const hasGloss = item.glossaryPages.has(pNum);
-              const cls = hasOcr && hasGloss ? "has-both" : hasOcr ? "has-ocr" : hasGloss ? "has-gloss" : "";
-              const ocrRow = hasOcr ? item.ocrPages.get(pNum)[0] : null;
-              const glossB = hasGloss ? item.glossaryPages.get(pNum) : null;
-              const gCnt = glossB ? new Set(Object.values(glossB.words || {})).size : 0;
-              const subParts = [];
-              if (ocrRow) subParts.push(`${ocrRow.wordCount} map`);
-              if (hasGloss) subParts.push(`${gCnt} def`);
+              const { cls, subText } = getPageTileMeta(pNum);
               return `
                 <button type="button" class="page-tile ${cls} ${STORE.selectedPage === pNum ? "active" : ""}" data-page="${pNum}">
                   <strong>p. ${pNum}</strong>
-                  <small>${esc(subParts.join(" · ") || "saved")}</small>
+                  <small>${esc(subText)}</small>
                 </button>
               `;
             }).join("")
@@ -1395,7 +2045,8 @@
           <div class="card">
             <div class="page-legend">
               <strong>Cached Pages (${item.allCachedPages.length})</strong>
-              <span><i class="dot dot-both"></i>Word Map + Meanings</span>
+              <span><i class="dot dot-both"></i>Complete</span>
+              <span><i class="dot dot-partial"></i>Partial</span>
               <span><i class="dot dot-ocr"></i>Word Map (OCR) only</span>
               <span><i class="dot dot-gloss"></i>Meanings only</span>
             </div>
@@ -1538,9 +2189,12 @@
             body.innerHTML = `<div class="empty-state"><strong>No cached word meanings on page ${pageNum}</strong>Click a word on this page or enable "Auto-preload next 5 pages" in Settings to populate it.</div>`;
             return;
           }
-          const statusBadge = glossBundle.complete
-            ? `<span class="pill green">Complete</span>`
-            : `<span class="pill amber">Partial (${glossBundle.half1Done ? "Half 1 ✓" : "Half 1 …"} · ${glossBundle.half2Done ? "Half 2 ✓" : "Half 2 …"})</span>`;
+          const cov = STORE.pageCoverage.get(`${item.key}:${pageNum}`) || null;
+          const knownMissing = cov ? cov.missCount : (Number.isFinite(glossBundle.missingCount) ? Number(glossBundle.missingCount) : null);
+          const isPartialGloss = knownMissing !== null ? knownMissing > 0 : !glossBundle.complete;
+          const statusBadge = isPartialGloss
+            ? `<span class="pill amber">${knownMissing > 0 ? `Partial · ${knownMissing} missing` : "Partial"}</span>`
+            : `<span class="pill green">Complete</span>`;
 
           const drawGlossTable = () => {
             const wf = STORE.wordFilter.trim() || STORE.globalQuery.trim();
@@ -1557,7 +2211,7 @@
                     ${rows.map((w, idx) => {
                       const forms = [w.pa && `ماضٍ: ${w.pa}`, w.ps && `مضارع: ${w.ps}`, w.vn && `مصدر: ${w.vn}`, w.pl && `جمع: ${w.pl}`].filter(Boolean).join(" · ");
                       return `
-                        <tr>
+                        <tr data-gloss-idx="${idx}" style="cursor:pointer;" title="Click to view full meaning dialog">
                           <td class="mono">${idx + 1}</td>
                           <td class="${isArabic(w.v || w.key) ? "ar" : ""}"><strong>${esc(w.v || w.key)}</strong>${w.l && w.l !== w.v ? `<div class="mono">${esc(w.l)}</div>` : ""}</td>
                           <td class="ar" style="font-size:15px">${esc([w.r, w.pt].filter(Boolean).join(" · ") || "—")}</td>
@@ -1572,6 +2226,19 @@
                 </table>
               </div>
             ` : `<div class="empty-state" style="padding:18px;">No words match "${esc(wf)}".</div>`;
+            $("#glossTableHost").querySelectorAll("[data-gloss-idx]").forEach((tr) => {
+              tr.addEventListener("click", () => {
+                const wObj = rows[Number(tr.dataset.glossIdx)];
+                if (wObj) {
+                  openWordMeaningDialog({
+                    rawWord: wObj.v || wObj.key,
+                    item,
+                    pageNum,
+                    directEntry: { ...wObj, targetLanguage: glossBundle.targetLanguage, _source: "Page Glossary Cache" },
+                  });
+                }
+              });
+            });
           };
 
           body.innerHTML = `
@@ -1579,6 +2246,7 @@
               <input id="pageWordFilter" class="local-filter-input" type="search" value="${esc(STORE.wordFilter)}" placeholder="Filter words on page ${pageNum}…" />
               ${statusBadge}
               <span class="pill">${esc(glossBundle.targetLanguage || "English")}</span>
+              <span class="mono" title="IndexedDB Bundle ID">${esc(glossBundle.id || "")}</span>
               <span class="mono">Updated ${esc(fmtDate(glossBundle.updatedAt))}</span>
             </div>
             <div id="glossTableHost"></div>
@@ -1636,6 +2304,48 @@
           const vbW = 1000;
           const vbH = Math.round((imgH / Math.max(1, imgW)) * 1000);
 
+          let cachedHitCount = 0;
+          let missCount = 0;
+          let punctCount = 0;
+          const missingUniqueWords = [];
+          const seenMissingLoose = new Set();
+
+          const wordStates = words.map((w) => {
+            const c = cleanWord(w.text);
+            if (!c || !/\p{L}/u.test(c)) {
+              punctCount += 1;
+              return "punct";
+            }
+            const res = resolveCachedWordForFeed(c, { item, pageNum });
+            if (res.found) {
+              cachedHitCount += 1;
+              return "cached";
+            }
+            missCount += 1;
+            const lk = arabicLooseKey(c) || normalizeWord(c);
+            if (lk && !seenMissingLoose.has(lk)) {
+              seenMissingLoose.add(lk);
+              missingUniqueWords.push(c);
+            }
+            return "missing";
+          });
+
+          STORE.pageCoverage.set(`${item.key}:${pageNum}`, { cachedCount: cachedHitCount, missCount, punctCount });
+          const activeTile = $("#pagesGrid")?.querySelector(`.page-tile[data-page="${pageNum}"]`);
+          if (activeTile) {
+            activeTile.classList.remove("has-both", "has-partial", "has-ocr", "has-gloss");
+            const nextTileCls = glossBundle
+              ? (missCount > 0 ? "has-partial" : "has-both")
+              : "has-ocr";
+            activeTile.classList.add(nextTileCls);
+            const gCnt = glossBundle ? new Set(Object.values(glossBundle.words || {})).size : 0;
+            const parts = [`${words.length} map`];
+            if (glossBundle) parts.push(`${gCnt} def`);
+            if (glossBundle && missCount > 0) parts.push(`${missCount} miss`);
+            const smallEl = activeTile.querySelector("small");
+            if (smallEl) smallEl.textContent = parts.join(" · ");
+          }
+
           const polyHtml = words.map((w, idx) => {
             const pts = Array.isArray(w.polygon) && w.polygon.length >= 3
               ? w.polygon.map((p) => `${(Number(p.x || 0) * vbW).toFixed(1)},${(Number(p.y || 0) * vbH).toFixed(1)}`).join(" ")
@@ -1643,14 +2353,19 @@
                   const b = w.bboxRatio || { x0: 0, y0: 0, x1: 0, y1: 0 };
                   return `${(b.x0 * vbW).toFixed(1)},${(b.y0 * vbH).toFixed(1)} ${(b.x1 * vbW).toFixed(1)},${(b.y0 * vbH).toFixed(1)} ${(b.x1 * vbW).toFixed(1)},${(b.y1 * vbH).toFixed(1)} ${(b.x0 * vbW).toFixed(1)},${(b.y1 * vbH).toFixed(1)}`;
                 })();
-            return `<polygon class="wm-poly" data-widx="${idx}" points="${pts}"><title>${esc(w.text)}</title></polygon>`;
+            const st = wordStates[idx];
+            const extraCls = st === "missing" ? " missing" : (st === "punct" ? " punct" : "");
+            const titleSuffix = st === "cached" ? " (cached)" : (st === "missing" ? " (missing)" : " (punctuation)");
+            return `<polygon class="wm-poly${extraCls}" data-widx="${idx}" points="${pts}"><title>${esc(w.text)}${titleSuffix}</title></polygon>`;
           }).join("");
 
           body.innerHTML = `
             <div class="local-filter-row">
               <input id="ocrWordFilter" class="local-filter-input" type="search" value="${esc(STORE.wordFilter)}" placeholder="Filter OCR word map…" />
+              <span class="pill green">${cachedHitCount} cached</span>
+              ${missCount ? `<span class="pill amber">Partial · ${missCount} uncached</span>` : `<span class="pill green">Complete · 100% covered</span>`}
+              ${missingUniqueWords.length ? `<button id="fetchMissingPageBtn" class="btn btn-sm btn-primary" type="button">✨ Fetch ${missingUniqueWords.length} missing</button>` : ""}
               <span class="pill blue">${esc(serverDetail.provider)} · ${esc(serverDetail.providerVersion)}</span>
-              <span class="pill">${imgW}×${imgH}px @ ${serverDetail.renderScale}×</span>
               <span class="mono">${words.length} polygons · ${esc(fmtDate(serverDetail.createdAt))}</span>
             </div>
             <div class="wordmap-split">
@@ -1659,7 +2374,7 @@
                   <svg class="wordmap-svg" viewBox="0 0 ${vbW} ${vbH}" id="wmSvg">${polyHtml}</svg>
                 </div>
                 <div class="wm-inspect-bar" id="wmInspectBar">
-                  <span class="mono">Hover or click any bounding box to inspect word &amp; coordinates</span>
+                  <span class="mono">Hover to inspect · Click any box or word row to open Meaning Dialog</span>
                 </div>
               </div>
               <div>
@@ -1674,6 +2389,27 @@
             </div>
           `;
 
+          const openOcrWordDialog = (idx) => {
+            const w = words[idx];
+            if (!w) return;
+            highlightIdx(idx);
+            const b = w.bboxRatio || {};
+            openWordMeaningDialog({
+              rawWord: w.text,
+              item,
+              pageNum,
+              pageText: payload.text || "",
+              ocrMeta: {
+                index: idx,
+                conf: Math.round(Number(w.confidence || 0) * 100),
+                x0: Number(b.x0 || 0).toFixed(3),
+                y0: Number(b.y0 || 0).toFixed(3),
+                x1: Number(b.x1 || 0).toFixed(3),
+                y1: Number(b.y1 || 0).toFixed(3),
+              },
+            });
+          };
+
           const highlightIdx = (idx) => {
             const w = words[idx];
             if (!w) return;
@@ -1681,9 +2417,11 @@
             $("#wmSvg")?.querySelector(`.wm-poly[data-widx="${idx}"]`)?.classList.add("selected");
             const b = w.bboxRatio || {};
             const conf = Math.round(Number(w.confidence || 0) * 100);
+            const st = wordStates[idx];
+            const dotHtml = st === "punct" ? "" : `<i class="status-dot ${st === "cached" ? "hit" : "miss"}"></i>`;
             $("#wmInspectBar").innerHTML = `
               <strong class="${isArabic(w.text) ? "ar" : ""}" style="${isArabic(w.text) ? "font-size:20px" : ""}">${esc(w.text)}</strong>
-              <span class="mono">#${idx + 1} · ${conf}% · (${Number(b.x0 || 0).toFixed(3)}, ${Number(b.y0 || 0).toFixed(3)}) → (${Number(b.x1 || 0).toFixed(3)}, ${Number(b.y1 || 0).toFixed(3)})</span>
+              <span class="mono">${dotHtml}#${idx + 1} · ${conf}% · (${Number(b.x0 || 0).toFixed(3)}, ${Number(b.y0 || 0).toFixed(3)}) → (${Number(b.x1 || 0).toFixed(3)}, ${Number(b.y1 || 0).toFixed(3)})</span>
             `;
           };
 
@@ -1693,7 +2431,7 @@
           });
           $("#wmSvg")?.addEventListener("click", (e) => {
             const poly = e.target.closest?.(".wm-poly");
-            if (poly) highlightIdx(Number(poly.dataset.widx));
+            if (poly) openOcrWordDialog(Number(poly.dataset.widx));
           });
 
           const drawOcrTable = () => {
@@ -1705,14 +2443,21 @@
             $("#ocrWordsTableHost").innerHTML = matched.length ? `
               <div class="table-wrap" style="max-height:520px;overflow-y:auto;">
                 <table>
-                  <thead><tr><th>#</th><th>Word</th><th>Conf</th><th>BBox Ratio (x0, y0 → x1, y1)</th></tr></thead>
+                  <thead><tr><th>#</th><th>Word</th><th>Cache</th><th>Conf</th><th>BBox Ratio (x0, y0 → x1, y1)</th></tr></thead>
                   <tbody>
                     ${matched.map(({ w, idx }) => {
                       const b = w.bboxRatio || {};
+                      const st = wordStates[idx];
+                      const badgeHtml = st === "cached"
+                        ? `<span class="pill green">Cached</span>`
+                        : (st === "missing"
+                            ? `<span class="pill amber">Missing</span>`
+                            : `<span class="pill">—</span>`);
                       return `
-                        <tr data-row-widx="${idx}" style="cursor:pointer;">
+                        <tr data-row-widx="${idx}" style="cursor:pointer;" title="Click to open meaning dialog">
                           <td class="mono">${idx + 1}</td>
                           <td class="${isArabic(w.text) ? "ar" : ""}"><strong>${esc(w.text)}</strong></td>
+                          <td>${badgeHtml}</td>
                           <td class="mono">${Math.round(Number(w.confidence || 0) * 100)}%</td>
                           <td class="mono">${Number(b.x0 || 0).toFixed(3)}, ${Number(b.y0 || 0).toFixed(3)} → ${Number(b.x1 || 0).toFixed(3)}, ${Number(b.y1 || 0).toFixed(3)}</td>
                         </tr>
@@ -1725,9 +2470,54 @@
 
             $("#ocrWordsTableHost").querySelectorAll("[data-row-widx]").forEach((tr) => {
               tr.addEventListener("mouseenter", () => highlightIdx(Number(tr.dataset.rowWidx)));
-              tr.addEventListener("click", () => highlightIdx(Number(tr.dataset.rowWidx)));
+              tr.addEventListener("click", () => openOcrWordDialog(Number(tr.dataset.rowWidx)));
             });
           };
+
+          $("#fetchMissingPageBtn")?.addEventListener("click", async (ev) => {
+            const btn = ev.currentTarget;
+            btn.disabled = true;
+            btn.textContent = `Fetching ${missingUniqueWords.length} words…`;
+            try {
+              const tLang = glossBundle?.targetLanguage || localStorage.getItem("captionReader.translationLanguage") || "English";
+              const needTrans = tLang !== "English";
+              const indexed = missingUniqueWords.map((w, i) => [i, w]);
+              const schema = needTrans
+                ? `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","t":"short ${tLang} translation","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`
+                : `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`;
+              const prompt = `You are a specialist in Arabic contextual lexicography and morphology.\nPassage:\n${JSON.stringify(String(payload.text || "").slice(0, 3200))}\n\nTarget words (${indexed.length}):\n${JSON.stringify(indexed)}\n\nValue format: ${schema}\nCover ALL ${indexed.length} indices from "0" through "${indexed.length - 1}". Omit inapplicable keys. Return ONLY minified valid JSON: {"words":{"0":{...}}}`;
+              const resp = await fetch(`/api/openai/generate?tag=p${pageNum}-fill`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  model: "gpt-4.1-mini",
+                  contents: [{ role: "user", parts: [{ text: prompt }] }],
+                  generation_config: { temperature: 1, maxOutputTokens: 28000, responseMimeType: "application/json" },
+                }),
+              });
+              const resJson = await resp.json().catch(() => ({}));
+              if (!resp.ok) throw new Error(resJson?.detail || `HTTP ${resp.status}`);
+              const rawText = resJson?.choices?.[0]?.message?.content || resJson?.text || resJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+              const stripped = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+              const parsed = JSON.parse(stripped.slice(stripped.indexOf("{"), stripped.lastIndexOf("}") + 1));
+              const container = parsed?.words || parsed;
+              let added = 0;
+              for (const [k, val] of Object.entries(container || {})) {
+                if (!val || typeof val !== "object" || (!val.m && !val.meaning && !val.t && !val.translation)) continue;
+                const idxNum = /^\d+$/.test(k) ? Number(k) : -1;
+                const wordStr = (idxNum >= 0 && idxNum < missingUniqueWords.length) ? missingUniqueWords[idxNum] : (val.w || val.v || k);
+                await saveWordToPageGlossaryIdb({ item, pageNum, word: wordStr, entry: val, targetLanguage: tLang });
+                added += 1;
+              }
+              showToast(`Cached ${added} missing words on page ${pageNum}.`);
+              STORE.pageCoverage.delete(`${item.key}:${pageNum}`);
+              await loadAllData();
+            } catch (err) {
+              btn.disabled = false;
+              btn.textContent = `Retry fetch (${missingUniqueWords.length})`;
+              showToast(`Could not fetch missing words: ${err.message}`);
+            }
+          });
 
           $("#ocrWordFilter").addEventListener("input", (e) => {
             STORE.wordFilter = e.target.value;
@@ -1833,6 +2623,7 @@
 
       $("#refreshBtn").addEventListener("click", async () => {
         STORE.pageDetailCache.clear();
+        STORE.pageCoverage.clear();
         await loadAllData();
         showToast("Refreshed cache directory.");
       });

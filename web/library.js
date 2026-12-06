@@ -359,3 +359,48 @@ export async function deletePageBundle(id) {
     // Ignore storage cleanup errors.
   }
 }
+
+export async function listPageBundlesForPage({ bookId = "", pdfName = "", pageNumber, kind = "glossary" } = {}) {
+  const num = Number(pageNumber);
+  if (!Number.isFinite(num) || num < 1) return [];
+  try {
+    const db = await openDb();
+    if (!db.objectStoreNames.contains(PAGE_BUNDLES_STORE)) return [];
+    const targetBookId = String(bookId || "").trim().toLowerCase();
+    const targetName = String(pdfName || "").trim().toLowerCase();
+    const targetNamePrefix = targetName ? `${targetName}::` : "";
+    const targetBaseName = targetName.replace(/\.pdf$/i, "");
+
+    return await new Promise((resolve) => {
+      const tx = db.transaction(PAGE_BUNDLES_STORE, "readonly");
+      const store = tx.objectStore(PAGE_BUNDLES_STORE);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const all = Array.isArray(req.result) ? req.result : [];
+        const matches = all.filter((rec) => {
+          if (!rec || typeof rec !== "object") return false;
+          const recPage = Number(rec.page || 0);
+          if (recPage !== num) return false;
+          const recId = String(rec.id || "");
+          const isGloss = rec.kind === "glossary" || recId.startsWith("glossary:");
+          const isTash = rec.kind === "tashkil" || recId.startsWith("tashkil:");
+          if (kind === "glossary" && !isGloss) return false;
+          if (kind === "tashkil" && !isTash) return false;
+
+          const recBook = String(rec.bookId || "").trim().toLowerCase();
+          if (targetBookId && recBook === targetBookId) return true;
+          if (targetName && (recBook === targetName || recBook.startsWith(targetNamePrefix))) return true;
+          if (targetBaseName && recBook && recBook.split("::")[0].replace(/\.pdf$/i, "") === targetBaseName) return true;
+          if (targetBookId && recId.toLowerCase().includes(targetBookId)) return true;
+          if (targetName && recId.toLowerCase().includes(targetName)) return true;
+          return false;
+        });
+        matches.sort((a, b) => String(a.updatedAt || "").localeCompare(String(b.updatedAt || "")));
+        resolve(matches);
+      };
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}

@@ -226,14 +226,16 @@ export function cleanWord(value) {
 export function normalizeWord(value) {
   const clean = cleanWord(value)
     .normalize("NFKC")
-    .replace(/[​-‏‪-‮﻿]/g, "");
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
   if (!clean) return "";
   if (isArabicText(clean)) {
     return clean
       .replace(ARABIC_DIACRITICS_RE, "")
       .replace(/[أإآٱ]/g, "ا")
       .replace(/[ؤ]/g, "و")
-      .replace(/[ئى]/g, "ي")
+      .replace(/[ئىی]/g, "ي")
+      .replace(/[ک]/g, "ك")
+      .replace(/[ہھ]/g, "ه")
       .toLocaleLowerCase("ar");
   }
   return clean.toLocaleLowerCase("en");
@@ -875,7 +877,7 @@ export function normalizeBundleWordEntry(word, rawItem, targetLanguage = "Englis
   const pronunciation = String(rawItem.pr || rawItem.pronunciation || "").trim();
   const partOfSpeech = String(rawItem.p || rawItem.partOfSpeech || "unknown").trim();
   const grammarLabel = String(rawItem.g || rawItem.grammarLabel || "").trim();
-  const meaning = String(rawItem.m || rawItem.meaning || rawItem.t || rawItem.translation || "").trim();
+  const meaning = String(rawItem.m || rawItem.meaning || rawItem.definition || rawItem.gloss || rawItem.english || rawItem.t || rawItem.translation || "").trim();
   const translation = String(rawItem.t || rawItem.translation || (targetLanguage === "English" ? meaning : "")).trim();
   const isAr = isArabicText(clean) || isArabicText(vocalizedForm);
 
@@ -1037,7 +1039,7 @@ export async function translatePageWordsWithAI({
   apiKey = "",
   model = DEFAULT_GEMINI_MODEL,
   requestTag = "page-half",
-  maxOutputTokens = 16000,
+  maxOutputTokens = 28000,
   signal,
 }) {
   const inputLines = Array.isArray(lines)
@@ -1080,7 +1082,8 @@ Value format: ${wordSchema}
 Rules:
 - For verbs include "r", "pt", "pa" (الماضي), "ps" (المضارع), "vn" (المصدر) with harakat; omit "pl".
 - For nouns/adjectives include "r", "pl" (الجمع) when applicable; omit "pa", "ps", "vn".
-- Keep "m"${needSeparateTranslation ? ' and "t"' : ""} concise (2-6 words) and accurate to the passage context.
+- Keep "m"${needSeparateTranslation ? ' and "t"' : ""} concise (2-5 words) and accurate to the passage context.
+- Cover ALL ${indexedWords.length} indices from "0" through "${indexedWords.length - 1}" without stopping early or truncating.
 - Omit inapplicable or empty keys.
 Return ONLY minified valid RFC-8259 JSON: {"words":{"0":{...},"1":{...}}}`;
 
