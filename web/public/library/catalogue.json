@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "books": [
+    {
+      "bookId": "arabic-practice-demo",
+      "title": "Arabic vocabulary · Practice sample",
+      "author": "Mutalaah",
+      "language": "ar",
+      "version": "1.0.0",
+      "pageCount": 2,
+      "pdfSha256": "ca1222ed9764f0cc3ed415159a63433694181da0d9bb957f2a073f25322250e6",
+      "demo": true,
+      "pack": "packs/arabic-practice-demo-1.0.0-94b07e6a276d.mutalaah",
+      "cover": "covers/arabic-practice-demo-1.0.0-94b07e6a276d.jpg",
+      "packSha256": "94b07e6a276d1f601d2f17f1a7c3aa9f1d5e65a119a8d7a6e9957922f7ebd5bf",
+      "bytes": 187279
+    }
+  ]
+}

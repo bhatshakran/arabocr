@@ -1,214 +1,246 @@
-# CaptionReader+ - Arabic page word-map build
+# Web workspace update
 
-CaptionReader+ plays a local video or audio file in the background, overlays synchronized SRT captions over a freely scrollable PDF, and lets the reader tap words to build a personal vocabulary dictionary.
+Start with [WEB-WORKSPACE-UPDATE.md](WEB-WORKSPACE-UPDATE.md) for the redesigned reader home screen and safe migration from your old app. This update is web-only; native packaging has not been rebuilt.
 
-This build changes Arabic word selection fundamentally. It no longer tries to discover a word by running OCR around every tap. Instead, it processes a PDF page once, stores every recognized word with its normalized polygon and confidence, and resolves later taps locally against that cached word map.
+# Website and public beta
 
-## New word-selection architecture
+See [WEBSITE-DEPLOYMENT.md](WEBSITE-DEPLOYMENT.md). Preview the marketing design with `npm run site:design`; build the full website and reader using `npm run site:build` after `npm install`. Public hosting uses `site-dist/`. The original local and native build commands are unchanged.
+
+# Mutalaah — prepared web library update
+
+**Read [WEB-LIBRARY-SETUP.md](WEB-LIBRARY-SETUP.md) first.** It covers migration of the old OCR cache and study data, web build, and book publishing. Native packaging remains from the previous source release.
+
+# Mutalaah v0.2.0 - cross-platform source release
+
+This package updates the previous cross-platform starter. Read [RELEASE-NOTES.md](RELEASE-NOTES.md) and [QA-RESULTS.md](QA-RESULTS.md) before rebuilding.
+
+## Quick start (fresh folder)
+
+The ZIP contains **source**, not prebuilt installers or `node_modules`. One online dependency install/build is required on your build machine. End-user reading does not require the npm registry or a PDF.js CDN.
+
+```bash
+npm install
+npm run verify
+npm run build
+```
+
+- Web: serve `dist/` through an HTTPS static host with an `/api` reverse proxy for the optional backend, or install `backend/requirements.txt` and run `npm run web:serve` to serve the built app and local API together on http://127.0.0.1:9000.
+- Desktop: `npm run tauri:build` on Windows or macOS.
+- Android: `npm run android:init` (fresh project only), `npm run android:sync`, then use Android Studio or `gradlew assembleDebug` in `android/`.
+- If upgrading an existing Android project, keep your existing generated Android folder, signing configuration and application ID; run `npm install` and `npm run android:sync`. Back up locally saved data first.
+
+The PDF engine, worker, support assets and UI fonts are assembled into `dist/` before packaging. No runtime CDN fallback is used for PDF.js. PWA offline availability requires one successful online installation of the full precache. AI and cloud OCR still require a configured service and network access. Local OCR models/language packs and Quran audio/translations may also need separate downloads.
+
+This package keeps the existing Mutalaah web application and uses native packaging instead of rewriting the UI.
+
+## Architecture
+
+- **Shared UI and study logic:** existing HTML, CSS and JavaScript in `web/`
+- **Windows/macOS desktop:** Tauri 2
+- **Desktop OCR/PDF backend:** the existing FastAPI, PyMuPDF, OpenCV, Google OCR and Nuqta code, bundled as a PyInstaller sidecar
+- **Android/iOS:** Capacitor 8
+- **Android floating captions:** local Capacitor Kotlin plugin in `plugins/mutalaah-overlay`
+- **Mobile OCR/AI:** optional deployed FastAPI API; the mobile app renders the current page locally and uploads only that page image, not the full PDF
+- **Web/PWA:** installable shell with offline static-asset caching
+
+## Included additions
+
+- Native Android `TYPE_APPLICATION_OVERLAY` captions and bottom playback controls
+- Media3 background playback through `MediaSessionService`
+- Native Android document picker with persistent URI permission
+- Cross-platform file export bridge for web, Tauri and Capacitor
+- Page-image OCR endpoint for mobile clients
+- Lightweight spaced-repetition vocabulary review
+- PWA manifest and service worker
+- Tauri sidecar lifecycle management
+- Dockerfile for the optional mobile API
+
+## Repository layout
 
 ```text
-Open or scroll to a PDF page
-          |
-Render that page locally at high resolution
-          |
-Google Cloud Vision or Document AI page OCR
-          |
-word text + polygon + confidence
-          |
-SQLite cache keyed by PDF hash and page
-          |
-Tap a word
-          |
-instant local polygon hit-test and highlight
-          |
-optional Nuqta/Gemini reread of that exact crop
-          |
-local/Gemini vocabulary definition
+web/                         Existing Mutalaah application + platform bridge
+backend/                     FastAPI/PyMuPDF/OpenCV/page-OCR service
+src-tauri/                   Windows/macOS desktop shell
+plugins/mutalaah-overlay/     Android overlay service and iOS capability shim
+scripts/                     Build helpers
+docs/                        Architecture and build guides
 ```
 
-This separation is important:
+## Prerequisites
 
-- **Page OCR provider** locates words and supplies geometry.
-- **Low-confidence rereader** confirms uncertain Arabic text after the exact polygon is known.
-- **Vocabulary provider** generates meaning, translation, root, morphology, and examples.
+Common:
 
-A missing Gemini key can no longer turn a successful word selection into an apparent OCR error. Gemini-only choices are disabled until a key is present, and local vocabulary fallback remains available.
+- Node.js 22+
+- Python 3.11-3.13
 
-## Main workflow
+Desktop:
 
-1. Select a PDF.
-2. Select a video or audio file.
-3. Select its SRT subtitle file.
-4. Start the reading session.
-5. Scroll the PDF freely while the media continues.
-6. Turn on **Word lookup**.
-7. Wait until the current page says that its words are mapped.
-8. Tap a word to highlight its complete polygon.
-9. Correct the recognized text in the lookup card when necessary.
-10. Save the entry to **My Dictionary**.
+- Rust 1.90+
+- Windows: Visual Studio Build Tools and WebView2
+- macOS: Xcode Command Line Tools
 
-The media and SRT remain browser-local. The PDF is sent only to the bundled local service at `localhost`, stored in a temporary server session, and deleted when the local CaptionReader process stops. Persistent OCR maps contain recognized text and coordinates, not the original PDF bytes.
+Android:
 
-## Install and run
+- Android Studio
+- Android SDK 36
+- JDK 21
 
-### Windows
+IOS:
 
-1. Extract the ZIP into a new folder.
-2. Open `subtitle-pdf-overlay-web`.
-3. Copy `captionreader.env.example` to `captionreader.env`.
-4. Configure either Google Cloud Vision or Google Document AI in that file.
-5. Optional: install Ollama and run `setup-nuqta-windows.bat` for private Arabic rereading.
-6. Double-click `start-windows.bat`.
-7. Open `http://localhost:8765` if the browser does not open automatically.
+- A Mac
+- Xcode 26+
+- An Apple Developer account for device/App Store signing
 
-The first launch creates `.venv` and installs the local PDF renderer, page-OCR clients, and Arabic rereader dependencies. SQLite is provided by Python and stores only the page word-map cache.
+## Install
 
-### macOS or Linux
-
-```sh
-cd subtitle-pdf-overlay-web
-cp captionreader.env.example captionreader.env
-# Edit captionreader.env, then:
-./setup-nuqta-mac-linux.sh   # optional
-./start-mac-linux.sh
+```bash
+npm install
 ```
 
-See `PAGE-OCR-SETUP.md` for Google configuration and `NUQTA-SETUP.md` for the optional local rereader.
+The first desktop build also installs Python requirements and PyInstaller through `scripts/build-backend.mjs`.
 
-## Recommended settings
+## Web development
 
-For scanned Arabic books:
+Run the backend in one terminal:
+
+```bash
+npm run backend:dev
+```
+
+Run the frontend in another:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:8765`.
+
+## Windows `.exe` / `.msi`
+
+Run on Windows:
+
+```powershell
+npm install
+npm run tauri:build
+```
+
+Typical outputs:
 
 ```text
-Document language: Arabic
-Text direction: Automatic
-Word-selection method: Page word map
-Page OCR provider: Automatic configured Google provider
-Low-confidence rereader: Nuqta local only, or Smart
-Translation language: English
+src-tauri\target\release\bundle\nsis\*.exe
+src-tauri\target\release\bundle\msi\*.msi
 ```
 
-Use **Check page OCR** before starting a long reading session. The status reports the selected provider, cached-page count, and local monthly cloud-page limit.
+The Python backend is bundled inside the installer. End users do not need Python.
 
-## What happens when a page is opened
+## macOS `.app` / `.dmg`
 
-- The current page is processed first.
-- The next page is prefetched after the current page.
-- Each page is charged/processed only once unless **Rescan current page** is selected.
-- Cached maps are reused after reopening the same PDF because the cache key contains its SHA-256 fingerprint.
-- Coordinates are normalized from `0` to `1`, so highlighting remains aligned across zoom levels and screen sizes.
-- If OCR splits naturally disconnected Arabic glyph groups without an explicit word break, the backend can combine them into one lexical token before caching.
+Run on macOS:
 
-## OCR cache and spending guard
+```bash
+npm install
+npm run tauri:build
+```
 
-Page OCR is stored in:
+Typical outputs:
 
 ```text
-captionreader_data/ocr_cache.sqlite3
+src-tauri/target/release/bundle/macos/Mutalaah.app
+src-tauri/target/release/bundle/dmg/*.dmg
 ```
 
-The cache key includes:
+For distribution outside your own Mac, sign and notarize both the application and the bundled Python sidecar.
 
-- PDF hash
-- Page number
-- Provider and provider/model version
-- OCR language hints
-- Render scale
+## Android APK
 
-`CAPTIONREADER_OCR_MONTHLY_PAGE_LIMIT` is a local safety limit across configured cloud providers. Its default is `1000`. Set it to a smaller value for stricter control. A forced rescan counts as another cloud page request.
+First time:
 
-## Low-confidence rereading
+```bash
+npm install
+npm run android:init
+```
 
-Page OCR remains the source of the word polygon. When confidence is below the application threshold, CaptionReader can crop that exact polygon with padding and use:
+Build and synchronize:
 
-- **Nuqta local only** - private Arabic-specific rereading through Ollama.
-- **Smart** - Nuqta first, then Gemini when configured, otherwise retain the page-OCR result.
-- **Gemini Vision only** - available only when a key is entered.
-- **Tesseract.js exact polygon** - legacy browser fallback, no longer used for locating the word.
-- **None** - accept the page-OCR text as-is.
+```bash
+npm run android:sync
+```
 
-Nuqta does not need to determine where the word begins and ends. It receives the already-located word crop, which is a much more reliable role for it.
+Open Android Studio:
 
-## Recognition and correction UI
+```bash
+npm run android:open
+```
 
-The word panel now shows:
+For a local release APK:
 
-- OCR provider
-- OCR confidence
-- Recognized word in an editable field
-- **Use corrected word** action
-- Meaning and translation
-- Arabic root, lemma, pattern, grammar, and morphology when available
-- Source PDF, page, context, and extraction method
+```bash
+npm run android:apk
+```
 
-The saved dictionary record keeps the original OCR metadata and any manual correction.
+The overlay flow is available in Reader Settings:
 
-## Arabic handling
+1. Grant **Display over other apps**.
+2. Choose the media using the native picker.
+3. Attach/load an SRT in Mutalaah.
+4. Select **Start overlay**.
+5. Open Acrobat, Drive PDF Viewer or another reading app.
 
-- RTL display for captions, lookup cards, and dictionary entries
-- Arabic search normalization
-- Harakat-insensitive matching while preserving the printed form
-- Tatweel removal for matching
-- Alef and ya normalization for duplicate detection
-- Arabic-specific morphology fields
-- No English `-ed`, `-ing`, or `-s` rules applied to Arabic words
-- Browser speech synthesis requests an Arabic voice when available
+For Google Play, build a signed AAB using Android Studio or `npm run android:aab` after configuring a release keystore.
 
-## PDF and playback features
+## iOS app
 
-- Local PyMuPDF rendering for scanned and image-only PDFs
-- Lazy page rendering and memory pruning for long books
-- Freely scrollable PDF independent of playback
-- Fixed RTL/LTR subtitle overlay
-- Play, pause, seek, rewind, and forward controls
-- Previous and next subtitle cue
-- Playback speed and subtitle delay controls
-- PDF zoom and fullscreen
-- Responsive desktop and mobile layouts
-- Page-level errors instead of a silent white screen
+First time, on a Mac:
 
-## Included test files
+```bash
+npm install
+npm run ios:init
+npm run ios:sync
+npm run ios:open
+```
 
-The `demo` folder contains synchronized PDF, media, and SRT samples, plus an image-only Arabic OCR PDF.
+In Xcode:
 
-The implementation was also exercised against the reported 70-page `GateWay to Arabic Book 1_text.pdf`, including illustrated vocabulary pages and dense Arabic reading pages. Cloud provider calls require your own configured credentials, so the packaged regression tests use a provider-compatible mock to verify caching, polygons, and the UI/API contract without spending money.
+1. Select your Team and bundle identifier.
+2. Add the **Background Modes > Audio, AirPlay, and Picture in Picture** capability if background audio/PiP is used.
+3. Run on a device or choose **Product > Archive**.
+4. Export through Organizer for TestFlight/App Store or an Ad Hoc `.ipa`.
 
-## Keyboard controls
+The full application works in its own iOS window. iOS does not permit an arbitrary subtitle-only window above unrelated applications. The supported cross-app design is video Picture in Picture.
 
-- `Space` - play or pause
-- `Left Arrow` - rewind 5 seconds
-- `Right Arrow` - forward 5 seconds
-- `L` - toggle Word lookup
-- `D` - open My Dictionary
-- `Escape` - close the active panel or turn off Word lookup
+## Mobile backend URL
 
-## Privacy
+Mobile builds do not run Python inside the app. Deploy `backend/` and set the API at build time:
 
-- Google credentials stay in `captionreader.env` and are read only by the local Python backend.
-- The browser never receives the Google credential file or Vision key.
-- Nuqta crops stay on the computer and go only to local Ollama.
-- Gemini receives a crop or word only when a Gemini mode is selected and a key is present.
-- Media and SRT files remain browser-local object URLs.
-- The personal dictionary remains in browser `localStorage`.
-- The optional Gemini key remains in browser `sessionStorage` for the current tab.
+```bash
+# macOS/Linux
+VITE_API_BASE_URL=https://api.example.com npm run android:sync
 
-For a hosted production deployment, move Gemini calls behind the backend as well.
+# PowerShell
+$env:VITE_API_BASE_URL="https://api.example.com"
+npm run android:sync
+```
 
-## Current limitations
+The app renders the PDF locally. Only the current rendered page or exact word crop is sent to the API when cloud OCR/AI is requested.
 
-- Google Cloud credentials and API enablement are required for the recommended page word-map mode.
-- Actual OCR quality depends on the scan and selected provider; the editable correction field remains the final safety net.
-- The first Nuqta request is slower because Ollama must load the model.
-- The legacy Tesseract fallback still downloads browser assets unless they are bundled locally.
-- The web application must remain in its browser tab. Cross-application Android overlays require the later native Android build.
+## Configuration and secrets
 
-## Project files relevant to this release
+Never ship a Google service-account JSON or Gemini key in the web bundle, APK or IPA.
 
-- `page_ocr.py` - provider-independent page OCR, normalized polygons, SQLite cache, usage guard
-- `server.py` - page-map and exact-crop reread API routes
-- `app.js` - page prefetch, polygon hit-testing/highlighting, correction workflow
-- `index.html` and `styles.css` - separated OCR/rereader/vocabulary settings and recognition UI
-- `captionreader.env.example` - provider configuration
-- `PAGE-OCR-SETUP.md` - Google setup
-- `CODE-CHANGES.md` - implementation breakdown
-- `QA-RESULTS.txt` - validated behavior and limitations
+Desktop sidecar configuration is read from the Tauri app config directory via `.env` or `captionreader.env`. Mobile production builds should use a backend that holds provider credentials.
+
+Use `backend/captionreader.env.example` as the template.
+
+## Important build facts
+
+- A Windows installer must be built on Windows.
+- A signed/notarized DMG must be built on macOS.
+- An iOS archive must be built on macOS with Xcode.
+- Android can be built on Windows, macOS or Linux.
+- Store signing credentials are intentionally not included in this package.
+
+See `docs/` for the detailed design and release checklist.
+
+## Validation scope
+
+Run `npm run verify` for source-level checks. See `docs/KNOWN-LIMITATIONS.md` before treating this as a store-ready release.

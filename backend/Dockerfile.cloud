@@ -1,0 +1,11 @@
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MUTALAAH_DATA_DIR=/var/data PORT=8080
+WORKDIR /app
+COPY requirements.txt requirements-cloud.txt ./
+RUN pip install --no-cache-dir -r requirements-cloud.txt
+COPY cloud_server.py page_ocr.py ./
+COPY tools/backup_cloud_cache.py ./tools/backup_cloud_cache.py
+# Render's persistent disk is mounted at /var/data at runtime.
+RUN mkdir -p /var/data
+EXPOSE 8080
+CMD ["sh", "-c", "exec uvicorn cloud_server:create_app --factory --host 0.0.0.0 --port ${PORT:-8080} --workers 1 --limit-concurrency 24 --timeout-keep-alive 5 --no-access-log"]
