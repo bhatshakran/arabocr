@@ -1076,57 +1076,70 @@
         white-space: nowrap;
       }
     </style>
-  </head>
-  <body>
-    <div class="app-shell">
-      <header class="topbar">
-        <a class="brand" href="/">
-          <span class="brand-mark">م</span>
-          <div>
-            <h1>Mutalaah Cache Directory</h1>
-            <small>/feed · SQLite OCR + IndexedDB Glossaries + Local Storage</small>
-          </div>
-        </a>
-        <div class="global-search-wrap">
-          <span class="search-icon">🔍</span>
-          <input id="globalSearch" class="global-search" type="search" placeholder="Search PDFs, Arabic/English words, meanings, roots, OCR text…" autocomplete="off" />
-          <button id="globalSearchClear" class="search-clear" type="button" title="Clear search">×</button>
-        </div>
-        <div class="top-actions">
-          <a class="btn" href="/ocr-studio" title="Open Visual OCR Correction Studio">✏️ Correction Studio</a>
-          <button id="heatmapQuickBtn" class="btn" type="button" title="Open Clean Reading & Page Mastery Heatmap">🔥 Heatmap</button>
-          <button id="analyticsQuickBtn" class="btn" type="button" title="Open Token Spend, Latency & Storage Analytics">📊 Analytics</button>
-          <button id="themeToggleBtn" class="btn" type="button" title="Toggle dark/light theme">◐ Theme</button>
-          <button id="refreshBtn" class="btn" type="button">↻ Refresh</button>
-          <a class="btn btn-primary" href="/">← Reader</a>
-        </div>
-      </header>
+  <style id="mutalaah-workspace-redesign">
 
-      <section class="kpi-strip" id="kpiStrip">
+/* Mutalaah workspace shell - shared with all utility pages. */
+:root{--bg:#f8f9f6;--nav:#f0f2ed;--surface:#fff;--surface-2:#f2f5ef;--border:#dfe5de;--text:#202b26;--muted:#67746c;--accent:#245341;--accent-soft:#e0ebe2;--blue:#386681;--blue-soft:#e5edf2;--amber:#976719;--amber-soft:#f5ead0;--purple:#77618c;--purple-soft:#ede8f1;--danger:#a13f42;--danger-soft:#f6e4e3;--rose:#a13f42;--rose-soft:#f6e4e3;--canvas-bg:#e5e9e3;--shadow:none;--radius:10px}
+body.dark{--bg:#151b19;--nav:#19211d;--surface:#1d2521;--surface-2:#26322a;--border:#344139;--text:#e3ebe4;--muted:#a9b8ad;--accent:#b9d5bf;--accent-soft:#2b4034;--blue:#a3c8e0;--blue-soft:#29414d;--amber:#e4c27c;--amber-soft:#443923;--purple:#cbb5e3;--purple-soft:#3c314c;--danger:#f0a3a1;--danger-soft:#462d2d;--rose:#f0a3a1;--rose-soft:#462d2d;--canvas-bg:#111713;--shadow:none;color-scheme:dark}
+html,body{height:auto;min-height:100%;font:14px/1.55 Inter,Tajawal,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text)}
+button,input,select,textarea{font:inherit}button,a,input,select,textarea,summary{-webkit-tap-highlight-color:transparent} :is(button,a,input,select,textarea,summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ws-shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh;min-height:100dvh;height:auto;overflow:visible}
+.ws-sidebar{position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;gap:25px;padding:25px 15px 20px;background:var(--nav);border-inline-end:1px solid var(--border);min-width:0;overflow:auto;scrollbar-width:thin}
+.ws-brand-row{display:flex;align-items:center;gap:10px;padding-inline:8px}.ws-brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--text);min-width:0}.ws-brand .brand-mark{width:38px;height:38px;flex:none;border-radius:9px;font-size:26px;background:#245341;color:#f1ead5}.ws-brand strong{display:block;font-size:20px;letter-spacing:-.05em;line-height:1.15}.ws-brand small{display:block;color:var(--muted);font-size:11px;margin-top:3px}.ws-label{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 10px 8px}.ws-navigation{display:flex;flex-direction:column;gap:0;min-width:0}.ws-nav{display:grid;gap:3px}.ws-nav-item{display:flex;align-items:center;text-align:start;gap:10px;padding:10px;min-height:40px;border:0;background:transparent;color:var(--muted);border-radius:6px;text-decoration:none;font-size:13px;cursor:pointer;min-width:0}.ws-nav-item:hover,.ws-nav-item[aria-current="page"]{background:var(--accent-soft);color:var(--accent);font-weight:650}.ws-icon{width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;fill:none}.ws-foot{margin-top:auto;padding:14px 10px 0;border-top:1px solid var(--border);color:var(--muted);font-size:11px;line-height:1.6}.ws-menu{display:none}.ws-main{min-width:0;overflow:visible}.ws-top{min-height:65px;padding:12px clamp(20px,3.4vw,48px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}.ws-crumb{display:flex;gap:9px;align-items:center;min-width:0}.ws-crumb strong{color:var(--text)}.ws-top-actions{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}.ws-content{max-width:1640px;margin:auto;padding:34px clamp(20px,3.4vw,48px) 40px;min-width:0}.ws-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:0 0 25px}.ws-eyebrow{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}.ws-heading h1{font-size:clamp(27px,3vw,36px);font-weight:650;line-height:1.2;letter-spacing:-.045em;margin:0;color:var(--text)}.ws-heading p:not(.ws-eyebrow){color:var(--muted);font-size:13px;margin:7px 0 0;line-height:1.6}.ws-card,.card{border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:none;padding:20px;margin:0 0 16px;min-width:0}.ws-card h2{font-size:17px;letter-spacing:-.025em;margin:0 0 4px;line-height:1.4}.ws-card p.ws-sub{margin:0 0 16px;color:var(--muted);font-size:12px}.btn,select.ctrl-select,input.ctrl-input,.hm-select,.local-filter-input,.global-search{min-height:38px;height:auto;font-size:13px;border-radius:6px;box-shadow:none;max-width:100%;min-width:0;padding:8px 12px}.btn{white-space:normal;justify-content:center;text-align:center;line-height:1.3}.btn-sm{min-height:34px;padding:6px 10px;font-size:12px}.btn-primary{background:var(--accent);border-color:var(--accent);color:white}body.dark .btn-primary,body.dark .tab-btn.active,body.dark .seg-btn.active,body.dark .p-chip.active,body.dark .filter-tab.active{color:#172b20}.btn-danger{background:transparent;color:var(--danger);border-color:var(--border)}.btn-danger:hover{background:var(--danger-soft)}.pill{border-radius:5px;padding:3px 7px;font-weight:550;white-space:normal;overflow-wrap:anywhere}.mono,.hash-line{font-family:inherit;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.ar{font-family:"Noto Naskh Arabic",Amiri,"Geeza Pro",serif;line-height:1.65}.ws-footer{margin-top:24px;color:var(--muted);font-size:11px;border-top:1px solid var(--border);padding-top:15px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+@media(max-width:1000px){.ws-shell{grid-template-columns:minmax(0,1fr)}.ws-sidebar{position:static;height:auto;padding:13px 16px;gap:0;border-inline-end:0;border-bottom:1px solid var(--border);overflow:visible}.ws-brand-row{padding:0}.ws-menu{display:inline-flex;margin-inline-start:auto;min-width:42px;min-height:42px}.ws-navigation,.ws-foot{display:none}.ws-sidebar.open .ws-navigation{display:flex;margin-top:18px}.ws-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-top{min-height:50px;padding:12px 16px}.ws-content{padding:24px 16px 32px}.ws-heading{margin-bottom:20px}.ws-card,.card{padding:16px}}
+@media(max-width:480px){.ws-top{gap:10px}.ws-top-actions{gap:5px}.ws-content{padding-inline:12px}.ws-card,.card{padding:13px}.ws-nav-item{font-size:12px;padding:8px}.ws-heading h1{font-size:28px}.btn,.btn-sm,select.ctrl-select,input.ctrl-input{min-height:40px}.ws-brand strong{font-size:18px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+
+
+.ws-directory{margin-top:26px;padding-top:18px;border-top:1px solid var(--border)}.sidebar-section-label{padding:0 10px 8px;font-size:10px;letter-spacing:.08em}.sidebar-scroll{padding:0;overflow:visible}.tree-item[data-select^="__"]{display:none}.tree-item{padding:10px 9px;border:0;border-radius:6px;gap:4px}.tree-item.active{background:var(--accent-soft);border:0;color:var(--accent)}.tree-item:hover{background:var(--surface-2)}.tree-item-title{font-size:12.5px;font-weight:600}.tree-item-sub{padding-left:0;gap:4px}.tree-item-sub .pill{padding:0 5px;background:transparent;color:var(--muted);font-size:10px;border:0}.tree-item-sub .pill.green,.tree-item-sub .pill.blue,.tree-item-sub .pill.amber{background:transparent;color:var(--muted)}.ws-top .global-search-wrap{margin:0;max-width:440px;flex:1 1 230px;min-width:0}.global-search{width:100%;background:var(--surface);padding:8px 32px;font-size:12px;height:38px}.search-icon{left:10px;display:flex}.search-icon svg{width:15px;height:15px}.ws-top .search-clear{padding:0 5px}.ws-top .btn{font-size:12px;font-weight:500}.ws-top .btn .ws-icon{width:15px;height:15px}.kpi-strip,.analytics-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:0;background:var(--surface);border:1px solid var(--border);border-radius:10px;gap:0;margin:0 0 22px;overflow:hidden}.kpi-strip[hidden]{display:none}.kpi-card{background:transparent;border:0;border-inline-end:1px solid var(--border);border-radius:0;box-shadow:none;padding:17px 18px;min-width:0;overflow-wrap:anywhere}.kpi-card:last-child{border-inline-end:0}.kpi-card small{font-size:12px;color:var(--muted);text-transform:none;letter-spacing:0;line-height:1.5}.kpi-card strong{font-size:clamp(21px,2.2vw,32px);letter-spacing:-.04em;line-height:1.2;margin:7px 0 5px;font-variant-numeric:tabular-nums;font-weight:650}.kpi-card span{font-size:11px;display:block;line-height:1.5}.main-pane{overflow:visible;padding:0;min-width:0}.pdf-header{gap:16px}.pdf-header>div{min-width:0}.pdf-header h2{font-size:20px;letter-spacing:-.02em}.pdf-header-actions{align-items:center}.hash-line{gap:6px 14px;font-size:11px}.page-legend{gap:10px 16px;margin-bottom:15px}.page-legend>strong{width:100%;font-size:17px;color:var(--text);letter-spacing:-.025em}.page-legend>span{font-size:11px}.dot{width:9px;height:9px}.pages-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(89px,1fr));gap:7px}.page-tile{min-width:0;padding:10px;border-radius:6px;min-height:64px;gap:4px;border:1px solid var(--border);background:var(--surface-2);text-align:start;overflow-wrap:anywhere}.page-tile.has-both{border-inline-start:3px solid var(--accent);background:var(--accent-soft)}.page-tile.has-partial{border-inline-start:3px solid var(--amber);background:var(--amber-soft)}.page-tile.has-ocr{border-inline-start:3px solid var(--blue);background:var(--blue-soft)}.page-tile.has-gloss{border-inline-start:3px solid var(--purple);background:var(--purple-soft)}.page-tile.active{outline:2px solid var(--text);outline-offset:1px;box-shadow:none}.page-tile strong{font-size:13px}.page-tile small{font-size:10px;line-height:1.4}.tabs-bar{align-items:center;gap:12px;margin-bottom:15px;padding-bottom:12px}.tabs-bar>strong,.tabs-bar>div>strong{font-size:17px;font-weight:650;letter-spacing:-.025em;color:var(--text)}.tabs-bar .mono{font-size:11px}.tabs{gap:4px;min-width:0}.tab-btn,.seg-btn{min-height:36px;border-radius:6px;padding:7px 11px;font-size:12px}.tab-btn:not(.active){background:transparent}.tabs-bar>div{min-width:0;flex-wrap:wrap}.local-filter-row{gap:8px;align-items:center}.local-filter-input{flex:1 1 200px;width:100%;max-width:350px;background:var(--surface)}.table-wrap{border-radius:7px;max-width:100%;overflow:auto;scrollbar-width:thin}.table-wrap table{font-size:12px}.table-wrap th{font-size:11px;letter-spacing:0;text-transform:none;padding:10px 12px}.table-wrap td{padding:11px 12px;overflow-wrap:anywhere}.table-wrap td .btn{max-width:260px}.table-wrap .ar{font-size:18px}.wordmap-split{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:18px}.wordmap-split>*{min-width:0}.wordmap-canvas-card{padding:12px;border-radius:8px;background:var(--surface-2);position:sticky;top:12px}.wordmap-svg-wrap{border-radius:5px}.wm-inspect-bar{font-size:12px;min-height:46px;border-radius:6px}.wordmap-split .table-wrap{max-height:720px;overflow:auto}.wm-poly:hover,.wm-poly.selected{stroke:#245341;fill:rgba(36,83,65,.34);stroke-width:2.6}.wm-poly.missing{stroke:var(--amber)}.analytics-toolbar,.hm-header-bar{margin:0 0 18px;gap:12px;padding:0;align-items:center}.analytics-toolbar>div:first-child,.hm-header-bar>div:first-child{flex:1 1 220px;min-width:0}.analytics-toolbar h2,.hm-header-bar h2{font-size:16px!important;letter-spacing:-.025em}.analytics-toolbar .mono,.hm-header-bar .mono{font-size:11px}.analytics-toolbar>div:last-child,.hm-controls{flex-wrap:wrap;min-width:0}.analytics-grid-2{gap:16px;margin-bottom:16px;align-items:start;grid-template-columns:repeat(2,minmax(0,1fr))}.chart-wrap{min-width:0}.chart-wrap .chart-svg{min-width:480px}.chart-tooltip,.meter-card{border-radius:7px}.hbar-head{flex-wrap:wrap}.hbar-track{height:7px;border:0;background:var(--surface-2)}.hbar-fill.blue{background:var(--blue)}.hbar-fill.purple{background:var(--purple)}.hm-select{max-width:100%;min-width:0}.hm-controls{flex:1 1 auto;justify-content:flex-end}.seg-group{border-radius:7px;flex-wrap:wrap;max-width:100%}.seg-btn{white-space:normal}.hm-page-matrix{grid-template-columns:repeat(auto-fill,minmax(49px,1fr));gap:7px}.hm-page-cell{height:51px;border-radius:6px;gap:4px}.hm-page-cell.selected{outline:2px solid var(--text);outline-offset:1px;box-shadow:none}.hm-page-cell small{font-size:11px}.hm-page-cell strong{font-size:13px}.hm-legend{gap:9px 13px}.hm-word-chip{border-radius:7px;padding:9px 11px;flex:1 1 125px;justify-content:space-between;max-width:100%}.hm-word-chip small{max-width:120px}.hm-cal-grid{grid-template-rows:repeat(7,18px);grid-auto-columns:18px;gap:5px}.hm-cal-cell{width:18px;height:18px;border-radius:4px}.meaning-modal{border-radius:11px;box-shadow:0 16px 60px #0004;max-height:88dvh}.def-box{border-radius:8px}.meaning-modal-head{gap:10px}.meaning-title-wrap{min-width:0;overflow-wrap:anywhere}.meaning-modal-body{min-height:0}.morph-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.morph-cell{flex-wrap:wrap;min-width:0}.json-view{max-width:100%}.empty-state{line-height:1.65}
+@media(max-width:1250px){.kpi-strip,.analytics-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important}.kpi-card{border-bottom:1px solid var(--border)}.wordmap-split{grid-template-columns:1fr}.wordmap-canvas-card{position:static;width:100%;max-width:510px;margin:auto}.wordmap-split .table-wrap{max-height:none}.analytics-grid-2{grid-template-columns:1fr}}
+@media(max-width:1000px){.ws-directory .sidebar-scroll{max-height:240px;overflow:auto}.ws-top .global-search-wrap{order:3;flex-basis:100%;max-width:none}.ws-top-actions{margin-inline-start:auto}.hm-controls{justify-content:flex-start}.ws-foot{display:none}}
+@media(max-width:640px){.kpi-strip,.analytics-kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important}.kpi-card{padding:12px}.kpi-card strong{font-size:24px}.kpi-card small{font-size:11px}.kpi-card span{font-size:10px}.pdf-header-actions{width:100%}.pages-grid{grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}.tabs{width:100%}.tab-btn{flex:1 1 auto;min-height:40px}.hm-page-matrix{grid-template-columns:repeat(auto-fill,minmax(43px,1fr));gap:5px}.hm-page-cell{height:45px}.hm-legend{font-size:11px}.hm-controls>*{max-width:100%}.seg-btn{min-height:40px}.chart-wrap .chart-svg{min-width:460px}.morph-grid{grid-template-columns:1fr}.local-filter-row>*{max-width:100%}.ws-top .btn span.ws-btn-label{display:none}.wordmap-canvas-card{padding:8px}.modal-backdrop{padding:8px}.meaning-modal{max-height:93dvh}}
+
+/* Clean intensity scale for hard-word and review metrics; preserve categorical cache colors. */
+:root{--heat-1:#e5ede7;--heat-2:#cbdcd0;--heat-3:#a6c2ae;--heat-4:#769e85}
+body.dark{--heat-1:#293e31;--heat-2:#385642;--heat-3:#4c7356;--heat-4:#65976f}
+body .hm-page-cell.heat-1{background:var(--heat-1);border-color:var(--border)}
+body .hm-page-cell.heat-2{background:var(--heat-2);border-color:var(--border)}
+body .hm-page-cell.heat-3{background:var(--heat-3);border-color:var(--border)}
+body .hm-page-cell.heat-4{background:var(--heat-4);border-color:var(--border);color:#14271c}
+body.dark .hm-page-cell.heat-1,body.dark .hm-page-cell.heat-2,body.dark .hm-page-cell.heat-3,body.dark .hm-page-cell.heat-4{background:var(--heat-1);border-color:var(--border)}
+body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.heat-3{background:var(--heat-3)}body.dark .hm-page-cell.heat-4{background:var(--heat-4);color:#101d15}
+.hm-legend .hm-swatch[style*="36,83,65,0.22"]{background:var(--heat-1)!important}
+.hm-legend .hm-swatch[style*="217,119,6,0.32"]{background:var(--heat-2)!important}
+.hm-legend .hm-swatch[style*="234,88,12,0.45"]{background:var(--heat-3)!important}
+.hm-legend .hm-swatch[style*="225,29,72,0.5"]{background:var(--heat-4)!important}
+.hm-header-bar h2,.analytics-toolbar h2{display:none}
+.hm-header-bar .mono,.analytics-toolbar .mono{line-height:1.5}
+.pages-grid{max-height:310px;overflow:auto;padding:3px;scrollbar-width:thin}
+.hm-page-matrix{max-height:420px;overflow:auto;padding:3px;scrollbar-width:thin}
+@media(max-width:640px){.pages-grid{max-height:250px}.hm-page-matrix{max-height:350px}}
+
+</style>
+<link rel="stylesheet" href="/vendor/fonts/fonts.css" />
+</head>
+  <body>
+<div class="ws-shell app-shell">
+ <aside class="ws-sidebar" aria-label="Study workspace">
+    <div class="ws-brand-row"><a class="ws-brand" href="/"><span class="brand-mark">م</span><span><strong>Mutalaah</strong><small>Study workspace</small></span></a><button class="ws-menu btn" id="wsMenu" type="button" aria-controls="wsNavigation" aria-expanded="false" aria-label="Toggle navigation"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
+    <div class="ws-navigation" id="wsNavigation"><p class="ws-label">Workspace</p><nav class="ws-nav"><button class="ws-nav-item" type="button" id="heatmapQuickBtn" data-ws-view="heatmap"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Word heatmap</span></button><a class="ws-nav-item" href="/ocr-studio"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20H4V4h16v8M12 17l6-6 3 3-6 6-4 1zM16 13l3 3"/></svg><span>OCR correction</span></a><button class="ws-nav-item" type="button" data-ws-view="cache" id="wsCacheNav"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg><span>Cache feed</span></button><button class="ws-nav-item" type="button" id="analyticsQuickBtn" data-ws-view="analytics"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 16v-5M12 16V7M17 16V4"/></svg><span>Analytics</span></button><button class="ws-nav-item" type="button" data-ws-view="storage" id="wsStorageNav"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg><span>Storage & sessions</span></button><a class="ws-nav-item" href="/"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM8 4h4v16H8zM15 4l5-1 3 16-5 1z"/></svg><span>Back to reader</span></a></nav>
+ <div class="ws-directory"><div class="sidebar-section-label"><span>Cached books</span><span id="sidebarCount">0</span></div><button id="wsAllWordsNav" class="ws-nav-item" type="button"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><span>All cached words</span></button><div class="sidebar-scroll" id="sidebarTree"></div></div>
+ </div><div class="ws-foot">Mutalaah · مطالعة<br>Local cache workspace</div></aside>
+ <div class="ws-main">
+ <header class="ws-top"><div class="ws-crumb">Workspace <span>/</span><strong id="wsCrumb">Cache feed</strong></div>
+ <div class="global-search-wrap"><span class="search-icon"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input id="globalSearch" class="global-search" type="search" placeholder="Search books, words, meanings, roots…" aria-label="Search cache" autocomplete="off"/><button id="globalSearchClear" class="search-clear" type="button" title="Clear search">×</button></div>
+ <div class="ws-top-actions"><button id="themeToggleBtn" class="btn" type="button" title="Toggle theme" aria-label="Toggle theme"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/></svg><span class="ws-btn-label">Theme</span></button><button id="refreshBtn" class="btn" type="button" title="Refresh cache" aria-label="Refresh cache"><svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span class="ws-btn-label">Refresh</span></button></div></header>
+ <div class="ws-content"><div class="ws-heading"><div><p class="ws-eyebrow" id="wsEyebrow">CACHE DIRECTORY</p><h1 id="wsTitle">Cache feed</h1><p id="wsDescription">Inspect stored OCR, page meanings and prepared book data.</p></div></div>
+ <section class="kpi-strip" id="kpiStrip">
         <div class="kpi-card"><small>Cached PDFs / Books</small><strong id="kpiPdfs">—</strong><span id="kpiPdfsSub">Loading…</span></div>
         <div class="kpi-card"><small>OCR Word Maps (SQLite)</small><strong id="kpiOcrPages">—</strong><span id="kpiOcrSub">—</span></div>
         <div class="kpi-card"><small>Page Glossaries (IndexedDB)</small><strong id="kpiGlossPages">—</strong><span id="kpiGlossSub">—</span></div>
         <div class="kpi-card"><small>Saved Dictionary</small><strong id="kpiDict">—</strong><span id="kpiDictSub">—</span></div>
         <div class="kpi-card"><small>AI Cache &amp; Tashkil</small><strong id="kpiAi">—</strong><span id="kpiAiSub">—</span></div>
       </section>
-
-      <div class="workspace">
-        <aside class="sidebar">
-          <div class="sidebar-section-label">
-            <span>Directory</span>
-            <span id="sidebarCount">0</span>
-          </div>
-          <div class="sidebar-scroll" id="sidebarTree"></div>
-        </aside>
-
-        <main class="main-pane" id="mainPane">
-          <div class="empty-state"><strong>Loading cached data…</strong>Inspecting SQLite server cache and browser IndexedDB.</div>
-        </main>
-      </div>
-    </div>
-
-
-    <div id="meaningBackdrop" class="modal-backdrop" aria-hidden="true">
+ <main class="main-pane" id="mainPane"><div class="empty-state"><strong>Loading cached data…</strong>Inspecting SQLite server cache and browser IndexedDB.</div></main>
+ <footer class="ws-footer"><span>Mutalaah · مطالعة</span><span>Cache directory &amp; study insights</span></footer></div></div></div>
+     <div id="meaningBackdrop" class="modal-backdrop" aria-hidden="true">
       <section class="meaning-modal" role="dialog" aria-modal="true" aria-labelledby="mdWordTitle">
         <div class="meaning-modal-head">
           <div class="meaning-head-left">
@@ -1144,7 +1157,8 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script>
+
+<script>
       const DB_NAME = "MutaalaLibrary";
       const STORE = {
         books: [],
@@ -4012,5 +4026,57 @@
 
       void loadAllData();
     </script>
-  </body>
+  <script>
+
+(() => {
+ const nav = document.querySelector('.ws-sidebar');
+ const menu = document.getElementById('wsMenu');
+ menu.addEventListener('click', () => {const open=nav.classList.toggle('open');menu.setAttribute('aria-expanded',String(open));});
+ window.wsCloseMenu=()=>{nav.classList.remove('open');menu.setAttribute('aria-expanded','false');};
+})();
+
+
+(() => {
+ const tree=document.getElementById('sidebarTree'), metrics=document.getElementById('kpiStrip');
+ let lastBook='';
+ const headings={cache:['Cache feed','CACHE DIRECTORY','Inspect stored OCR, page meanings and prepared book data.'],heatmap:['Word heatmap','VOCABULARY INSIGHTS','Explore reading difficulty, review hotspots and offline coverage.'],analytics:['Analytics','SYSTEM PERFORMANCE','Monitor token spend, cache efficiency, latency and storage.'],storage:['Storage & sessions','CACHE HEALTH','Inspect browser data, backend caches and active PDF sessions.']};
+ function sync(){
+   const selected=tree.querySelector('.tree-item.active')?.dataset.select || '__search_all__';
+   const view=selected==='__heatmap__'?'heatmap':selected==='__analytics__'?'analytics':selected==='__local_storage__'?'storage':'cache';
+   const [title,eyebrow,desc]=headings[view];
+   document.getElementById('wsTitle').textContent=title; document.getElementById('wsEyebrow').textContent=eyebrow;document.getElementById('wsDescription').textContent=desc;document.getElementById('wsCrumb').textContent=title;
+   metrics.hidden=view==='heatmap'||view==='analytics';
+   if(!selected.startsWith('__'))lastBook=selected;
+   const all=document.getElementById('wsAllWordsNav');if(selected==='__search_all__')all.setAttribute('aria-current','page');else all.removeAttribute('aria-current');
+   document.querySelectorAll('[data-ws-view]').forEach(b=>{if(b.dataset.wsView===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+   // Strip decorative leading emoji only from book labels; underlying titles/data stay untouched.
+   tree.querySelectorAll('.tree-item:not([data-select^="__"]) .tree-item-title').forEach(el=>{if(el.firstChild?.nodeType===3)el.firstChild.textContent=el.firstChild.textContent.replace(/^📁\s*/u,'');});
+   // Original renderers and handlers are unchanged. Use their active state as the source of truth.
+ }
+ new MutationObserver(sync).observe(tree,{childList:true});
+ const main=document.getElementById('mainPane');
+ let oldGrid=null,oldHeat=null;
+ new MutationObserver(()=>{
+   // Keep the selected page visible within its own scrollable directory.
+   for(const [id,active] of [['pagesGrid','.page-tile.active'],['hmPageMatrix','.hm-page-cell.selected']]){
+     const grid=document.getElementById(id);if(!grid)continue;
+     if(id==='pagesGrid'){if(grid===oldGrid)continue;oldGrid=grid;}else{if(grid===oldHeat)continue;oldHeat=grid;}
+     const tile=grid.querySelector(active);if(!tile)continue;
+     const a=grid.getBoundingClientRect(),b=tile.getBoundingClientRect();if(b.bottom>a.bottom)grid.scrollTop+=b.bottom-a.bottom+5;else if(b.top<a.top)grid.scrollTop+=b.top-a.top-5;
+   }
+ }).observe(main,{childList:true});
+ document.getElementById('wsCacheNav').addEventListener('click',()=>{const first=[...tree.querySelectorAll('.tree-item:not([data-select^="__"])')].find(b=>b.dataset.select===lastBook)||tree.querySelector('.tree-item:not([data-select^="__"])');(first||tree.querySelector('[data-select="__search_all__"]'))?.click();});
+ document.getElementById('wsAllWordsNav').addEventListener('click',()=>tree.querySelector('[data-select="__search_all__"]')?.click());
+ document.getElementById('wsStorageNav').addEventListener('click',()=>tree.querySelector('[data-select="__local_storage__"]')?.click());
+ document.querySelectorAll('[data-ws-view],#wsAllWordsNav').forEach(b=>b.addEventListener('click',()=>{window.wsCloseMenu();window.scrollTo(0,0);}));
+ tree.addEventListener('click',e=>{if(e.target.closest('[data-select]')){window.wsCloseMenu();window.scrollTo(0,0);}});
+ // Link to storage from the correction studio, after the original data initialization.
+ if(new URLSearchParams(location.search).get('view')==='storage'){
+   const obs=new MutationObserver(()=>{const b=tree.querySelector('[data-select="__local_storage__"]');if(b){obs.disconnect();b.click();}});obs.observe(tree,{childList:true});if(tree.querySelector('[data-select="__local_storage__"]')){obs.disconnect();tree.querySelector('[data-select="__local_storage__"]').click();}
+ }
+ sync();
+})();
+
+</script>
+</body>
 </html>
