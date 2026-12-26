@@ -773,6 +773,11 @@
           </label>
 
           <label class="select-setting">
+            <span><strong data-i18n="setArabicDialect">Arabic dialect / register (this book)</strong><small data-i18n="setArabicDialectDesc">Saved per book — helps AI catch Palestinian/Levantine, Egyptian, or classical usage</small></span>
+            <select id="arabicDialectSelect"></select>
+          </label>
+
+          <label class="select-setting">
             <span><strong data-i18n="setTextDir">Text direction</strong><small data-i18n="setTextDirDesc">Auto detects Arabic and applies right-to-left layout</small></span>
             <select id="textDirectionSelect">
               <option value="auto" data-i18n="optAuto">Automatic</option>
@@ -848,7 +853,10 @@
             </div>
           </label>
 
-          <input id="geminiModelInput" type="hidden" />
+          <label class="select-setting">
+            <span><strong data-i18n="setGeminiModel">Mutalaah AI model</strong><small data-i18n="setGeminiModelDesc">Switch anytime via LiteLLM — Gemini 3.5 / 3.8 / 4, OpenAI GPT, Claude, DeepSeek, Groq, or Ollama</small></span>
+            <select id="geminiModelInput"></select>
+          </label>
 
           <div class="gemini-actions">
             <button id="testGeminiButton" class="secondary-button" type="button" data-i18n="btnTestGemini">Test Mutalaah AI connection</button>
@@ -1684,6 +1692,7 @@
                   <span id="lookupLemma"></span>
                   <span id="lookupPartOfSpeech" class="part-badge"></span>
                   <span id="lookupGrammarLabel" class="grammar-badge"></span>
+                  <span id="lookupRegisterLabel" class="grammar-badge is-hidden"></span>
                 </div>
               </div>
               <button id="lookupStarButton" class="star-button" type="button" aria-label="Star word" title="Star word">
@@ -1799,6 +1808,6 @@
         </div>
     </div>
 
-    <script type="module" src="./app.js?v=20261207-heatmap-pack-v9"></script>
+    <script type="module" src="./app.js?v=20261207-heatmap-pack-v5"></script>
   </body>
 </html>

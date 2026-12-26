@@ -17,7 +17,7 @@
     "android:apk": "npm run cap:sync && node scripts/build-android.mjs apk",
     "android:aab": "npm run cap:sync && node scripts/build-android.mjs aab",
     "ios:open": "npm run cap:sync && cap open ios",
-    "backend:dev": "python backend/server.py --host 127.0.0.1 --port 9000",
+    "backend:dev": "python3 backend/server.py --host 127.0.0.1 --port 9000",
     "android:init": "cap add android",
     "ios:init": "cap add ios",
     "ios:sync": "npm run build && cap sync ios",

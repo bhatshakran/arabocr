@@ -6,6 +6,10 @@
     <title>Mutalaah · Cache Directory (/feed)</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23113B2E%27/%3E%3Ctext x=%2732%27 y=%2742%27 text-anchor=%27middle%27 fill=%27%23FBF0D2%27 font-family=%27serif%27 font-size=%2734%27 font-weight=%27700%27%3E%D9%85%3C/text%3E%3C/svg%3E" />
     <style>
+      /* ============================================================
+         Mutalaah Cache Directory — visual refresh (CSS-only)
+         Palette, class names, and CSS variables unchanged.
+         ============================================================ */
       :root {
         --bg: #f5f3ee;
         --surface: #ffffff;
@@ -23,8 +27,20 @@
         --purple-soft: rgba(124, 58, 237, 0.12);
         --danger: #b91c1c;
         --danger-soft: rgba(185, 28, 28, 0.11);
-        --shadow: 0 2px 10px rgba(18, 36, 30, 0.05);
-        --radius: 12px;
+
+        --shadow: 0 1px 2px rgba(18, 36, 30, 0.04), 0 8px 22px rgba(18, 36, 30, 0.06);
+        --shadow-sm: 0 1px 2px rgba(18, 36, 30, 0.05);
+        --shadow-lg: 0 24px 64px rgba(10, 25, 20, 0.18);
+
+        --radius: 16px;
+        --radius-sm: 9px;
+        --radius-md: 13px;
+        --radius-lg: 18px;
+        --radius-xl: 20px;
+
+        --ring: 0 0 0 3px var(--accent-soft);
+        --ease: cubic-bezier(0.2, 0.8, 0.25, 1);
+
         --ar-font: "Noto Naskh Arabic", "Amiri", "Geeza Pro", "Traditional Arabic", serif;
       }
       body.dark {
@@ -44,7 +60,12 @@
         --purple-soft: rgba(167, 139, 250, 0.15);
         --danger: #f87171;
         --danger-soft: rgba(248, 113, 113, 0.16);
-        --shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+
+        --shadow: 0 2px 8px rgba(0, 0, 0, 0.35), 0 10px 28px rgba(0, 0, 0, 0.22);
+        --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+        --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.55);
+
+        --ring: 0 0 0 3px var(--accent-soft);
       }
 
       * { box-sizing: border-box; }
@@ -56,910 +77,466 @@
         color: var(--text);
         font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         font-size: 14px;
-        line-height: 1.45;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: optimizeLegibility;
       }
 
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(900px 520px at 6% -8%, var(--accent-soft), transparent 62%),
+          radial-gradient(760px 440px at 104% -4%, var(--blue-soft), transparent 58%);
+        opacity: 0.7;
+      }
+
+      *::-webkit-scrollbar { width: 10px; height: 10px; }
+      *::-webkit-scrollbar-track { background: transparent; }
+      *::-webkit-scrollbar-thumb {
+        background: var(--border);
+        border-radius: 999px;
+        border: 3px solid transparent;
+        background-clip: content-box;
+      }
+      *::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: content-box; }
+
       .app-shell {
+        position: relative;
+        z-index: 1;
         display: flex;
         flex-direction: column;
         height: 100vh;
         overflow: hidden;
       }
 
-      /* Topbar */
+      /* ---------------- Topbar ---------------- */
       .topbar {
         display: flex;
         align-items: center;
-        gap: 12px;
-        padding: 10px 18px;
+        gap: 14px;
+        padding: 12px 20px;
         background: var(--surface);
+        background: color-mix(in srgb, var(--surface) 84%, transparent);
+        backdrop-filter: saturate(140%) blur(14px);
+        -webkit-backdrop-filter: saturate(140%) blur(14px);
         border-bottom: 1px solid var(--border);
         flex-shrink: 0;
+        z-index: 6;
       }
       .brand {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 11px;
         text-decoration: none;
         color: inherit;
         flex-shrink: 0;
+        padding: 4px 8px 4px 4px;
+        border-radius: 12px;
+        transition: background 0.18s var(--ease);
       }
+      .brand:hover { background: var(--surface-2); }
       .brand-mark {
-        width: 32px;
-        height: 32px;
-        border-radius: 9px;
-        background: #113b2e;
+        width: 36px;
+        height: 36px;
+        border-radius: 11px;
+        background: linear-gradient(150deg, #1d4a39, #113b2e 62%, #0d2f24);
         color: #fbf0d2;
         display: grid;
         place-items: center;
         font-family: var(--ar-font);
-        font-size: 19px;
+        font-size: 20px;
         font-weight: 700;
+        box-shadow: 0 4px 12px rgba(17, 59, 46, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       }
-      .brand h1 {
-        margin: 0;
-        font-size: 15px;
-        font-weight: 700;
-        letter-spacing: -0.01em;
-      }
-      .brand small {
-        display: block;
-        color: var(--muted);
-        font-size: 11px;
-        font-weight: 500;
-      }
-      .global-search-wrap {
-        flex: 1 1 320px;
-        max-width: 560px;
-        position: relative;
-        margin-inline: auto;
-      }
+      body.dark .brand-mark { background: linear-gradient(150deg, #2a6b53, #1a4a39); }
+      .brand h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.015em; }
+      .brand small { display: block; color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: 0.005em; }
+
+      .global-search-wrap { flex: 1 1 320px; max-width: 560px; position: relative; margin-inline: auto; }
       .global-search {
         width: 100%;
-        height: 36px;
-        padding: 0 36px 0 34px;
-        border-radius: 10px;
+        height: 40px;
+        padding: 0 38px 0 38px;
+        border-radius: 12px;
         border: 1px solid var(--border);
         background: var(--surface-2);
         color: var(--text);
         font: inherit;
         outline: none;
+        transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.18s var(--ease);
       }
-      .global-search:focus {
-        border-color: var(--accent);
-        box-shadow: 0 0 0 3px var(--accent-soft);
-      }
+      .global-search::placeholder { color: var(--muted); opacity: 0.78; }
+      .global-search:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+      .global-search:focus { background: var(--surface); border-color: var(--accent); box-shadow: var(--ring); }
       .search-icon {
-        position: absolute;
-        left: 11px;
-        top: 50%;
-        transform: translateY(-50%);
-        color: var(--muted);
-        pointer-events: none;
-        font-size: 13px;
+        position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
+        color: var(--muted); pointer-events: none; font-size: 13px;
       }
       .search-clear {
-        position: absolute;
-        right: 8px;
-        top: 50%;
-        transform: translateY(-50%);
-        border: 0;
-        background: transparent;
-        color: var(--muted);
-        cursor: pointer;
-        font-size: 16px;
-        display: none;
+        position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
+        width: 26px; height: 26px; border-radius: 9px; border: 0; background: transparent;
+        color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; display: none;
+        transition: background 0.15s var(--ease), color 0.15s var(--ease);
       }
+      .search-clear:hover { background: var(--accent-soft); color: var(--text); }
       .search-clear.show { display: block; }
 
-      .top-actions {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-shrink: 0;
-      }
+      .top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+      /* ---------------- Buttons ---------------- */
       .btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        height: 34px;
-        padding: 0 12px;
-        border-radius: 9px;
-        border: 1px solid var(--border);
-        background: var(--surface);
-        color: var(--text);
-        font: inherit;
-        font-size: 12.5px;
-        font-weight: 600;
-        cursor: pointer;
-        text-decoration: none;
-        white-space: nowrap;
+        display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px;
+        border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+        color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600;
+        letter-spacing: -0.005em; cursor: pointer; text-decoration: none; white-space: nowrap;
+        transition: background 0.18s var(--ease), border-color 0.18s var(--ease),
+          transform 0.12s var(--ease), box-shadow 0.18s var(--ease);
       }
-      .btn:hover { background: var(--surface-2); }
+      .btn:hover { background: var(--surface-2); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+      .btn:active { transform: translateY(1px); }
+      .btn:focus-visible { outline: none; box-shadow: var(--ring); }
       .btn-primary {
         background: var(--accent);
-        border-color: var(--accent);
-        color: #fff;
+        background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, #fff), var(--accent));
+        border-color: var(--accent); color: #fff;
+        box-shadow: 0 4px 14px rgba(36, 83, 65, 0.24);
       }
-      .btn-primary:hover { filter: brightness(1.06); background: var(--accent); }
-      .btn-danger {
-        color: var(--danger);
-        border-color: rgba(185, 28, 28, 0.25);
-        background: var(--danger-soft);
-      }
-      .btn-danger:hover { filter: brightness(0.96); }
-      .btn-sm { height: 28px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+      .btn-primary:hover { background: var(--accent); border-color: var(--accent); filter: brightness(1.06); }
+      .btn-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 28%, transparent); background: var(--danger-soft); }
+      .btn-danger:hover { background: var(--danger-soft); filter: brightness(0.97); }
+      .btn-sm { height: 29px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
 
-      /* Stats strip */
+      /* ---------------- KPI strip ---------------- */
       .kpi-strip {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 10px;
-        padding: 10px 18px;
-        background: var(--bg);
-        border-bottom: 1px solid var(--border);
-        flex-shrink: 0;
+        display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;
+        padding: 14px 20px; background: transparent;
+        border-bottom: 1px solid var(--border); flex-shrink: 0;
       }
       .kpi-card {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 8px 12px;
-        box-shadow: var(--shadow);
-      }
-      .kpi-card small {
-        display: block;
-        color: var(--muted);
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-      }
-      .kpi-card strong {
-        display: block;
-        font-size: 18px;
-        margin-top: 2px;
-      }
-      .kpi-card span {
-        font-size: 11.5px;
-        color: var(--muted);
-      }
-
-      /* Main Directory Split */
-      .workspace {
-        display: grid;
-        grid-template-columns: 310px 1fr;
-        flex: 1 1 auto;
-        min-height: 0;
+        position: relative; background: var(--surface); border: 1px solid var(--border);
+        border-radius: 14px; padding: 11px 14px 12px 16px; box-shadow: var(--shadow-sm);
         overflow: hidden;
+        transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease);
       }
+      .kpi-card::before {
+        content: ""; position: absolute; inset: 0 auto 0 0; width: 3px;
+        background: linear-gradient(180deg, var(--accent), transparent 88%); opacity: 0.55;
+      }
+      .kpi-card:hover {
+        transform: translateY(-1px); box-shadow: var(--shadow);
+        border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+      }
+      .kpi-card small { display: block; color: var(--muted); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+      .kpi-card strong { display: block; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; margin-top: 3px; }
+      .kpi-card span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-      /* Sidebar Directory Tree */
+      /* ---------------- Workspace ---------------- */
+      .workspace { display: grid; grid-template-columns: 320px 1fr; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+
+      /* ---------------- Sidebar ---------------- */
       .sidebar {
         background: var(--surface);
-        border-right: 1px solid var(--border);
-        display: flex;
-        flex-direction: column;
-        min-height: 0;
-        overflow: hidden;
+        background: color-mix(in srgb, var(--surface) 92%, transparent);
+        backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        border-right: 1px solid var(--border); display: flex; flex-direction: column;
+        min-height: 0; overflow: hidden;
       }
       .sidebar-section-label {
-        padding: 10px 14px 6px;
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: var(--muted);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
+        padding: 16px 18px 10px; font-size: 10.5px; font-weight: 700;
+        text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+        display: flex; justify-content: space-between; align-items: center;
       }
-      .sidebar-scroll {
-        flex: 1 1 auto;
-        overflow-y: auto;
-        padding: 0 8px 16px;
+      #sidebarCount {
+        text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 11.5px;
+        padding: 2px 9px; border-radius: 999px; background: var(--surface-2);
+        border: 1px solid var(--border); color: var(--muted);
       }
+      .sidebar-scroll { flex: 1 1 auto; overflow-y: auto; padding: 0 10px 22px; }
+
       .tree-item {
-        width: 100%;
-        text-align: left;
-        border: 1px solid transparent;
-        background: transparent;
-        color: var(--text);
-        border-radius: 9px;
-        padding: 8px 10px;
-        margin-bottom: 3px;
-        cursor: pointer;
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        font: inherit;
+        width: 100%; text-align: left; border: 1px solid transparent; background: transparent;
+        color: var(--text); border-radius: 12px; padding: 10px 12px; margin-bottom: 4px;
+        cursor: pointer; display: flex; flex-direction: column; gap: 5px; font: inherit;
+        transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
       }
       .tree-item:hover { background: var(--surface-2); }
       .tree-item.active {
         background: var(--accent-soft);
-        border-color: var(--accent);
+        border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+        box-shadow: inset 3px 0 0 var(--accent);
       }
-      .tree-item-title {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        font-weight: 600;
-        font-size: 13px;
-        word-break: break-word;
-      }
-      .tree-item-sub {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 5px;
-        font-size: 11px;
-        color: var(--muted);
-        padding-left: 20px;
-      }
+      .tree-item-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; letter-spacing: -0.005em; word-break: break-word; }
+      .tree-item-sub { display: flex; flex-wrap: wrap; gap: 5px; font-size: 11px; color: var(--muted); padding-left: 22px; }
 
       .pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 3px;
-        padding: 1px 7px;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 600;
-        background: var(--surface-2);
-        border: 1px solid var(--border);
-        color: var(--muted);
+        display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px;
+        border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.01em;
+        background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); white-space: nowrap;
       }
       .pill.green { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
       .pill.blue { background: var(--blue-soft); border-color: transparent; color: var(--blue); }
       .pill.amber { background: var(--amber-soft); border-color: transparent; color: var(--amber); }
 
-      /* Main Inspector Pane */
-      .main-pane {
-        overflow-y: auto;
-        padding: 16px 20px 36px;
-        min-width: 0;
-      }
+      /* ---------------- Main pane ---------------- */
+      .main-pane { overflow-y: auto; padding: 20px 24px 48px; min-width: 0; overscroll-behavior: contain; }
 
       .card {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        padding: 14px 16px;
-        margin-bottom: 14px;
-        box-shadow: var(--shadow);
+        background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+        padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow-sm);
+        transition: box-shadow 0.2s var(--ease), border-color 0.2s var(--ease);
       }
-      .pdf-header {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 12px;
-      }
-      .pdf-header h2 {
-        margin: 0 0 4px;
-        font-size: 18px;
-      }
-      .hash-line {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11.5px;
-        color: var(--muted);
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        align-items: center;
-      }
-      .pdf-header-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-      }
+      .card:hover { box-shadow: var(--shadow); }
 
-      /* Page Directory Grid */
-      .page-legend {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        align-items: center;
-        margin-bottom: 10px;
-        font-size: 12px;
-        color: var(--muted);
+      .pdf-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 14px; }
+      .pdf-header h2 { margin: 0 0 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.25; }
+      .hash-line {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+        color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
       }
-      .dot {
-        display: inline-block;
-        width: 9px;
-        height: 9px;
-        border-radius: 50%;
-        margin-right: 4px;
-      }
+      .pdf-header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+      /* ---------------- Page directory ---------------- */
+      .page-legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
+      .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
       .dot-both { background: var(--accent); }
       .dot-partial { background: var(--amber); }
       .dot-ocr { background: var(--blue); }
       .dot-gloss { background: var(--purple); }
 
-      .pages-grid {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 7px;
-      }
+      .pages-grid { display: flex; flex-wrap: wrap; gap: 8px; }
       .page-tile {
-        min-width: 78px;
-        padding: 6px 9px;
-        border-radius: 9px;
-        border: 1px solid var(--border);
-        background: var(--surface-2);
-        color: var(--text);
-        cursor: pointer;
-        text-align: left;
-        font: inherit;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+        min-width: 84px; padding: 8px 11px; border-radius: 12px; border: 1px solid var(--border);
+        background: var(--surface-2); color: var(--text); cursor: pointer; text-align: left;
+        font: inherit; display: flex; flex-direction: column; gap: 2px;
+        transition: transform 0.12s var(--ease), border-color 0.14s var(--ease),
+          background 0.14s var(--ease), box-shadow 0.14s var(--ease);
       }
-      .page-tile:hover { border-color: var(--accent); }
-      .page-tile.has-both { border-left: 4px solid var(--accent); }
-      .page-tile.has-partial { border-left: 4px solid var(--amber); }
-      .page-tile.has-ocr { border-left: 4px solid var(--blue); }
-      .page-tile.has-gloss { border-left: 4px solid var(--purple); }
-      .page-tile.active {
-        background: var(--accent-soft);
-        border-color: var(--accent);
-        box-shadow: 0 0 0 1px var(--accent);
-      }
-      .page-tile.has-partial.active {
-        background: var(--amber-soft);
-        border-color: var(--amber);
-        box-shadow: 0 0 0 1px var(--amber);
-      }
-      .page-tile.has-ocr.active {
-        background: var(--blue-soft);
-        border-color: var(--blue);
-        box-shadow: 0 0 0 1px var(--blue);
-      }
-      .page-tile.has-gloss.active {
-        background: var(--purple-soft);
-        border-color: var(--purple);
-        box-shadow: 0 0 0 1px var(--purple);
-      }
+      .page-tile:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); transform: translateY(-1px); }
+      .page-tile:active { transform: translateY(0); }
+      .page-tile.has-both { border-left: 3px solid var(--accent); }
+      .page-tile.has-partial { border-left: 3px solid var(--amber); }
+      .page-tile.has-ocr { border-left: 3px solid var(--blue); }
+      .page-tile.has-gloss { border-left: 3px solid var(--purple); }
+      .page-tile.active { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+      .page-tile.has-partial.active { background: var(--amber-soft); border-color: var(--amber); box-shadow: 0 0 0 2px var(--amber-soft); }
+      .page-tile.has-ocr.active { background: var(--blue-soft); border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-soft); }
+      .page-tile.has-gloss.active { background: var(--purple-soft); border-color: var(--purple); box-shadow: 0 0 0 2px var(--purple-soft); }
       .page-tile.active small { color: var(--text); opacity: 0.85; }
-      .page-tile strong { font-size: 12.5px; }
+      .page-tile strong { font-size: 12.5px; font-weight: 700; letter-spacing: -0.01em; }
       .page-tile small { font-size: 10.5px; color: var(--muted); }
 
-      /* Tabs */
+      /* ---------------- Tabs + local filter ---------------- */
       .tabs-bar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        border-bottom: 1px solid var(--border);
-        padding-bottom: 10px;
-        margin-bottom: 12px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 14px;
       }
-      .tabs {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-      }
+      .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
       .tab-btn {
-        border: 1px solid var(--border);
-        background: var(--surface-2);
-        color: var(--text);
-        padding: 6px 12px;
-        border-radius: 8px;
-        font: inherit;
-        font-size: 12.5px;
-        font-weight: 600;
+        border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+        padding: 7px 13px; border-radius: 10px; font: inherit; font-size: 12.5px; font-weight: 600;
         cursor: pointer;
+        transition: background 0.16s var(--ease), border-color 0.16s var(--ease),
+          color 0.16s var(--ease), box-shadow 0.16s var(--ease);
       }
-      .tab-btn.active {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #fff;
-      }
+      .tab-btn:hover { background: var(--surface); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+      .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(36, 83, 65, 0.22); }
 
-      .local-filter-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 10px;
-      }
+      .local-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
       .local-filter-input {
-        height: 32px;
-        padding: 0 10px;
-        border-radius: 8px;
-        border: 1px solid var(--border);
-        background: var(--surface-2);
-        color: var(--text);
-        font: inherit;
-        min-width: 220px;
-        flex: 1 1 220px;
-        max-width: 360px;
+        height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border);
+        background: var(--surface-2); color: var(--text); font: inherit;
+        min-width: 220px; flex: 1 1 220px; max-width: 360px; outline: none;
+        transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.18s var(--ease);
       }
+      .local-filter-input:focus { background: var(--surface); border-color: var(--accent); box-shadow: var(--ring); }
 
-      /* Tables */
-      .table-wrap {
-        overflow-x: auto;
-        border: 1px solid var(--border);
-        border-radius: 9px;
-      }
-      table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 13px;
-      }
-      th, td {
-        padding: 8px 10px;
-        border-bottom: 1px solid var(--border);
-        text-align: left;
-        vertical-align: top;
-      }
+      /* ---------------- Tables ---------------- */
+      .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+      table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+      th, td { padding: 11px 13px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
       th {
-        background: var(--surface-2);
-        font-size: 11.5px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        color: var(--muted);
-        position: sticky;
-        top: 0;
+        background: var(--surface-2); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em;
+        color: var(--muted); font-weight: 700; position: sticky; top: 0; z-index: 1;
+        backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
       }
       tr:last-child td { border-bottom: 0; }
-      tr:hover td { background: var(--surface-2); }
-      .ar {
-        font-family: var(--ar-font);
-        font-size: 17px;
-        direction: rtl;
-        unicode-bidi: isolate;
-      }
-      .mono {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11.5px;
-        color: var(--muted);
-      }
+      tbody tr { transition: background 0.14s var(--ease); }
+      tbody tr:hover td { background: var(--surface-2); }
 
-      /* Word Map SVG Visual Preview */
-      .wordmap-split {
-        display: grid;
-        grid-template-columns: minmax(280px, 430px) 1fr;
-        gap: 14px;
-        align-items: start;
-      }
-      .wordmap-canvas-card {
-        background: var(--surface-2);
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 10px;
-      }
+      .ar { font-family: var(--ar-font); font-size: 17px; line-height: 1.7; direction: rtl; unicode-bidi: isolate; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--muted); }
+
+      /* ---------------- Word map ---------------- */
+      .wordmap-split { display: grid; grid-template-columns: minmax(280px, 430px) 1fr; gap: 16px; align-items: start; }
+      .wordmap-canvas-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
       .wordmap-svg-wrap {
-        position: relative;
-        width: 100%;
-        background: #fff;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        overflow: hidden;
+        position: relative; width: 100%; background: #fff; border: 1px solid var(--border);
+        border-radius: 10px; overflow: hidden; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
       }
       body.dark .wordmap-svg-wrap { background: #101513; }
-      .wordmap-svg {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-      .wm-poly {
-        fill: rgba(36, 83, 65, 0.14);
-        stroke: rgba(36, 83, 65, 0.72);
-        stroke-width: 1.2;
-        cursor: pointer;
-        transition: fill 0.12s ease;
-      }
-      body.dark .wm-poly {
-        fill: rgba(74, 163, 126, 0.18);
-        stroke: rgba(74, 163, 126, 0.78);
-      }
+      .wordmap-svg { display: block; width: 100%; height: auto; }
 
-      .wm-poly.missing {
-        fill: rgba(180, 83, 9, 0.14);
-        stroke: rgba(217, 119, 6, 0.72);
-        stroke-dasharray: 3 2;
+      .wm-poly {
+        fill: rgba(36, 83, 65, 0.14); stroke: rgba(36, 83, 65, 0.72); stroke-width: 1.2;
+        cursor: pointer; transition: fill 0.12s ease, stroke-width 0.12s ease;
       }
-      body.dark .wm-poly.missing {
-        fill: rgba(251, 191, 36, 0.13);
-        stroke: rgba(251, 191, 36, 0.68);
-      }
-      .wm-poly.punct {
-        fill: rgba(148, 163, 184, 0.08);
-        stroke: rgba(148, 163, 184, 0.35);
-        stroke-width: 0.9;
-      }
-      .wm-poly:hover, .wm-poly.selected {
-        fill: rgba(234, 88, 12, 0.35);
-        stroke: #ea580c;
-        stroke-width: 2.2;
-        stroke-dasharray: none;
-      }
-      .status-dot {
-        display: inline-block;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        vertical-align: middle;
-        margin-right: 6px;
-      }
+      body.dark .wm-poly { fill: rgba(74, 163, 126, 0.18); stroke: rgba(74, 163, 126, 0.78); }
+      .wm-poly.missing { fill: rgba(180, 83, 9, 0.14); stroke: rgba(217, 119, 6, 0.72); stroke-dasharray: 3 2; }
+      body.dark .wm-poly.missing { fill: rgba(251, 191, 36, 0.13); stroke: rgba(251, 191, 36, 0.68); }
+      .wm-poly.punct { fill: rgba(148, 163, 184, 0.08); stroke: rgba(148, 163, 184, 0.35); stroke-width: 0.9; }
+      .wm-poly:hover, .wm-poly.selected { fill: rgba(234, 88, 12, 0.32); stroke: #ea580c; stroke-width: 2.2; stroke-dasharray: none; }
+
+      .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; margin-right: 6px; }
       .status-dot.hit { background: var(--accent); }
       .status-dot.miss { background: var(--amber); }
 
-      /* Word Meaning Dialog */
+      .wm-inspect-bar {
+        margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface);
+        border: 1px solid var(--border); min-height: 48px; display: flex; flex-wrap: wrap;
+        align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px;
+      }
+
+      /* ---------------- Meaning modal ---------------- */
       .modal-backdrop {
-        position: fixed;
-        inset: 0;
-        background: rgba(10, 18, 15, 0.62);
-        backdrop-filter: blur(4px);
-        display: none;
-        align-items: center;
-        justify-content: center;
-        padding: 18px;
-        z-index: 1000;
+        position: fixed; inset: 0; background: rgba(10, 18, 15, 0.56);
+        backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        display: none; align-items: center; justify-content: center; padding: 20px; z-index: 1000;
+        animation: fadeIn 0.18s var(--ease);
       }
       .modal-backdrop.open { display: flex; }
+
+      @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes popIn { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
       .meaning-modal {
-        width: 100%;
-        max-width: 620px;
-        max-height: 88vh;
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 16px;
-        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.38);
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
+        width: 100%; max-width: 640px; max-height: 88vh; background: var(--surface);
+        border: 1px solid var(--border); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg);
+        display: flex; flex-direction: column; overflow: hidden; animation: popIn 0.22s var(--ease);
       }
       .meaning-modal-head {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 16px 18px 12px;
-        border-bottom: 1px solid var(--border);
+        display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+        padding: 18px 20px 14px; border-bottom: 1px solid var(--border);
+        background: linear-gradient(180deg, var(--surface-2), var(--surface));
       }
-      .meaning-head-left {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
+      .meaning-head-left { display: flex; align-items: center; gap: 10px; }
       .speak-btn {
-        width: 38px;
-        height: 38px;
-        border-radius: 10px;
-        border: 1px solid var(--border);
-        background: var(--accent-soft);
-        color: var(--accent);
-        cursor: pointer;
-        display: grid;
-        place-items: center;
-        font-size: 16px;
-        flex-shrink: 0;
+        width: 40px; height: 40px; border-radius: 12px;
+        border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+        background: var(--accent-soft); color: var(--accent); cursor: pointer;
+        display: grid; place-items: center; font-size: 16px; flex-shrink: 0;
+        transition: transform 0.12s var(--ease), filter 0.16s var(--ease);
       }
-      .speak-btn:hover { filter: brightness(1.08); }
-      .meaning-title-wrap {
-        flex: 1 1 auto;
-        text-align: right;
-      }
-      .meaning-word-main {
-        margin: 0;
-        font-size: 28px;
-        line-height: 1.25;
-      }
+      .speak-btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
+      .speak-btn:active { transform: translateY(0); }
+      .meaning-title-wrap { flex: 1 1 auto; text-align: right; }
+      .meaning-word-main { margin: 0; font-size: 30px; line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; }
       .meaning-meta-row {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        align-items: center;
-        gap: 6px;
-        margin-top: 4px;
-        font-size: 12px;
-        color: var(--muted);
+        display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+        gap: 6px; margin-top: 6px; font-size: 12px; color: var(--muted);
       }
       .meaning-close-btn {
-        border: 0;
-        background: transparent;
-        color: var(--muted);
-        font-size: 22px;
-        line-height: 1;
-        cursor: pointer;
-        padding: 4px 8px;
-        border-radius: 8px;
+        border: 0; background: transparent; color: var(--muted); font-size: 22px; line-height: 1;
+        cursor: pointer; padding: 4px 9px; border-radius: 10px;
+        transition: background 0.15s var(--ease), color 0.15s var(--ease);
       }
       .meaning-close-btn:hover { background: var(--surface-2); color: var(--text); }
-      .meaning-modal-body {
-        padding: 14px 18px 18px;
-        overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      }
-      .def-box {
-        background: var(--surface-2);
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 12px 14px;
-      }
-      .def-box.highlight {
-        background: var(--accent-soft);
-        border-color: rgba(74, 163, 126, 0.25);
-      }
-      .def-box-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 6px;
-      }
-      .def-box h4 {
-        margin: 0;
-        font-size: 12px;
-        font-weight: 700;
-        color: var(--muted);
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-      }
-      .def-box p {
-        margin: 0;
-        font-size: 14.5px;
-      }
-      .morph-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
-        margin-top: 6px;
-      }
+      .meaning-modal-body { padding: 16px 20px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+
+      .def-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 13px 15px; }
+      .def-box.highlight { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+      .def-box-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 7px; }
+      .def-box h4 { margin: 0; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
+      .def-box p { margin: 0; font-size: 14.5px; line-height: 1.6; }
+
+      .morph-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
       .morph-cell {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 7px 10px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 8px;
+        background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+        padding: 8px 11px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
       }
-      .morph-cell small { color: var(--muted); font-size: 11.5px; }
+      .morph-cell small { color: var(--muted); font-size: 11px; }
       .morph-cell strong { font-size: 15px; }
-      .meaning-examples {
-        margin: 4px 0 0;
-        padding-left: 18px;
-      }
-      .meaning-examples li { margin-bottom: 4px; }
 
-      .wm-inspect-bar {
-        margin-top: 8px;
-        padding: 8px 10px;
-        border-radius: 8px;
-        background: var(--surface);
-        border: 1px solid var(--border);
-        min-height: 44px;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-      }
+      .meaning-examples { margin: 6px 0 0; padding-left: 20px; }
+      .meaning-examples li { margin-bottom: 5px; line-height: 1.6; }
 
+      /* ---------------- JSON / empty / toast ---------------- */
       pre.json-view {
-        background: var(--surface-2);
-        border: 1px solid var(--border);
-        border-radius: 9px;
-        padding: 12px;
-        max-height: 480px;
-        overflow: auto;
-        font-size: 12px;
-        line-height: 1.45;
-        margin: 0;
-        white-space: pre-wrap;
-        word-break: break-word;
+        background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+        padding: 14px; max-height: 480px; overflow: auto; font-size: 12px; line-height: 1.5;
+        margin: 0; white-space: pre-wrap; word-break: break-word;
       }
-
-      .empty-state {
-        text-align: center;
-        padding: 36px 20px;
-        color: var(--muted);
-      }
-      .empty-state strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
+      .empty-state { text-align: center; padding: 40px 22px; color: var(--muted); font-size: 13px; }
+      .empty-state strong { display: block; color: var(--text); font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 6px; }
 
       .toast {
-        position: fixed;
-        bottom: 18px;
-        right: 18px;
-        background: #182722;
-        color: #fff;
-        padding: 10px 14px;
-        border-radius: 10px;
-        font-size: 13px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-        opacity: 0;
-        pointer-events: none;
-        transform: translateY(8px);
-        transition: opacity 0.18s ease, transform 0.18s ease;
-        z-index: 999;
+        position: fixed; bottom: 22px; right: 22px;
+        background: var(--surface); background: color-mix(in srgb, var(--surface) 90%, transparent);
+        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        color: var(--text); border: 1px solid var(--border); padding: 11px 16px;
+        border-radius: 12px; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-lg);
+        opacity: 0; pointer-events: none; transform: translateY(10px);
+        transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); z-index: 999;
       }
       .toast.show { opacity: 1; transform: translateY(0); }
 
-
-      /* Analytics Dashboard */
-      .analytics-toolbar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        margin-bottom: 14px;
-      }
-      .seg-group {
-        display: inline-flex;
-        background: var(--surface-2);
-        border: 1px solid var(--border);
-        border-radius: 9px;
-        padding: 2px;
-        gap: 2px;
-      }
+      /* ---------------- Analytics ---------------- */
+      .analytics-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+      .seg-group { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; padding: 3px; gap: 2px; }
       .seg-btn {
-        border: 0;
-        background: transparent;
-        color: var(--muted);
-        padding: 5px 10px;
-        border-radius: 7px;
-        font: inherit;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
+        border: 0; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 8px;
+        font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+        transition: background 0.16s var(--ease), color 0.16s var(--ease);
       }
-      .seg-btn.active {
-        background: var(--accent);
-        color: #fff;
-      }
-      .analytics-kpis {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 10px;
-        margin-bottom: 14px;
-      }
-      .analytics-grid-2 {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 14px;
-        margin-bottom: 14px;
-      }
-      .chart-wrap {
-        position: relative;
-        width: 100%;
-        overflow-x: auto;
-      }
-      .chart-svg {
-        width: 100%;
-        height: auto;
-        display: block;
-      }
-      .chart-legend {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        font-size: 12px;
-        color: var(--muted);
-        margin-bottom: 8px;
-      }
+      .seg-btn:hover { color: var(--text); }
+      .seg-btn.active { background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(36, 83, 65, 0.25); }
+
+      .analytics-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+      .analytics-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+      .chart-wrap { position: relative; width: 100%; overflow-x: auto; }
+      .chart-svg { width: 100%; height: auto; display: block; }
+      .chart-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
       .chart-tooltip {
-        margin-top: 8px;
-        padding: 7px 11px;
-        border-radius: 8px;
-        background: var(--surface-2);
-        border: 1px solid var(--border);
-        font-size: 12px;
-        color: var(--text);
-        min-height: 34px;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
+        margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--surface-2);
+        border: 1px solid var(--border); font-size: 12px; color: var(--text); min-height: 38px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
       }
-      .hbar-list {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-      .hbar-row {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-      .hbar-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        gap: 8px;
-        font-size: 12.5px;
-      }
-      .hbar-track {
-        height: 8px;
-        border-radius: 999px;
-        background: var(--surface-2);
-        border: 1px solid var(--border);
-        overflow: hidden;
-        position: relative;
-      }
-      .hbar-fill {
-        height: 100%;
-        border-radius: 999px;
-        background: var(--accent);
-        transition: width 0.2s ease;
-      }
+      .hbar-list { display: flex; flex-direction: column; gap: 12px; }
+      .hbar-row { display: flex; flex-direction: column; gap: 5px; }
+      .hbar-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; }
+      .hbar-track { height: 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; position: relative; }
+      .hbar-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.25s var(--ease); }
       .hbar-fill.blue { background: var(--blue); }
       .hbar-fill.amber { background: var(--amber); }
       .hbar-fill.purple { background: var(--purple); }
       .hbar-fill.danger { background: var(--danger); }
-      .meter-card {
-        background: var(--surface-2);
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 11px 13px;
-        margin-bottom: 10px;
-      }
-      .meter-card:last-child { margin-bottom: 0; }
-      @media (max-width: 1100px) {
-        .analytics-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .analytics-grid-2 { grid-template-columns: 1fr; }
-      }
-      @media (max-width: 960px) {
-        .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .workspace { grid-template-columns: 1fr; overflow-y: auto; }
-        .sidebar { max-height: 260px; border-right: 0; border-bottom: 1px solid var(--border); }
-        .wordmap-split { grid-template-columns: 1fr; }
-      }
 
-      /* Clean Study & Page Heatmap View */
-      .hm-header-bar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 14px;
-      }
-      .hm-controls {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-      }
+      .meter-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+      .meter-card:last-child { margin-bottom: 0; }
+
+      /* ---------------- Heatmap ---------------- */
+      .hm-header-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+      .hm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
       .hm-select {
-        height: 34px;
-        padding: 0 11px;
-        border-radius: 9px;
-        border: 1px solid var(--border);
-        background: var(--surface);
-        color: var(--text);
-        font: inherit;
-        font-size: 13px;
-        max-width: 280px;
+        height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border);
+        background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
+        max-width: 280px; outline: none;
+        transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
       }
-      .hm-cal-wrap {
-        overflow-x: auto;
-        padding-bottom: 6px;
-      }
-      .hm-cal-grid {
-        display: grid;
-        grid-template-rows: repeat(7, 15px);
-        grid-auto-flow: column;
-        grid-auto-columns: 15px;
-        gap: 4px;
-        width: max-content;
-      }
+      .hm-select:focus { border-color: var(--accent); box-shadow: var(--ring); }
+
+      .hm-cal-wrap { overflow-x: auto; padding-bottom: 8px; }
+      .hm-cal-grid { display: grid; grid-template-rows: repeat(7, 16px); grid-auto-flow: column; grid-auto-columns: 16px; gap: 4px; width: max-content; }
       .hm-cal-cell {
-        width: 15px;
-        height: 15px;
-        border-radius: 3.5px;
-        background: var(--surface-2);
-        border: 1px solid var(--border);
-        cursor: pointer;
-        transition: transform 0.1s ease;
+        width: 16px; height: 16px; border-radius: 4px; background: var(--surface-2);
+        border: 1px solid var(--border); cursor: pointer;
+        transition: transform 0.12s var(--ease), box-shadow 0.12s var(--ease);
       }
-      .hm-cal-cell:hover { transform: scale(1.22); }
+      .hm-cal-cell:hover { transform: scale(1.25); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
       .hm-cal-cell.lvl-1 { background: rgba(36, 83, 65, 0.22); border-color: transparent; }
       .hm-cal-cell.lvl-2 { background: rgba(36, 83, 65, 0.48); border-color: transparent; }
       .hm-cal-cell.lvl-3 { background: rgba(36, 83, 65, 0.74); border-color: transparent; }
@@ -969,40 +546,18 @@
       body.dark .hm-cal-cell.lvl-3 { background: rgba(74, 163, 126, 0.72); }
       body.dark .hm-cal-cell.lvl-4 { background: #4aa37e; }
 
-      .hm-page-matrix {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
-        gap: 6px;
-        margin-top: 10px;
-      }
+      .hm-page-matrix { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 7px; margin-top: 12px; }
       .hm-page-cell {
-        position: relative;
-        height: 44px;
-        border-radius: 8px;
-        border: 1px solid var(--border);
-        background: var(--surface-2);
-        color: var(--text);
-        font: inherit;
-        cursor: pointer;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 1px;
-        transition: transform 0.1s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+        position: relative; height: 48px; border-radius: 10px; border: 1px solid var(--border);
+        background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        transition: transform 0.12s var(--ease), box-shadow 0.14s var(--ease), border-color 0.14s var(--ease);
       }
-      .hm-page-cell:hover {
-        transform: translateY(-1px);
-        border-color: var(--accent);
-      }
-      .hm-page-cell.selected {
-        box-shadow: 0 0 0 2px var(--text);
-        border-color: transparent;
-      }
-      .hm-page-cell strong { font-size: 12px; line-height: 1; }
+      .hm-page-cell:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: var(--shadow-sm); }
+      .hm-page-cell.selected { box-shadow: 0 0 0 2px var(--accent); border-color: transparent; }
+      .hm-page-cell strong { font-size: 12px; line-height: 1; font-weight: 700; }
       .hm-page-cell small { font-size: 10px; opacity: 0.78; line-height: 1; }
 
-      /* Friction / Saved-word intensity palette (emerald -> warm amber -> rose) */
       .hm-page-cell.heat-0 { background: var(--surface-2); }
       .hm-page-cell.heat-1 { background: rgba(36, 83, 65, 0.16); border-color: rgba(36, 83, 65, 0.25); }
       .hm-page-cell.heat-2 { background: rgba(217, 119, 6, 0.22); border-color: rgba(217, 119, 6, 0.38); }
@@ -1013,67 +568,49 @@
       body.dark .hm-page-cell.heat-3 { background: rgba(249, 115, 22, 0.34); border-color: rgba(249, 115, 22, 0.55); }
       body.dark .hm-page-cell.heat-4 { background: rgba(244, 63, 94, 0.36); border-color: rgba(244, 63, 94, 0.62); }
 
-      /* Coverage intensity palette (blue/green) */
       .hm-page-cell.cov-0 { background: var(--surface-2); opacity: 0.65; }
       .hm-page-cell.cov-ocr { background: var(--blue-soft); border-color: rgba(37, 99, 235, 0.32); }
       .hm-page-cell.cov-partial { background: var(--amber-soft); border-color: rgba(217, 119, 6, 0.36); }
       .hm-page-cell.cov-full { background: var(--accent-soft); border-color: rgba(36, 83, 65, 0.38); }
 
-      .hm-legend {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 10px;
-        font-size: 11.5px;
-        color: var(--muted);
-      }
-      .hm-swatch {
-        display: inline-block;
-        width: 12px;
-        height: 12px;
-        border-radius: 3px;
-        vertical-align: -2px;
-        margin-right: 4px;
-        border: 1px solid var(--border);
-      }
-      .hm-word-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 7px;
-        margin-top: 8px;
-      }
+      .hm-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 11.5px; color: var(--muted); }
+      .hm-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; border: 1px solid var(--border); }
+
+      .hm-word-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
       .hm-word-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 5px 11px;
-        border-radius: 999px;
-        border: 1px solid var(--border);
-        background: var(--surface-2);
-        color: var(--text);
-        cursor: pointer;
-        font: inherit;
-        transition: border-color 0.12s ease, transform 0.1s ease;
+        display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
+        border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+        cursor: pointer; font: inherit; font-size: 12.5px;
+        transition: border-color 0.14s var(--ease), transform 0.12s var(--ease), background 0.14s var(--ease);
       }
-      .hm-word-chip:hover {
-        border-color: var(--accent);
-        transform: translateY(-1px);
+      .hm-word-chip:hover { border-color: var(--accent); background: var(--surface); transform: translateY(-1px); }
+      .hm-word-chip.is-due { background: var(--amber-soft); border-color: rgba(217, 119, 6, 0.4); }
+      .hm-word-chip.is-mastered { background: var(--accent-soft); border-color: rgba(36, 83, 65, 0.32); }
+      .hm-word-chip small { font-size: 11.5px; color: var(--muted); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      /* ---------------- Responsive ---------------- */
+      @media (max-width: 1100px) {
+        .analytics-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .analytics-grid-2 { grid-template-columns: 1fr; }
+        .topbar { flex-wrap: wrap; }
+        .top-actions { flex-wrap: wrap; }
       }
-      .hm-word-chip.is-due {
-        background: var(--amber-soft);
-        border-color: rgba(217, 119, 6, 0.4);
+      @media (max-width: 960px) {
+        .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .workspace { grid-template-columns: 1fr; overflow-y: auto; }
+        .sidebar { max-height: 270px; border-right: 0; border-bottom: 1px solid var(--border); }
+        .wordmap-split { grid-template-columns: 1fr; }
+        .main-pane { padding: 16px 16px 40px; }
+        .kpi-strip { padding: 12px 16px; }
+        .topbar { padding: 10px 16px; }
       }
-      .hm-word-chip.is-mastered {
-        background: var(--accent-soft);
-        border-color: rgba(36, 83, 65, 0.32);
-      }
-      .hm-word-chip small {
-        font-size: 11.5px;
-        color: var(--muted);
-        max-width: 180px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+        }
       }
     </style>
   <style id="mutalaah-workspace-redesign">
@@ -1167,6 +704,7 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
         corrections: [],
         server: null,
         serverError: "",
+        aiConfig: null,
         analytics: null,
         analyticsDays: 30,
         currency: localStorage.getItem("mutalaah.analyticsCurrency") || "USD",
@@ -1346,6 +884,91 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
         "هناك": { v: "هُنَاكَ", p: "adverb", g: "ظرف مكان", m: "there; there is/are", t: "وہاں" },
       };
 
+      function stripArabicAffixesKey(k) {
+        let s = String(k || "");
+        if (s.length <= 2) return s;
+        if (s.length >= 4 && (s[0] === "و" || s[0] === "ف")) s = s.slice(1);
+        if (s.length >= 4 && "بكلس".includes(s[0])) s = s.slice(1);
+        if (s.length >= 4 && (s.startsWith("ال") || s.startsWith("لل"))) s = s.slice(2);
+        const suffixes = ["هما", "كما", "ها", "هم", "هن", "كم", "كن", "نا", "ون", "ين", "ان", "ات", "تم", "تن", "وا", "ه", "ي", "ك", "ت"];
+        for (const suf of suffixes) {
+          if (s.length - suf.length >= 2 && s.endsWith(suf)) {
+            s = s.slice(0, -suf.length);
+            break;
+          }
+        }
+        return s;
+      }
+
+      function lcsCharLength(a, b) {
+        const m = b.length;
+        const dp = new Int16Array(m + 1);
+        for (let i = 0; i < a.length; i += 1) {
+          let prev = 0;
+          const ch = a[i];
+          for (let j = 1; j <= m; j += 1) {
+            const cur = dp[j];
+            if (ch === b[j - 1]) dp[j] = prev + 1;
+            else if (dp[j - 1] > dp[j]) dp[j] = dp[j - 1];
+            prev = cur;
+          }
+        }
+        return dp[m];
+      }
+
+      function isEntryMatchingWord(targetWord, entry) {
+        if (!entry || typeof entry !== "object") return false;
+        const tk = arabicLooseKey(targetWord);
+        if (!tk) return true;
+        const sk = arabicLooseKey(entry.v || entry.vocalizedForm || entry.w || entry.word || "");
+        const lk = arabicLooseKey(entry.l || entry.lemma || "");
+        if (!sk && !lk) return true;
+        const primary = sk || lk;
+        if (tk === sk || (lk && tk === lk)) return true;
+
+        if (tk.length <= 2) {
+          if (primary.length <= 4 && lcsCharLength(tk, primary) >= tk.length) return true;
+          if (lk && lk.length <= 4 && lcsCharLength(tk, lk) >= tk.length) return true;
+          return false;
+        }
+
+        for (const cand of [sk, lk]) {
+          if (cand && cand.length >= 2) {
+            if ((cand.includes(tk) || tk.includes(cand)) && Math.min(cand.length, tk.length) / Math.max(cand.length, tk.length) >= 0.45) {
+              return true;
+            }
+          }
+        }
+
+        const tStem = stripArabicAffixesKey(tk);
+        for (const cand of [sk, lk]) {
+          if (!cand) continue;
+          const cStem = stripArabicAffixesKey(cand);
+          if (tStem === cStem) return true;
+          if (tStem.length >= 2 && cStem.length >= 2) {
+            if ((tStem.includes(cStem) || cStem.includes(tStem)) && Math.min(tStem.length, cStem.length) / Math.max(tStem.length, cStem.length) >= 0.55) {
+              return true;
+            }
+            if (lcsCharLength(tStem, cStem) / Math.max(tStem.length, cStem.length) >= 0.65) {
+              return true;
+            }
+          }
+        }
+
+        if (sk && lcsCharLength(tk, sk) / Math.max(tk.length, sk.length) >= 0.55) return true;
+        return false;
+      }
+
+      const FEED_INVALID_MEANING_RE = /^(?:no definition(?: is)? available(?: yet)?\.?|lookup failed\b|add a cloud ai access key\b|translation unavailable\b|—|-)$/i;
+      function isValidFeedMeaningEntry(entry) {
+        if (!entry || typeof entry !== "object") return false;
+        const m = String(entry.m ?? entry.meaning ?? "").trim();
+        const t = String(entry.t ?? entry.translation ?? "").trim();
+        const mOk = Boolean(m && !FEED_INVALID_MEANING_RE.test(m));
+        const tOk = Boolean(t && !FEED_INVALID_MEANING_RE.test(t));
+        return mOk || tOk;
+      }
+
       function resolveCachedWordForFeed(rawWord, { item = null, pageNum = null, directEntry = null } = {}) {
         const clean = cleanWord(rawWord);
         const nk = normalizeWord(clean);
@@ -1356,13 +979,19 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
           return { found: true, source: directEntry._source || "Page Glossary Cache", targetLanguage: directEntry.targetLanguage || activeLang, entry: directEntry };
         }
 
-        // 1. Check current page glossary bundle
+        // 1. Check current page glossary bundle (strictly verify entry matches this word — rejects shifted cache entries!)
         const glossBundle = item && pageNum ? item.glossaryPages.get(Number(pageNum)) : null;
         if (glossBundle?.words) {
           let hit = (nk && glossBundle.words[nk]) || (lk && glossBundle.words[lk]) || null;
+          if (hit && (!isValidFeedMeaningEntry(hit) || !isEntryMatchingWord(clean, hit))) {
+            hit = null;
+          }
           if (!hit && lk) {
             for (const [k, v] of Object.entries(glossBundle.words)) {
-              if (arabicLooseKey(k) === lk || (v && arabicLooseKey(v.v || v.vocalizedForm || "") === lk)) {
+              if (!v || typeof v !== "object" || !isValidFeedMeaningEntry(v)) continue;
+              const matchesByKey = arabicLooseKey(k) === lk && isEntryMatchingWord(clean, v);
+              const matchesByVal = arabicLooseKey(v.v || v.vocalizedForm || "") === lk && isEntryMatchingWord(clean, v);
+              if (matchesByKey || matchesByVal) {
                 hit = v;
                 break;
               }
@@ -1377,7 +1006,8 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
         const dictHit = STORE.dictionary.find((d) => {
           const dk = arabicLooseKey(d.word || "");
           const dl = arabicLooseKey(d.lemma || "");
-          return (lk && (dk === lk || dl === lk)) || (nk && normalizeWord(d.word || "") === nk);
+          const keyOk = (lk && (dk === lk || dl === lk)) || (nk && normalizeWord(d.word || "") === nk);
+          return keyOk && isEntryMatchingWord(clean, d);
         });
         if (dictHit) {
           return { found: true, source: "Saved Dictionary", targetLanguage: dictHit.targetLanguage || activeLang, entry: dictHit };
@@ -1387,7 +1017,7 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
         for (const [k, v] of Object.entries(STORE.aiCache || {})) {
           if (!v || typeof v !== "object") continue;
           const vk = arabicLooseKey(v.word || "");
-          if ((lk && vk === lk) || (nk && k.includes(`:${nk}:`))) {
+          if (((lk && vk === lk) || (nk && k.includes(`:${nk}:`))) && isEntryMatchingWord(clean, v)) {
             return { found: true, source: "Single-Word AI Cache", targetLanguage: activeLang, entry: v };
           }
         }
@@ -1413,9 +1043,226 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
         return { found: false, source: "Not cached yet", targetLanguage: activeLang, entry: null };
       }
 
-      async function saveWordToPageGlossaryIdb({ item, pageNum, word, entry, targetLanguage }) {
+      const FEED_DEPRECATED_MODEL_REMAP = {
+        "gemini/gemini-2.5-flash": "gemini/gemini-3.5-flash-lite",
+        "gemini/gemini-2.5-pro": "gemini/gemini-3.8-flash",
+        "gemini/gemini-3-pro-preview": "gemini/gemini-3.8-flash",
+        "deepseek/deepseek-chat": "deepseek/deepseek-flash",
+        "deepseek/deepseek-reasoner": "deepseek/deepseek-flash",
+        "deepseek/deepseek-v4-flash": "deepseek/deepseek-flash",
+      };
+
+      function normalizeFeedAiModel(raw) {
+        const clean = String(raw || "").trim();
+        if (!clean) return "gemini/gemini-3.5-flash-lite";
+        let norm = clean;
+        if (clean.includes("/")) {
+          const [prov, ...rest] = clean.split("/");
+          const p = prov.toLowerCase();
+          if (p === "qwen") {
+            norm = `openrouter/qwen/${rest.join("/")}`;
+          } else if (p === "deepseek" && (rest.join("/").toLowerCase().includes("v4.1") || rest.join("/").toLowerCase().includes(":free"))) {
+            norm = `openrouter/deepseek/${rest.join("/")}`;
+          } else {
+            const normProv = (p === "google" || p === "google_ai_studio" || p === "aistudio") ? "gemini" : p;
+            norm = `${normProv}/${rest.join("/")}`;
+          }
+        } else {
+          const low = clean.toLowerCase();
+          if (low.startsWith("gemini")) norm = `gemini/${clean}`;
+          else if (/^(?:gpt-|o1|o3|o4|chatgpt-)/.test(low)) norm = `openai/${clean}`;
+          else if (low.startsWith("claude")) norm = `anthropic/${clean}`;
+          else if (low.startsWith("deepseek")) norm = `deepseek/${clean}`;
+          else if (/^(?:command-r7b-arabic|aya-expanse|translategemma|gemma4|fanar|hf\.co\/)/.test(low)) norm = `ollama_chat/${clean}`;
+        }
+        return FEED_DEPRECATED_MODEL_REMAP[norm.toLowerCase()] || norm;
+      }
+
+      function getActiveFeedAiModel() {
+        const cfg = STORE.aiConfig || {};
+        const configured = Array.isArray(cfg.configuredProviders) ? cfg.configuredProviders : [];
+        const serverDefault = normalizeFeedAiModel(cfg.aiModel || cfg.geminiModel || cfg.openaiModel || "gemini/gemini-3.5-flash-lite");
+        const storedRaw = String(localStorage.getItem("captionReader.geminiModel") || "").trim();
+        if (!storedRaw) return serverDefault;
+        const storedNorm = normalizeFeedAiModel(storedRaw);
+        const storedProv = storedNorm.includes("/") ? storedNorm.split("/")[0].toLowerCase() : "";
+        if (configured.length && storedProv && !configured.includes(storedProv)) {
+          return serverDefault;
+        }
+        return storedNorm;
+      }
+
+      function getActiveFeedBookDialect(bookId) {
+        try {
+          const map = JSON.parse(localStorage.getItem("mutalaah.bookDialects.v1") || "{}");
+          if (bookId && map && typeof map === "object" && map[bookId]) {
+            return String(map[bookId]).trim().toLowerCase() || "auto";
+          }
+        } catch {}
+        return String(localStorage.getItem("captionReader.arabicDialect") || "auto").trim().toLowerCase() || "auto";
+      }
+
+      function repairFeedUnescapedQuotes(src) {
+        const s = String(src || "");
+        const keyRe = /^\s*"(?:\\.|[^"\\\r\n]){1,80}"\s*:/;
+        let out = "";
+        const stack = [];
+        let inString = false;
+        let isKeyString = false;
+        let escaped = false;
+        let expectKey = false;
+        let lastTok = "";
+        const n = s.length;
+        const maybeInsertComma = (nextStarts) => {
+          if (lastTok !== "value_end") return;
+          const parent = stack[stack.length - 1] || "";
+          if (parent === "[" && (nextStarts === "{" || nextStarts === "[" || nextStarts === '"' || nextStarts === "prim")) {
+            out += ",";
+            lastTok = "comma";
+          } else if (parent === "{" && nextStarts === '"') {
+            out += ",";
+            expectKey = true;
+            lastTok = "comma";
+          }
+        };
+        for (let i = 0; i < n; i += 1) {
+          const ch = s[i];
+          if (inString) {
+            if (escaped) { out += ch; escaped = false; }
+            else if (ch === "\\") { out += ch; escaped = true; }
+            else if (ch === "\n") out += "\\n";
+            else if (ch === "\r") out += "\\r";
+            else if (ch === "\t") out += "\\t";
+            else if (ch === '"') {
+              let j = i + 1;
+              while (j < n && (s[j] === " " || s[j] === "\t" || s[j] === "\r" || s[j] === "\n")) j += 1;
+              const nxt = j < n ? s[j] : "";
+              let isClosing = false;
+              if (isKeyString) isClosing = nxt === ":";
+              else if (nxt === "" || nxt === "}" || nxt === "]") isClosing = true;
+              else if (nxt === ",") {
+                const parent = stack[stack.length - 1] || "";
+                if (parent === "{") isClosing = keyRe.test(s.slice(j + 1, j + 120));
+                else if (parent === "[") {
+                  let k = j + 1;
+                  while (k < n && (s[k] === " " || s[k] === "\t" || s[k] === "\r" || s[k] === "\n")) k += 1;
+                  const ac = k < n ? s[k] : "";
+                  isClosing = Boolean(ac && ('"{[-tfn'.includes(ac) || (ac >= "0" && ac <= "9")));
+                } else isClosing = true;
+              } else if (nxt === '"' && (stack[stack.length - 1] || "") === "{") {
+                isClosing = keyRe.test(s.slice(j, j + 120));
+              }
+              if (isClosing) { out += '"'; inString = false; lastTok = isKeyString ? "key_end" : "value_end"; isKeyString = false; }
+              else out += '\\"';
+            } else out += ch;
+          } else {
+            if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") out += ch;
+            else if (ch === '"') { maybeInsertComma('"'); inString = true; isKeyString = expectKey; expectKey = false; out += ch; }
+            else if (ch === "{") { maybeInsertComma("{"); stack.push("{"); expectKey = true; lastTok = "open"; out += ch; }
+            else if (ch === "[") { maybeInsertComma("["); stack.push("["); expectKey = false; lastTok = "open"; out += ch; }
+            else if (ch === "}") { if (stack[stack.length - 1] === "{") stack.pop(); expectKey = false; lastTok = "value_end"; out += ch; }
+            else if (ch === "]") { if (stack[stack.length - 1] === "[") stack.pop(); expectKey = false; lastTok = "value_end"; out += ch; }
+            else if (ch === ":") { expectKey = false; lastTok = "colon"; out += ch; }
+            else if (ch === ",") { expectKey = stack[stack.length - 1] === "{"; lastTok = "comma"; out += ch; }
+            else {
+              if ("-0123456789tfn".includes(ch) && lastTok === "value_end") maybeInsertComma("prim");
+              out += ch;
+              if ("0123456789el".includes(ch)) lastTok = "value_end";
+            }
+          }
+        }
+        if (inString) {
+          if (escaped && out.length) out = out.slice(0, -1);
+          out += '"';
+        }
+        let res = out.trimEnd()
+          .replace(/,\s*"[^"]*"\s*:\s*$/u, "")
+          .replace(/,\s*"[^"]*"\s*$/u, "")
+          .replace(/[,:]\s*$/u, "")
+          .replace(/,\s*([}\]])/g, "$1");
+        while (stack.length) res += stack.pop() === "{" ? "}" : "]";
+        return res.replace(/,\s*([}\]])/g, "$1");
+      }
+
+      function salvageFeedItemsFromRawJson(src) {
+        const s = String(src || "");
+        const m = s.match(/"items"\s*:\s*\[/);
+        if (!m) return null;
+        const body = s.slice(m.index + m[0].length);
+        const keyRe = /^\s*"(?:\\.|[^"\\\r\n]){1,80}"\s*:/;
+        const items = [];
+        const n = body.length;
+        for (let i = 0; i < n; i += 1) {
+          if (body[i] !== "{") continue;
+          let depth = 0;
+          let inStr = false;
+          let esc = false;
+          for (let j = i; j < n; j += 1) {
+            const c = body[j];
+            if (inStr) {
+              if (esc) esc = false;
+              else if (c === "\\") esc = true;
+              else if (c === '"') {
+                let k = j + 1;
+                while (k < n && (body[k] === " " || body[k] === "\t" || body[k] === "\r" || body[k] === "\n")) k += 1;
+                const nxt = k < n ? body[k] : "";
+                if (nxt === "" || nxt === ":" || nxt === "}" || nxt === "]" || nxt === "," || keyRe.test(body.slice(k, k + 120))) {
+                  inStr = false;
+                }
+              }
+            } else {
+              if (c === '"') inStr = true;
+              else if (c === "{") depth += 1;
+              else if (c === "}") {
+                depth -= 1;
+                if (depth === 0) {
+                  const chunk = body.slice(i, j + 1);
+                  let obj = null;
+                  try { obj = JSON.parse(chunk); }
+                  catch {
+                    try { obj = JSON.parse(repairFeedUnescapedQuotes(chunk)); } catch { obj = null; }
+                  }
+                  if (obj && typeof obj === "object" && (obj.m || obj.meaning || obj.t || obj.translation)) {
+                    items.push(obj);
+                  }
+                  i = j;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        return items.length ? { items } : null;
+      }
+
+      function parseFeedAiJson(rawText) {
+        const stripped = String(rawText || "")
+          .replace(/<think>[\s\S]*?<\/think>/gi, "")
+          .trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/i, "")
+          .trim();
+        const start = stripped.indexOf("{");
+        const end = stripped.lastIndexOf("}");
+        const sliced = start >= 0 ? (end > start ? stripped.slice(start, end + 1) : stripped.slice(start)) : stripped;
+        try {
+          return JSON.parse(sliced);
+        } catch (firstErr) {
+          try {
+            return JSON.parse(repairFeedUnescapedQuotes(sliced));
+          } catch (secondErr) {
+            const salvaged = salvageFeedItemsFromRawJson(sliced);
+            if (salvaged) return salvaged;
+            throw secondErr || firstErr;
+          }
+        }
+      }
+
+      async function saveWordToPageGlossaryIdb({ item, pageNum, word, entry, targetLanguage, model = "" }) {
         if (!item?.bookId || !pageNum) return;
         const lang = targetLanguage || localStorage.getItem("captionReader.translationLanguage") || "English";
+        const activeModel = normalizeFeedAiModel(model || getActiveFeedAiModel());
+        const dialect = getActiveFeedBookDialect(item.bookId);
         const bundleId = `glossary:v5:${item.bookId}:p${Number(pageNum)}:${lang}`;
         const db = await openLibraryDb();
         if (!db.objectStoreNames.contains("pageBundles")) { db.close(); return; }
@@ -1457,18 +1304,103 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
               bookId: item.bookId,
               page: Number(pageNum),
               targetLanguage: lang,
+              model: activeModel,
+              dialect,
               complete: false,
               words: {},
             };
             const words = { ...(existing.words || {}) };
             if (nk) words[nk] = compact;
             if (lk) words[lk] = compact;
-            store.put({ ...existing, words, updatedAt: new Date().toISOString() });
+            store.put({ ...existing, model: activeModel, dialect, words, updatedAt: new Date().toISOString() });
           };
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error);
         });
         db.close();
+      }
+
+      async function saveWordsBatchToPageGlossaryIdb({ item, pageNum, entriesByWord, targetLanguage, model = "", pruneCorrupted = true, markComplete = null, missingCount = null }) {
+        if (!item?.bookId || !pageNum) return 0;
+        const lang = targetLanguage || localStorage.getItem("captionReader.translationLanguage") || "English";
+        const activeModel = normalizeFeedAiModel(model || getActiveFeedAiModel());
+        const dialect = getActiveFeedBookDialect(item.bookId);
+        const bundleId = `glossary:v5:${item.bookId}:p${Number(pageNum)}:${lang}`;
+        const db = await openLibraryDb();
+        if (!db.objectStoreNames.contains("pageBundles")) { db.close(); return 0; }
+
+        let savedCount = 0;
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("pageBundles", "readwrite");
+          const store = tx.objectStore("pageBundles");
+          const getReq = store.get(bundleId);
+          getReq.onsuccess = () => {
+            const existing = getReq.result || {
+              id: bundleId,
+              kind: "glossary",
+              bookId: item.bookId,
+              page: Number(pageNum),
+              targetLanguage: lang,
+              model: activeModel,
+              dialect,
+              complete: false,
+              words: {},
+            };
+            const words = {};
+            for (const [ek, ev] of Object.entries(existing.words || {})) {
+              if (!ev || typeof ev !== "object") continue;
+              if (pruneCorrupted && (!isValidFeedMeaningEntry(ev) || !isEntryMatchingWord(ek, ev))) continue;
+              words[ek] = ev;
+            }
+            for (const { word, entry } of entriesByWord || []) {
+              const clean = cleanWord(word);
+              const nk = normalizeWord(clean);
+              const lk = arabicLooseKey(clean);
+              if ((!nk && !lk) || !isEntryMatchingWord(clean, entry)) continue;
+              const am = entry.arabicMorphology || {};
+              const compact = {
+                v: String(entry.vocalizedForm || entry.v || clean).trim(),
+                l: String(entry.lemma || entry.l || "").trim(),
+                pr: String(entry.pronunciation || entry.pr || "").trim(),
+                r: String(entry.root || am.root || entry.r || "").trim(),
+                pt: String(entry.pattern || am.pattern || entry.pt || "").trim(),
+                fm: String(am.form || entry.fm || "").trim(),
+                p: String(entry.partOfSpeech || entry.p || "").trim(),
+                g: String(entry.grammarLabel || entry.g || "").trim(),
+                m: String(entry.meaning || entry.m || "").trim(),
+                t: String(entry.translation || entry.t || "").trim(),
+                pa: String(am.past || entry.pa || "").trim(),
+                ps: String(am.present || entry.ps || "").trim(),
+                im: String(am.imperative || entry.im || "").trim(),
+                vn: String(am.verbalNoun || entry.vn || "").trim(),
+                sg: String(am.singular || entry.sg || "").trim(),
+                du: String(entry.dual || entry.du || "").trim(),
+                pl: String(am.plural || entry.pl || "").trim(),
+              };
+              if (Array.isArray(entry.examples) && entry.examples.length) compact.ex = entry.examples.slice(0, 2);
+              for (const ck of Object.keys(compact)) if (!compact[ck]) delete compact[ck];
+              if (!compact.m && !compact.t) continue;
+              if (nk) words[nk] = compact;
+              if (lk) words[lk] = compact;
+              savedCount += 1;
+            }
+            const nextComplete = markComplete !== null ? Boolean(markComplete) : Boolean(existing.complete);
+            const nextMissing = Number.isFinite(missingCount) ? Number(missingCount) : (nextComplete ? 0 : existing.missingCount);
+            store.put({
+              ...existing,
+              model: activeModel,
+              dialect,
+              complete: nextComplete,
+              ...(Number.isFinite(nextMissing) ? { missingCount: nextMissing } : {}),
+              words,
+              updatedAt: new Date().toISOString(),
+            });
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+        return savedCount;
       }
 
       const MORPH_LABELS = [
@@ -1606,30 +1538,35 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
 
         $("#mdFetchAiBtn")?.addEventListener("click", async (ev) => {
           const btn = ev.currentTarget;
+          const activeModel = getActiveFeedAiModel();
           btn.disabled = true;
-          btn.textContent = "Asking Mutalaah AI (gpt-4.1-mini)…";
+          btn.textContent = `Asking Mutalaah AI (${activeModel})…`;
           try {
-            const ctxSnippet = String(pageText || "").replace(/\s+/g, " ").trim().slice(0, 220);
+            const ctxSnippet = String(pageText || "").replace(/\s+/g, " ").trim().slice(0, 260);
             const prompt = `Detailed scholarly learner dictionary JSON for ${JSON.stringify(clean)} (Arabic)${ctxSnippet ? ` in context ${JSON.stringify(ctxSnippet)}` : ""}. Target language: ${tLang}. Return ONLY minified valid RFC-8259 JSON: {"word":"...","vocalizedForm":"...","lemma":"...","pronunciation":"...","partOfSpeech":"noun|verb|adjective|adverb|particle","grammarLabel":"...","meaning":"clear English contextual meaning","translation":"clear ${tLang} translation","examples":["1-2 short vocalized Arabic examples"],"arabicMorphology":{"root":"","pattern":"","form":"","tense":"","gender":"","number":"","past":"","present":"","imperative":"","verbalNoun":"","singular":"","dual":"","plural":"","definite":""}}`;
-            const resp = await fetch("/api/openai/generate?tag=word", {
+            const resp = await fetch("/api/ai/generate?tag=word", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                model: "gpt-4.1-mini",
+                model: activeModel,
                 contents: [{ role: "user", parts: [{ text: prompt }] }],
-                generation_config: { temperature: 1, maxOutputTokens: 900, responseMimeType: "application/json" },
+                generation_config: { temperature: 0.25, maxOutputTokens: 2400, responseMimeType: "application/json" },
+                meta: { task: "word", word: clean, context: ctxSnippet, sourceLanguage: "Arabic", targetLanguage: tLang, dialect: getActiveFeedBookDialect(item?.bookId) },
               }),
             });
             const payload = await resp.json().catch(() => ({}));
             if (!resp.ok) throw new Error(payload?.detail || `HTTP ${resp.status}`);
             const rawText = payload?.choices?.[0]?.message?.content || payload?.text || payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-            const stripped = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-            const parsed = JSON.parse(stripped.slice(stripped.indexOf("{"), stripped.lastIndexOf("}") + 1));
-            await saveWordToPageGlossaryIdb({ item, pageNum, word: clean, entry: parsed, targetLanguage: tLang });
-            showToast(`Cached "${clean}" on page ${pageNum}.`);
+            const parsed = parseFeedAiJson(rawText);
+            if (!String(parsed?.meaning || "").trim() && !String(parsed?.translation || "").trim()) {
+              throw new Error("AI response was truncated before returning a definition.");
+            }
+            const usedModel = payload?.model || activeModel;
+            await saveWordToPageGlossaryIdb({ item, pageNum, word: clean, entry: parsed, targetLanguage: tLang, model: usedModel });
+            showToast(`Cached "${clean}" on page ${pageNum} (${usedModel}).`);
             await loadAllData();
             const refreshedItem = STORE.directory.find((d) => d.key === item?.key) || item;
-            openWordMeaningDialog({ rawWord: clean, item: refreshedItem, pageNum, directEntry: { ...parsed, _source: "Mutalaah AI · Just Cached" }, ocrMeta, pageText });
+            openWordMeaningDialog({ rawWord: clean, item: refreshedItem, pageNum, directEntry: { ...parsed, _source: `Mutalaah AI · ${usedModel}` }, ocrMeta, pageText });
           } catch (err) {
             btn.disabled = false;
             btn.textContent = "Retry AI lookup";
@@ -1701,7 +1638,10 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
         // 1. Read localStorage
         STORE.dictionary = readJsonLs("captionReader.dictionary.v2", []);
         if (!Array.isArray(STORE.dictionary)) STORE.dictionary = [];
-        STORE.aiCache = readJsonLs("mutalaah.aiLookupCache.v1", {});
+        STORE.aiCache = {
+          ...readJsonLs("mutalaah.aiLookupCache.v1", {}),
+          ...readJsonLs("mutalaah.aiLookupCache.v2", {}),
+        };
         STORE.tashkilLs = readJsonLs("mutalaah.pageTashkil.v2", {});
         STORE.fawaid = readJsonLs("captionReader.fawaid.v1", []);
         STORE.bookmarks = readJsonLs("captionReader.bookmarks.v1", []);
@@ -1723,15 +1663,19 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
 
         // 3. Read Server SQLite cache summary & analytics + browser storage estimate
         try {
-          const [sumResp, anaResp] = await Promise.all([
+          const [sumResp, anaResp, cfgResp] = await Promise.all([
             fetch("/api/admin/cache/summary", { cache: "no-store" }),
             fetch(`/api/admin/analytics?days=${encodeURIComponent(STORE.analyticsDays)}`, { cache: "no-store" }).catch(() => null),
+            fetch("/api/config", { cache: "no-store" }).catch(() => null),
           ]);
           if (!sumResp.ok) throw new Error(`HTTP ${sumResp.status}`);
           STORE.server = await sumResp.json();
           STORE.serverError = "";
           if (anaResp && anaResp.ok) {
             STORE.analytics = await anaResp.json();
+          }
+          if (cfgResp && cfgResp.ok) {
+            STORE.aiConfig = await cfgResp.json();
           }
         } catch (err) {
           STORE.server = null;
@@ -2337,7 +2281,21 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
           if (!confirm("Clear the browser's single-word AI lookup cache (mutalaah.aiLookupCache.v1)?")) return;
           localStorage.removeItem("mutalaah.aiLookupCache.v1");
           showToast("Cleared single-word AI cache.");
-          void loadAllData();
+          try {
+        const syncChannel = new BroadcastChannel("mutalaah-cache-sync");
+        let syncDebounce = null;
+        syncChannel.onmessage = (ev) => {
+          if (ev?.data?.type === "glossary-updated" && !STORE._bulkFetching) {
+            clearTimeout(syncDebounce);
+            syncDebounce = setTimeout(() => {
+              STORE.pageCoverage.clear();
+              void loadAllData();
+            }, 350);
+          }
+        };
+      } catch {}
+
+      void loadAllData();
         });
       }
 
@@ -2431,12 +2389,15 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
           </div>
 
           <div class="card">
-            <div class="page-legend">
-              <strong>Cached Pages (${item.allCachedPages.length})</strong>
-              <span><i class="dot dot-both"></i>Complete</span>
-              <span><i class="dot dot-partial"></i>Partial</span>
-              <span><i class="dot dot-ocr"></i>Word Map (OCR) only</span>
-              <span><i class="dot dot-gloss"></i>Meanings only</span>
+            <div class="page-legend" style="justify-content:space-between;">
+              <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+                <strong>Cached Pages (${item.allCachedPages.length})</strong>
+                <span><i class="dot dot-both"></i>Complete</span>
+                <span><i class="dot dot-partial"></i>Partial</span>
+                <span><i class="dot dot-ocr"></i>Word Map (OCR) only</span>
+                <span><i class="dot dot-gloss"></i>Meanings only</span>
+              </div>
+              <div id="bulkIncompleteBar" style="display:flex;gap:6px;align-items:center;"></div>
             </div>
             <div class="pages-grid" id="pagesGrid">${pageTilesHtml}</div>
           </div>
@@ -2636,6 +2597,175 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
           void runOfflinePackExport(null);
         });
 
+
+        const incompletePages = item.allCachedPages.filter((pNum) => {
+          if (!item.ocrPages.has(pNum)) return false;
+          const ocrRow = item.ocrPages.get(pNum)?.[0];
+          if (!ocrRow || Number(ocrRow.wordCount || 0) === 0) return false;
+          const { cls } = getPageTileMeta(pNum);
+          return cls === "has-partial" || cls === "has-ocr";
+        });
+        const bulkBar = $("#bulkIncompleteBar");
+        if (bulkBar && incompletePages.length > 0 && item.bookId && item.pdfHash) {
+          bulkBar.innerHTML = `<button id="fetchAllIncompleteBtn" class="btn btn-sm btn-primary" type="button" title="Fetch missing word meanings for all ${incompletePages.length} partial/uncached pages">✨ Fetch all incomplete (${incompletePages.length}p)</button>`;
+          $("#fetchAllIncompleteBtn")?.addEventListener("click", async (ev) => {
+            const bulkBtn = ev.currentTarget;
+            if (STORE._bulkFetching) {
+              STORE._bulkStopRequested = true;
+              bulkBtn.disabled = true;
+              bulkBtn.textContent = "Stopping…";
+              return;
+            }
+            STORE._bulkFetching = true;
+            STORE._bulkStopRequested = false;
+            const activeModel = getActiveFeedAiModel();
+            const tLang = localStorage.getItem("captionReader.translationLanguage") || "English";
+            const needTrans = tLang !== "English";
+            const schema = needTrans
+              ? `{"w":"EXACT_INPUT_WORD","v":"vocalized form of w","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","t":"short ${tLang} translation","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`
+              : `{"w":"EXACT_INPUT_WORD","v":"vocalized form of w","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`;
+
+            let pagesDone = 0;
+            let wordsAddedTotal = 0;
+            try {
+              for (const pNum of incompletePages) {
+                if (STORE._bulkStopRequested) break;
+                const ocrRow = item.ocrPages.get(pNum)?.[0];
+                if (!ocrRow) continue;
+                bulkBtn.textContent = `⏹ Stop · p.${pNum} (${pagesDone + 1}/${incompletePages.length})…`;
+
+                const detail = await fetchServerPageDetail(item.pdfHash, ocrRow);
+                const pPayload = detail?.payload || {};
+                const pWords = Array.isArray(pPayload.words) ? pPayload.words : [];
+                const isArPg = pWords.some((w) => isArabic(w?.text));
+                const missingList = [];
+                const seenL = new Set();
+                for (const w of pWords) {
+                  const c = cleanWord(w?.text);
+                  const conf = Number(w?.confidence ?? 1);
+                  if (!c || !/\p{L}/u.test(c) || (isArPg && !isArabic(c) && Number.isFinite(conf) && conf < 0.55)) continue;
+                  const lk = arabicLooseKey(c) || normalizeWord(c);
+                  if (!lk || seenL.has(lk)) continue;
+                  seenL.add(lk);
+                  const res = resolveCachedWordForFeed(c, { item, pageNum: pNum });
+                  if (!res.found) missingList.push(c);
+                }
+
+                if (!missingList.length) {
+                  await saveWordsBatchToPageGlossaryIdb({
+                    item,
+                    pageNum: pNum,
+                    entriesByWord: [],
+                    targetLanguage: tLang,
+                    model: activeModel,
+                    pruneCorrupted: false,
+                    markComplete: true,
+                    missingCount: 0,
+                  });
+                  pagesDone += 1;
+                  continue;
+                }
+
+                const passageSlice = String(pPayload.text || "").slice(0, 3200);
+                const runBatch = async (chunk, depth = 0) => {
+                  const prompt = `You are a specialist in Arabic contextual lexicography and morphology.\nPassage:\n${JSON.stringify(passageSlice)}\n\nTarget words (${chunk.length}):\n${JSON.stringify(chunk)}\n\nRules:\n1. Return one object per target word inside {"items":[...]}.\n2. Copy the EXACT target word string verbatim into "w", and vocalize THAT exact word in "v". Never shift, skip, or swap words.\n3. Omit inapplicable keys. Never use unescaped double quotes inside string values (use single quotes or «» instead). Value format: ${schema}\nReturn ONLY minified valid RFC-8259 JSON: {"items":[...]}`;
+                  try {
+                    const resp = await fetch(`/api/ai/generate?tag=p${pNum}-fill`, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        model: activeModel,
+                        contents: [{ role: "user", parts: [{ text: prompt }] }],
+                        generation_config: { temperature: 0.2, maxOutputTokens: 16000, responseMimeType: "application/json" },
+                        meta: { task: "preload", targetWords: chunk, context: passageSlice, sourceLanguage: "Arabic", targetLanguage: tLang, dialect: getActiveFeedBookDialect(item.bookId) },
+                      }),
+                    });
+                    const resJson = await resp.json().catch(() => ({}));
+                    if (!resp.ok) throw new Error(resJson?.detail || `HTTP ${resp.status}`);
+                    const rawText = resJson?.choices?.[0]?.message?.content || resJson?.text || resJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+                    const parsed = parseFeedAiJson(rawText);
+                    const byNorm = new Map();
+                    const byLoose = new Map();
+                    const byStem = new Map();
+                    for (const cw of chunk) {
+                      const nk = normalizeWord(cw);
+                      const lk = arabicLooseKey(cw);
+                      const st = stripArabicAffixesKey(lk);
+                      if (nk && !byNorm.has(nk)) byNorm.set(nk, cw);
+                      if (lk && !byLoose.has(lk)) byLoose.set(lk, cw);
+                      if (st && !byStem.has(st)) byStem.set(st, cw);
+                    }
+                    const rawList = Array.isArray(parsed?.items)
+                      ? parsed.items.map((val, i) => [String(i), val])
+                      : Object.entries(parsed?.words || parsed || {});
+                    const validOut = [];
+                    for (const [k, val] of rawList) {
+                      if (!val || typeof val !== "object" || (!val.m && !val.meaning && !val.t && !val.translation)) continue;
+                      const probes = [val.w, val.word, val.v, val.vocalizedForm, /^\d+$/.test(k) ? "" : k].filter(Boolean);
+                      let target = "";
+                      for (const pr of probes) {
+                        const pn = normalizeWord(pr);
+                        const pl = arabicLooseKey(pr);
+                        const ps = stripArabicAffixesKey(pl);
+                        if (pn && byNorm.has(pn)) { target = byNorm.get(pn); break; }
+                        if (pl && byLoose.has(pl)) { target = byLoose.get(pl); break; }
+                        if (ps && byStem.has(ps) && isEntryMatchingWord(byStem.get(ps), val)) { target = byStem.get(ps); break; }
+                      }
+                      if (!target && /^\d+$/.test(k)) {
+                        const idxN = Number(k);
+                        if (idxN >= 0 && idxN < chunk.length && isEntryMatchingWord(chunk[idxN], val)) target = chunk[idxN];
+                      }
+                      if (target && isEntryMatchingWord(target, val)) validOut.push({ word: target, entry: val });
+                    }
+                    return validOut;
+                  } catch (e) {
+                    if (depth < 1 && chunk.length >= 6) {
+                      const mid = Math.ceil(chunk.length / 2);
+                      return [...await runBatch(chunk.slice(0, mid), depth + 1), ...await runBatch(chunk.slice(mid), depth + 1)];
+                    }
+                    throw e;
+                  }
+                };
+
+                const BATCH_SIZE = 20;
+                const coveredL = new Set();
+                let firstChunk = true;
+                for (let s = 0; s < missingList.length; s += BATCH_SIZE) {
+                  if (STORE._bulkStopRequested) break;
+                  const chunk = missingList.slice(s, s + BATCH_SIZE);
+                  bulkBtn.textContent = `⏹ Stop · p.${pNum} (${s + 1}–${s + chunk.length}/${missingList.length})…`;
+                  const entries = await runBatch(chunk, 0);
+                  for (const ce of entries) {
+                    const lk = arabicLooseKey(ce.word) || normalizeWord(ce.word);
+                    if (lk) coveredL.add(lk);
+                  }
+                  const rem = missingList.filter((mw) => !coveredL.has(arabicLooseKey(mw) || normalizeWord(mw))).length;
+                  const saved = await saveWordsBatchToPageGlossaryIdb({
+                    item,
+                    pageNum: pNum,
+                    entriesByWord: entries,
+                    targetLanguage: tLang,
+                    model: activeModel,
+                    pruneCorrupted: firstChunk,
+                    markComplete: rem === 0,
+                    missingCount: rem,
+                  });
+                  wordsAddedTotal += saved;
+                  firstChunk = false;
+                }
+                STORE.pageCoverage.delete(`${item.key}:${pNum}`);
+                pagesDone += 1;
+              }
+              showToast(`Completed ${pagesDone} page(s) · cached ${wordsAddedTotal} words.`);
+            } catch (err) {
+              showToast(`Stopped after ${pagesDone} page(s): ${err.message}`);
+            } finally {
+              STORE._bulkFetching = false;
+              STORE._bulkStopRequested = false;
+              await loadAllData();
+            }
+          });
+        }
 
         if (STORE.selectedPage) {
           void renderSelectedPageDetail(item, STORE.selectedPage);
@@ -2876,9 +3006,11 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
           const uniqLexical = new Set();
           const uniqKnown = new Set();
 
+          const isArabicPage = words.some((w) => isArabic(w?.text));
           const wordStates = words.map((w) => {
             const c = cleanWord(w.text);
-            if (!c || !/\p{L}/u.test(c)) {
+            const conf = Number(w?.confidence ?? 1);
+            if (!c || !/\p{L}/u.test(c) || (isArabicPage && !isArabic(c) && Number.isFinite(conf) && conf < 0.55)) {
               punctCount += 1;
               return "punct";
             }
@@ -3054,45 +3186,135 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
           $("#fetchMissingPageBtn")?.addEventListener("click", async (ev) => {
             const btn = ev.currentTarget;
             btn.disabled = true;
-            btn.textContent = `Fetching ${missingUniqueWords.length} words…`;
             try {
               const tLang = glossBundle?.targetLanguage || localStorage.getItem("captionReader.translationLanguage") || "English";
               const needTrans = tLang !== "English";
-              const indexed = missingUniqueWords.map((w, i) => [i, w]);
               const schema = needTrans
-                ? `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","t":"short ${tLang} translation","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`
-                : `{"v":"vocalized","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`;
-              const prompt = `You are a specialist in Arabic contextual lexicography and morphology.\nPassage:\n${JSON.stringify(String(payload.text || "").slice(0, 3200))}\n\nTarget words (${indexed.length}):\n${JSON.stringify(indexed)}\n\nValue format: ${schema}\nCover ALL ${indexed.length} indices from "0" through "${indexed.length - 1}". Omit inapplicable keys. Return ONLY minified valid JSON: {"words":{"0":{...}}}`;
-              const resp = await fetch(`/api/openai/generate?tag=p${pageNum}-fill`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  model: "gpt-4.1-mini",
-                  contents: [{ role: "user", parts: [{ text: prompt }] }],
-                  generation_config: { temperature: 1, maxOutputTokens: 28000, responseMimeType: "application/json" },
-                }),
-              });
-              const resJson = await resp.json().catch(() => ({}));
-              if (!resp.ok) throw new Error(resJson?.detail || `HTTP ${resp.status}`);
-              const rawText = resJson?.choices?.[0]?.message?.content || resJson?.text || resJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-              const stripped = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-              const parsed = JSON.parse(stripped.slice(stripped.indexOf("{"), stripped.lastIndexOf("}") + 1));
-              const container = parsed?.words || parsed;
-              let added = 0;
-              for (const [k, val] of Object.entries(container || {})) {
-                if (!val || typeof val !== "object" || (!val.m && !val.meaning && !val.t && !val.translation)) continue;
-                const idxNum = /^\d+$/.test(k) ? Number(k) : -1;
-                const wordStr = (idxNum >= 0 && idxNum < missingUniqueWords.length) ? missingUniqueWords[idxNum] : (val.w || val.v || k);
-                await saveWordToPageGlossaryIdb({ item, pageNum, word: wordStr, entry: val, targetLanguage: tLang });
-                added += 1;
+                ? `{"w":"EXACT_INPUT_WORD","v":"vocalized form of w","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","t":"short ${tLang} translation","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`
+                : `{"w":"EXACT_INPUT_WORD","v":"vocalized form of w","l":"lemma","r":"root","pt":"wazn","p":"verb|noun|adjective|adverb|particle","g":"Arabic grammar label","m":"short English meaning","pa":"الماضي","ps":"المضارع","vn":"المصدر","pl":"الجمع"}`;
+
+              const BATCH_SIZE = 20;
+              let totalAdded = 0;
+              let rejectedMismatch = 0;
+              const activeModel = getActiveFeedAiModel();
+              const passageSlice = String(payload.text || "").slice(0, 3200);
+
+              const fetchChunkValidated = async (chunk, depth = 0) => {
+                const prompt = `You are a specialist in Arabic contextual lexicography and morphology.\nPassage:\n${JSON.stringify(passageSlice)}\n\nTarget words (${chunk.length}):\n${JSON.stringify(chunk)}\n\nRules:\n1. Return one object per target word inside {"items":[...]}.\n2. Copy the EXACT target word string verbatim into "w", and vocalize THAT exact word in "v". Never shift, skip, or swap words.\n3. Omit inapplicable keys. Never use unescaped double quotes inside string values (use single quotes or «» instead). Value format: ${schema}\nReturn ONLY minified valid RFC-8259 JSON: {"items":[...]}`;
+
+                try {
+                  const resp = await fetch(`/api/ai/generate?tag=p${pageNum}-fill`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      model: activeModel,
+                      contents: [{ role: "user", parts: [{ text: prompt }] }],
+                      generation_config: { temperature: 0.2, maxOutputTokens: 16000, responseMimeType: "application/json" },
+                      meta: { task: "preload", targetWords: chunk, context: passageSlice, sourceLanguage: "Arabic", targetLanguage: tLang, dialect: getActiveFeedBookDialect(item.bookId) },
+                    }),
+                  });
+                  const resJson = await resp.json().catch(() => ({}));
+                  if (!resp.ok) throw new Error(resJson?.detail || `HTTP ${resp.status}`);
+                  const rawText = resJson?.choices?.[0]?.message?.content || resJson?.text || resJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+                  const parsed = parseFeedAiJson(rawText);
+
+                  const byNorm = new Map();
+                  const byLoose = new Map();
+                  const byStem = new Map();
+                  for (const cw of chunk) {
+                    const nk = normalizeWord(cw);
+                    const lk = arabicLooseKey(cw);
+                    const st = stripArabicAffixesKey(lk);
+                    if (nk && !byNorm.has(nk)) byNorm.set(nk, cw);
+                    if (lk && !byLoose.has(lk)) byLoose.set(lk, cw);
+                    if (st && !byStem.has(st)) byStem.set(st, cw);
+                  }
+
+                  const rawList = Array.isArray(parsed?.items)
+                    ? parsed.items.map((val, i) => [String(i), val])
+                    : Object.entries(parsed?.words || parsed || {});
+
+                  const chunkValidated = [];
+                  for (const [k, val] of rawList) {
+                    if (!val || typeof val !== "object" || (!val.m && !val.meaning && !val.t && !val.translation)) continue;
+                    const candidatesToProbe = [val.w, val.word, val.v, val.vocalizedForm, /^\d+$/.test(k) ? "" : k].filter(Boolean);
+                    let matchedTarget = "";
+                    for (const probe of candidatesToProbe) {
+                      const pNorm = normalizeWord(probe);
+                      const pLoose = arabicLooseKey(probe);
+                      const pStem = stripArabicAffixesKey(pLoose);
+                      if (pNorm && byNorm.has(pNorm)) { matchedTarget = byNorm.get(pNorm); break; }
+                      if (pLoose && byLoose.has(pLoose)) { matchedTarget = byLoose.get(pLoose); break; }
+                      if (pStem && byStem.has(pStem) && isEntryMatchingWord(byStem.get(pStem), val)) { matchedTarget = byStem.get(pStem); break; }
+                    }
+                    if (!matchedTarget && /^\d+$/.test(k)) {
+                      const idxNum = Number(k);
+                      if (idxNum >= 0 && idxNum < chunk.length && isEntryMatchingWord(chunk[idxNum], val)) {
+                        matchedTarget = chunk[idxNum];
+                      }
+                    }
+                    if (matchedTarget && isEntryMatchingWord(matchedTarget, val)) {
+                      chunkValidated.push({ word: matchedTarget, entry: val });
+                    } else {
+                      rejectedMismatch += 1;
+                      console.warn("[Mutalaah /feed] Discarded misaligned word entry:", k, val?.w, val?.v);
+                    }
+                  }
+                  return chunkValidated;
+                } catch (chunkErr) {
+                  // Automatically split a failing batch in half and retry so one JSON glitch never aborts the whole page
+                  if (depth < 1 && chunk.length >= 6) {
+                    const mid = Math.ceil(chunk.length / 2);
+                    const left = await fetchChunkValidated(chunk.slice(0, mid), depth + 1);
+                    const right = await fetchChunkValidated(chunk.slice(mid), depth + 1);
+                    return [...left, ...right];
+                  }
+                  throw chunkErr;
+                }
+              };
+
+              let firstChunk = true;
+              const coveredLoose = new Set();
+              for (let start = 0; start < missingUniqueWords.length; start += BATCH_SIZE) {
+                const chunk = missingUniqueWords.slice(start, start + BATCH_SIZE);
+                const end = start + chunk.length;
+                btn.textContent = `Fetching ${start + 1}–${end} of ${missingUniqueWords.length} (${activeModel})…`;
+                const chunkEntries = await fetchChunkValidated(chunk, 0);
+                for (const ce of chunkEntries) {
+                  const lk = arabicLooseKey(ce.word) || normalizeWord(ce.word);
+                  if (lk) coveredLoose.add(lk);
+                }
+                const remainingNow = missingUniqueWords.filter((mw) => {
+                  const lk = arabicLooseKey(mw) || normalizeWord(mw);
+                  return lk && !coveredLoose.has(lk);
+                }).length;
+                if (chunkEntries.length || firstChunk) {
+                  const savedNow = await saveWordsBatchToPageGlossaryIdb({
+                    item,
+                    pageNum,
+                    entriesByWord: chunkEntries,
+                    targetLanguage: tLang,
+                    model: activeModel,
+                    pruneCorrupted: firstChunk,
+                    markComplete: remainingNow === 0,
+                    missingCount: remainingNow,
+                  });
+                  totalAdded += savedNow;
+                  firstChunk = false;
+                }
               }
-              showToast(`Cached ${added} missing words on page ${pageNum}.`);
+
+              showToast(
+                rejectedMismatch
+                  ? `Cached ${totalAdded} verified words on page ${pageNum} (blocked ${rejectedMismatch} misaligned).`
+                  : `Cached ${totalAdded} verified words on page ${pageNum}.`,
+              );
               STORE.pageCoverage.delete(`${item.key}:${pageNum}`);
               await loadAllData();
             } catch (err) {
-              btn.disabled = false;
-              btn.textContent = `Retry fetch (${missingUniqueWords.length})`;
-              showToast(`Could not fetch missing words: ${err.message}`);
+              STORE.pageCoverage.delete(`${item.key}:${pageNum}`);
+              await loadAllData();
+              showToast(`Partial error while fetching missing words: ${err.message}`);
             }
           });
 
@@ -3327,7 +3549,7 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
           <div class="analytics-toolbar">
             <div>
               <h2 style="margin:0 0 2px;font-size:18px;">📊 App Performance, Token Spend &amp; Storage Analytics</h2>
-              <span class="mono">SQLite telemetry · OpenAI gpt-4.1-mini exact token pricing · Live browser storage audit</span>
+              <span class="mono">SQLite telemetry · Active model: ${esc(getActiveFeedAiModel())}${STORE.aiConfig?.litellmInstalled ? " (LiteLLM)" : ""} · Live browser storage audit</span>
             </div>
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
               <div class="seg-group" role="group" aria-label="Time range">
@@ -3392,7 +3614,7 @@ body.dark .hm-page-cell.heat-2{background:var(--heat-2)}body.dark .hm-page-cell.
             <div class="card" style="margin-bottom:0;">
               <div class="tabs-bar">
                 <strong>Spend &amp; Tokens by Feature</strong>
-                <span class="mono">gpt-4.1-mini ($0.40 in / $0.10 cached / $1.60 out)</span>
+                <span class="mono">Per-model LiteLLM / multi-provider token pricing · Active: ${esc(getActiveFeedAiModel())}</span>
               </div>
               ${features.length ? `
                 <div class="hbar-list" style="margin-bottom:14px;">

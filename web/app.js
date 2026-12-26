@@ -50,10 +50,13 @@ import {
 } from "./review.js";
 import { createHomeDashboard } from "./home-dashboard.js";
 import {
+  AI_MODELS,
+  ARABIC_DIALECTS,
   DEFAULT_GEMINI_MODEL,
   DOCUMENT_LANGUAGES,
   OCR_LANGUAGES,
   TRANSLATION_LANGUAGES,
+  normalizeAiModel,
   cleanWord,
   createFallbackEntry,
   detectTextLanguage,
@@ -74,6 +77,7 @@ import {
   isCommonArabicStopword,
   normalizeBundleWordEntry,
   makeDictionaryId,
+  isValidMeaningEntry,
   normalizeEntry,
   normalizeWord,
   arabicLooseKey,
@@ -96,6 +100,7 @@ const BLANK_PAGES_STORAGE_KEY = "captionReader.blankPages.v1";
 const TEXT_NOTES_STORAGE_KEY = "captionReader.textNotes.v1";
 const DRAW_SIZES_STORAGE_KEY = "captionReader.drawSizes.v1";
 const TASHKIL_STORAGE_KEY = "mutalaah.pageTashkil.v2";
+const BOOK_DIALECTS_STORAGE_KEY = "mutalaah.bookDialects.v1";
 const OCR_STATUS_API = "/api/ocr/status";
 const OCR_PROVIDERS_STATUS_API = "/api/ocr/providers/status";
 const PAGE_OCR_CONFIDENCE_REREAD_THRESHOLD = 0.78;
@@ -156,6 +161,7 @@ const state = {
   tashkilTargetPage: null,
   lookupProvider: "smart",
   documentLanguage: "Arabic",
+  arabicDialect: "auto",
   translationLanguage: "English",
   textDirection: "auto",
   extractionMode: "page_ocr",
@@ -327,6 +333,7 @@ const els = {
   dictionaryCountBadge: document.querySelector("#dictionaryCountBadge"),
   lookupProviderSelect: document.querySelector("#lookupProviderSelect"),
   sourceLanguageSelect: document.querySelector("#sourceLanguageSelect"),
+  arabicDialectSelect: document.querySelector("#arabicDialectSelect"),
   translationLanguageSelect: document.querySelector("#translationLanguageSelect"),
   textDirectionSelect: document.querySelector("#textDirectionSelect"),
   extractionModeSelect: document.querySelector("#extractionModeSelect"),
@@ -365,6 +372,7 @@ const els = {
   lookupLemma: document.querySelector("#lookupLemma"),
   lookupPartOfSpeech: document.querySelector("#lookupPartOfSpeech"),
   lookupGrammarLabel: document.querySelector("#lookupGrammarLabel"),
+  lookupRegisterLabel: document.querySelector("#lookupRegisterLabel"),
   speakLookupButton: document.querySelector("#speakLookupButton"),
   lookupStarButton: document.querySelector("#lookupStarButton"),
   closeLookupButton: document.querySelector("#closeLookupButton"),
@@ -961,14 +969,45 @@ async function loadServerConfig() {
       return;
     }
     const config = await response.json().catch(() => ({}));
-    state.geminiConfigured = config.openaiConfigured === true || config.aiConfigured === true || config.geminiConfigured === true;
+    state.geminiConfigured = config.aiConfigured === true || config.geminiConfigured === true || config.openaiConfigured === true;
     state.geminiConfigLoaded = true;
-    state.geminiModel = DEFAULT_GEMINI_MODEL;
-    storageSet("captionReader.geminiModel", state.geminiModel);
-    if (els.geminiModelInput) els.geminiModelInput.value = state.geminiModel;
+    const configuredProviders = Array.isArray(config.configuredProviders) ? config.configuredProviders : [];
+    const serverDefault = normalizeAiModel(config.aiModel || config.geminiModel || config.openaiModel || DEFAULT_GEMINI_MODEL);
+    const storedRaw = storageGet("captionReader.geminiModel", "");
+    const storedNorm = storedRaw ? normalizeAiModel(storedRaw) : "";
+    const lastServerDefault = storageGet("captionReader.lastServerModel", "");
+    const storedProv = storedNorm.includes("/") ? storedNorm.split("/")[0].toLowerCase() : "";
+
+    // Automatically adopt the new backend default when:
+    //  1) no model is stored yet, OR
+    //  2) the stored model's provider is no longer configured on the backend (e.g. switched OpenAI -> Gemini), OR
+    //  3) the user changed LLM_MODEL / provider in .env since last load.
+    const storedProviderMissing = Boolean(
+      storedNorm && !state.geminiApiKey && configuredProviders.length > 0 && storedProv && !configuredProviders.includes(storedProv)
+    );
+    const serverDefaultChanged = Boolean(lastServerDefault && lastServerDefault !== serverDefault);
+    if (!storedNorm || storedProviderMissing || serverDefaultChanged) {
+      state.geminiModel = serverDefault;
+      storageSet("captionReader.geminiModel", state.geminiModel);
+    } else {
+      state.geminiModel = storedNorm;
+    }
+    storageSet("captionReader.lastServerModel", serverDefault);
+
+    if (els.geminiModelInput) {
+      if (![...els.geminiModelInput.options].some((o) => o.value === state.geminiModel)) {
+        const customOpt = document.createElement("option");
+        customOpt.value = state.geminiModel;
+        customOpt.textContent = state.geminiModel;
+        els.geminiModelInput.appendChild(customOpt);
+      }
+      els.geminiModelInput.value = state.geminiModel;
+    }
     updateGeminiOptionState();
     if (state.geminiConfigured && !state.geminiApiKey && els.geminiStatus) {
-      els.geminiStatus.textContent = "Mutalaah AI is configured";
+      const provList = configuredProviders.length ? configuredProviders.join(", ") : (config.aiProvider || "ready");
+      const routerTag = config.litellmInstalled ? " · LiteLLM" : "";
+      els.geminiStatus.textContent = `Mutalaah AI ready (${provList}${routerTag})`;
       els.geminiStatus.dataset.kind = "success";
     }
   } catch {
@@ -976,6 +1015,41 @@ async function loadServerConfig() {
     state.geminiConfigLoaded = true;
     updateGeminiOptionState();
   }
+}
+
+function getCurrentBookTitleForAi() {
+  const raw = state.preparedBook?.manifest?.title || state.pdfFile?.name || "";
+  return String(raw).replace(/\.pdf$/i, "").trim();
+}
+
+function readBookDialectStore() {
+  try {
+    const parsed = JSON.parse(storageGet(BOOK_DIALECTS_STORAGE_KEY, "{}"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function loadDialectForCurrentBook() {
+  const store = readBookDialectStore();
+  const key = getCurrentBookKey();
+  const saved = store[key] || storageGet("captionReader.arabicDialect", "auto") || "auto";
+  state.arabicDialect = saved;
+  if (els.arabicDialectSelect) els.arabicDialectSelect.value = saved;
+  return saved;
+}
+
+function saveDialectForCurrentBook(dialect) {
+  const clean = String(dialect || "auto").trim() || "auto";
+  state.arabicDialect = clean;
+  storageSet("captionReader.arabicDialect", clean);
+  if (state.currentBookId || state.pdfFile) {
+    const store = readBookDialectStore();
+    store[getCurrentBookKey()] = clean;
+    storageSet(BOOK_DIALECTS_STORAGE_KEY, JSON.stringify(store));
+  }
+  if (els.arabicDialectSelect) els.arabicDialectSelect.value = clean;
 }
 
 function captureBookCover(pageNumber, wrapper) {
@@ -1459,6 +1533,7 @@ async function startSession({ fromLibrary = false, autoScanFirstPage = !fromLibr
     }
 
     els.documentName.textContent = state.preparedBook?.manifest.title || state.pdfFile.name;
+    loadDialectForCurrentBook();
     syncPreparedReaderSettings();
     if (els.captionText) els.captionText.textContent = hasMedia ? "Press play to begin." : "";
     if (els.cueTime) els.cueTime.textContent = hasCaptions ? `${state.cues.length} subtitle cues loaded` : "";
@@ -2890,6 +2965,7 @@ function distanceToBounds(x, y, bounds) {
 function findPageOcrWordAtPoint(wordMap, xRatio, yRatio) {
   const candidates = [];
   for (const word of wordMap?.words || []) {
+    if (!cleanWord(word?.text)) continue;
     const polygon = normalizeMapPolygon(word);
     const bounds = polygonBounds(polygon);
     const area = Math.max(1e-9, (bounds.x1 - bounds.x0) * (bounds.y1 - bounds.y0));
@@ -4591,8 +4667,14 @@ function extractClickablePageWords(pageNumber, wrapper = getPageWrapper(pageNumb
 
   // 1. Prefer exact clickable OCR word polygons (matches 1:1 with what the user taps!)
   if (Array.isArray(wordMap?.words) && wordMap.words.length) {
+    const isArabicDoc = String(state.documentLanguage || "Arabic") === "Arabic";
     for (const w of wordMap.words) {
-      if (w?.text) rawTokens.push(String(w.text));
+      const txt = String(w?.text || "").trim();
+      if (!txt) continue;
+      const conf = Number(w?.confidence ?? 1);
+      // Skip low-confidence Latin/ornament OCR hallucinations (e.g. "ENTER", "DIE" at 29% conf on borders)
+      if (isArabicDoc && !isArabicText(txt) && Number.isFinite(conf) && conf < 0.55) continue;
+      rawTokens.push(txt);
     }
   }
   // 2. Native PDF word hitboxes (matches 1:1 with native PDF taps!)
@@ -4646,6 +4728,7 @@ function compactEntryForPageGlossary(word, entry) {
     fm: String(am.form || "").trim(),
     p: String(entry.partOfSpeech || "").trim(),
     g: String(entry.grammarLabel || "").trim(),
+    reg: String(entry.register || "").trim(),
     m: String(entry.meaning || "").trim(),
     t: String(entry.translation || "").trim(),
     tn: String(am.tense || "").trim(),
@@ -4674,7 +4757,82 @@ function compactEntryForPageGlossary(word, entry) {
   for (const k of Object.keys(compact)) {
     if (compact[k] === "" || compact[k] === null || compact[k] === undefined) delete compact[k];
   }
-  return (compact.m || compact.t) ? compact : null;
+  return isValidMeaningEntry(compact) ? compact : null;
+}
+
+function stripArabicAffixesLoose(k) {
+  let s = String(k || "");
+  if (s.length <= 2) return s;
+  if (s.length >= 4 && (s[0] === "و" || s[0] === "ف")) s = s.slice(1);
+  if (s.length >= 4 && "بكلس".includes(s[0])) s = s.slice(1);
+  if (s.length >= 4 && (s.startsWith("ال") || s.startsWith("لل"))) s = s.slice(2);
+  const suffixes = ["هما", "كما", "ها", "هم", "هن", "كم", "كن", "نا", "ون", "ين", "ان", "ات", "تم", "تن", "وا", "ه", "ي", "ك", "ت"];
+  for (const suf of suffixes) {
+    if (s.length - suf.length >= 2 && s.endsWith(suf)) {
+      s = s.slice(0, -suf.length);
+      break;
+    }
+  }
+  return s;
+}
+
+function lcsCharCount(a, b) {
+  const m = b.length;
+  const dp = new Int16Array(m + 1);
+  for (let i = 0; i < a.length; i += 1) {
+    let prev = 0;
+    const ch = a[i];
+    for (let j = 1; j <= m; j += 1) {
+      const cur = dp[j];
+      if (ch === b[j - 1]) dp[j] = prev + 1;
+      else if (dp[j - 1] > dp[j]) dp[j] = dp[j - 1];
+      prev = cur;
+    }
+  }
+  return dp[m];
+}
+
+function isGlossaryEntryMatchingWord(targetWord, entry) {
+  if (!entry || typeof entry !== "object") return false;
+  const tk = arabicLooseKey(targetWord);
+  if (!tk) return true;
+  const sk = arabicLooseKey(entry.v || entry.vocalizedForm || entry.w || entry.word || "");
+  const lk = arabicLooseKey(entry.l || entry.lemma || "");
+  if (!sk && !lk) return true;
+  const primary = sk || lk;
+  if (tk === sk || (lk && tk === lk)) return true;
+
+  if (tk.length <= 2) {
+    if (primary.length <= 4 && lcsCharCount(tk, primary) >= tk.length) return true;
+    if (lk && lk.length <= 4 && lcsCharCount(tk, lk) >= tk.length) return true;
+    return false;
+  }
+
+  for (const cand of [sk, lk]) {
+    if (cand && cand.length >= 2) {
+      if ((cand.includes(tk) || tk.includes(cand)) && Math.min(cand.length, tk.length) / Math.max(cand.length, tk.length) >= 0.45) {
+        return true;
+      }
+    }
+  }
+
+  const tStem = stripArabicAffixesLoose(tk);
+  for (const cand of [sk, lk]) {
+    if (!cand) continue;
+    const cStem = stripArabicAffixesLoose(cand);
+    if (tStem === cStem) return true;
+    if (tStem.length >= 2 && cStem.length >= 2) {
+      if ((tStem.includes(cStem) || cStem.includes(tStem)) && Math.min(tStem.length, cStem.length) / Math.max(tStem.length, cStem.length) >= 0.55) {
+        return true;
+      }
+      if (lcsCharCount(tStem, cStem) / Math.max(tStem.length, cStem.length) >= 0.65) {
+        return true;
+      }
+    }
+  }
+
+  if (sk && lcsCharCount(tk, sk) / Math.max(tk.length, sk.length) >= 0.55) return true;
+  return false;
 }
 
 function findWordInGlossaryMap(wordsMap, word, targetLanguage = state.translationLanguage) {
@@ -4685,22 +4843,26 @@ function findWordInGlossaryMap(wordsMap, word, targetLanguage = state.translatio
   if (!norm && !loose) return null;
 
   let hit = (norm && wordsMap[norm]) || (loose && wordsMap[loose]) || null;
+  if (hit && !isValidMeaningEntry(hit)) {
+    console.warn(`[Mutalaah] Ignored empty/placeholder cached glossary entry for "${clean}".`);
+    hit = null;
+  }
+  if (hit && !isGlossaryEntryMatchingWord(clean, hit)) {
+    console.warn(`[Mutalaah] Ignored mismatched cached glossary entry for "${clean}" (stored vocalized="${hit.v || hit.vocalizedForm || ""}", lemma="${hit.l || hit.lemma || ""}").`);
+    hit = null;
+  }
   if (!hit && loose) {
     for (const [k, v] of Object.entries(wordsMap)) {
-      if (arabicLooseKey(k) === loose) {
+      if (!v || typeof v !== "object" || !isValidMeaningEntry(v)) continue;
+      const matchesKey = arabicLooseKey(k) === loose && isGlossaryEntryMatchingWord(clean, v);
+      const matchesVal = arabicLooseKey(v.v || v.vocalizedForm || v.word || "") === loose && isGlossaryEntryMatchingWord(clean, v);
+      if (matchesKey || matchesVal) {
         hit = v;
         break;
       }
-      if (v && typeof v === "object") {
-        const vocKey = arabicLooseKey(v.v || v.vocalizedForm || v.word || "");
-        if (vocKey && vocKey === loose) {
-          hit = v;
-          break;
-        }
-      }
     }
   }
-  return hit ? normalizeBundleWordEntry(clean, hit, targetLanguage) : null;
+  return (hit && isValidMeaningEntry(hit)) ? normalizeBundleWordEntry(clean, hit, targetLanguage) : null;
 }
 
 async function getCachedPageGlossary(pageNumber, targetLanguage = state.translationLanguage) {
@@ -4721,7 +4883,7 @@ async function getCachedPageGlossary(pageNumber, targetLanguage = state.translat
     kind: "glossary",
   });
 
-  // Prefer bundles matching the active targetLanguage (case-insensitive; treat missing targetLanguage as English)
+  // Reuse all cached glossary bundles for this page & target language (v1..v5 + any v6 bundles already stored)
   const langMatches = allForPage.filter((b) => {
     const bLang = String(b.targetLanguage || "English").trim().toLowerCase();
     return bLang === langLower;
@@ -4862,6 +5024,8 @@ function mergeWordsIntoPageGlossary(
       bookId: getCurrentBookKey(),
       page: num,
       targetLanguage: lang,
+      model: normalizeAiModel(state.geminiModel),
+      dialect: String(state.arabicDialect || "auto").trim().toLowerCase() || "auto",
       complete,
       ...(Number.isFinite(coveredWords)
         ? { coveredWords }
@@ -4880,6 +5044,11 @@ function mergeWordsIntoPageGlossary(
     };
     state.pageBundles.set(glossaryId, updated);
     await savePageBundle(updated);
+    try {
+      const bc = new BroadcastChannel("mutalaah-cache-sync");
+      bc.postMessage({ type: "glossary-updated", bookId: getCurrentBookKey(), page: num });
+      bc.close();
+    } catch {}
     return updated;
   });
 
@@ -5056,18 +5225,38 @@ async function preloadSinglePageMeanings(pageNumber, { signal, generation } = {}
   const pageKeys = new Set();
   addWordKeysToSet(pageKeys, targetWords);
 
+  const translateWithSplitFallback = async (wordsSlice, tagSuffix = "preload") => {
+    try {
+      const res = await translatePageWordsWithAI({
+        lines: rawLines,
+        targetWords: wordsSlice,
+        targetLanguage,
+        sourceLanguage: state.documentLanguage || "Arabic",
+        dialect: state.arabicDialect,
+        bookTitle: getCurrentBookTitleForAi(),
+        apiKey: state.geminiApiKey,
+        model: state.geminiModel,
+        requestTag: `p${num}-${tagSuffix}`,
+        maxOutputTokens: 28000,
+        signal,
+      });
+      if (res && Object.keys(res).length > 0) return res;
+      throw new Error("Empty preload response");
+    } catch (err) {
+      if (err?.name === "AbortError" || signal?.aborted) throw err;
+      if (wordsSlice.length >= 30 && tagSuffix === "preload") {
+        const mid = Math.ceil(wordsSlice.length / 2);
+        const left = await translateWithSplitFallback(wordsSlice.slice(0, mid), "half1").catch(() => ({}));
+        if (signal?.aborted) return left;
+        const right = await translateWithSplitFallback(wordsSlice.slice(mid), "half2").catch(() => ({}));
+        return { ...left, ...right };
+      }
+      throw err;
+    }
+  };
+
   const reqPromise = (async () => {
-    const wordsMap = await translatePageWordsWithAI({
-      lines: rawLines,
-      targetWords,
-      targetLanguage,
-      sourceLanguage: state.documentLanguage || "Arabic",
-      apiKey: state.geminiApiKey,
-      model: state.geminiModel,
-      requestTag: `p${num}-preload`,
-      maxOutputTokens: 28000,
-      signal,
-    });
+    const wordsMap = await translateWithSplitFallback(targetWords, "preload");
     if (signal?.aborted || generation !== state.wordMapGeneration) {
       return { count: 0, ok: false };
     }
@@ -5195,10 +5384,24 @@ async function runNextPagesPrefetchLoop() {
         break;
       }
 
-      state.nextPagesPrefetchAttempted.add(attemptKey);
+      if (outcome.status === "failed") {
+        const prevFails = Number(state.nextPagesPrefetchAttempted.get?.(attemptKey) || 0);
+        // Track failures up to 2 attempts instead of permanently blacklisting on a single error
+        if (prevFails >= 1) {
+          state.nextPagesPrefetchAttempted.add(attemptKey);
+        } else {
+          // Allow one automatic retry on the next loop pass after a short backoff
+          state._prefetchFailCounts = state._prefetchFailCounts || new Map();
+          const fc = (state._prefetchFailCounts.get(attemptKey) || 0) + 1;
+          state._prefetchFailCounts.set(attemptKey, fc);
+          if (fc >= 2) state.nextPagesPrefetchAttempted.add(attemptKey);
+        }
+      } else {
+        state.nextPagesPrefetchAttempted.add(attemptKey);
+      }
 
       if (outcome.status === "fetched" || outcome.status === "failed") {
-        await new Promise((resolve) => window.setTimeout(resolve, outcome.status === "failed" ? 800 : 350));
+        await new Promise((resolve) => window.setTimeout(resolve, outcome.status === "failed" ? 900 : 350));
       }
     }
   } finally {
@@ -6159,6 +6362,36 @@ function populatePreferenceSelects() {
     els.ocrLanguageSelect.appendChild(option);
   }
   if (prevOcr) els.ocrLanguageSelect.value = prevOcr;
+
+  if (els.arabicDialectSelect) {
+    const prevDialect = els.arabicDialectSelect.value || state.arabicDialect || "auto";
+    els.arabicDialectSelect.replaceChildren();
+    for (const item of ARABIC_DIALECTS) {
+      const option = document.createElement("option");
+      option.value = item.value;
+      option.textContent = item.label;
+      els.arabicDialectSelect.appendChild(option);
+    }
+    els.arabicDialectSelect.value = prevDialect;
+  }
+
+  if (els.geminiModelInput && els.geminiModelInput.tagName === "SELECT") {
+    const prevModel = els.geminiModelInput.value || state.geminiModel || DEFAULT_GEMINI_MODEL;
+    els.geminiModelInput.replaceChildren();
+    for (const item of AI_MODELS) {
+      const option = document.createElement("option");
+      option.value = item.value;
+      option.textContent = item.label;
+      els.geminiModelInput.appendChild(option);
+    }
+    if (![...els.geminiModelInput.options].some((o) => o.value === prevModel)) {
+      const custom = document.createElement("option");
+      custom.value = prevModel;
+      custom.textContent = prevModel;
+      els.geminiModelInput.appendChild(custom);
+    }
+    els.geminiModelInput.value = prevModel;
+  }
 }
 
 function applySettingsFromStorage() {
@@ -6189,7 +6422,9 @@ function applySettingsFromStorage() {
   state.nuqtaModel = storageGet("captionReader.nuqtaModel", DEFAULT_NUQTA_MODEL);
   state.pauseOnLookup = storageGet("captionReader.pauseOnLookup", "true") !== "false";
   state.autoPrefetchNextPages = storageGet("captionReader.autoPrefetchNextPages", "false") === "true";
-  state.geminiModel = DEFAULT_GEMINI_MODEL;
+  state.arabicDialect = storageGet("captionReader.arabicDialect", "auto") || "auto";
+  const savedModel = storageGet("captionReader.geminiModel", "");
+  state.geminiModel = normalizeAiModel(savedModel || DEFAULT_GEMINI_MODEL);
   storageSet("captionReader.geminiModel", state.geminiModel);
   state.geminiApiKey = sessionGet("captionReader.geminiApiKey", "");
   if (isPublicWeb()) {
@@ -6207,6 +6442,7 @@ function applySettingsFromStorage() {
 
   els.lookupProviderSelect.value = state.lookupProvider;
   els.sourceLanguageSelect.value = state.documentLanguage;
+  if (els.arabicDialectSelect) els.arabicDialectSelect.value = state.arabicDialect;
   els.translationLanguageSelect.value = state.translationLanguage;
   els.textDirectionSelect.value = state.textDirection;
   els.extractionModeSelect.value = state.extractionMode;
@@ -6361,6 +6597,10 @@ function setLookupLoading(word, detail = "Checking the local dictionary.") {
   els.lookupPartOfSpeech.classList.add("is-hidden");
   els.lookupGrammarLabel.textContent = "";
   els.lookupGrammarLabel.classList.add("is-hidden");
+  if (els.lookupRegisterLabel) {
+    els.lookupRegisterLabel.textContent = "";
+    els.lookupRegisterLabel.classList.add("is-hidden");
+  }
   els.lookupLoading.classList.remove("is-hidden");
   const d = typeof getUiDict === "function" ? getUiDict() : {};
   els.lookupLoadingTitle.textContent = typeof d.lookingUpWord === "function" ? d.lookingUpWord(word) : `Looking up “${word}”…`;
@@ -6456,15 +6696,17 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
     const entry = exact || candidates[0] || vocabList.find((e) => (targetLoose && arabicLooseKey(e.word) === targetLoose));
     if (entry) return { ...entry, word, source: entry.source || "Offline Book Pack" };
   }
-  const cacheKey = `${normalizeWord(word)}:${state.documentLanguage}:${state.translationLanguage}:${state.lookupProvider}`;
-  const cached = state.lookupCache.get(cacheKey);
-  if (cached && (!forceDeepAi || !cached.fromPageBundle)) return cached;
+  const cacheKey = `${normalizeWord(word)}:${state.documentLanguage}:${state.translationLanguage}:${state.lookupProvider}:${state.geminiModel}:${state.arabicDialect}`;
+  if (!forceDeepAi) {
+    const cached = state.lookupCache.get(cacheKey);
+    if (cached && isValidMeaningEntry(cached)) return cached;
+  }
 
   const validPage = Number.isFinite(Number(pageNumber)) && Number(pageNumber) >= 1 ? Number(pageNumber) : null;
 
   if (!forceDeepAi) {
     const savedEntry = findSavedEntry(word);
-    if (savedEntry && savedEntry.meaning) {
+    if (savedEntry && isValidMeaningEntry(savedEntry)) {
       recordClientCacheMetric({ tag: "dict_hit", cacheHit: true, pageNumber: validPage || 0 });
       state.lookupCache.set(cacheKey, savedEntry);
       return savedEntry;
@@ -6474,7 +6716,7 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
     if (validPage && !state.preparedBook) {
       const cachedPage = await getCachedPageGlossary(validPage, state.translationLanguage);
       const hit = findWordInGlossaryMap(cachedPage?.words, word, state.translationLanguage);
-      if (hit && hit.meaning) {
+      if (hit && isValidMeaningEntry(hit)) {
         console.info(`[Mutalaah] Page ${validPage} cache HIT for "${word}" (0 API calls).`);
         recordClientCacheMetric({ tag: "page_cache_hit", cacheHit: true, pageNumber: validPage });
         state.lookupCache.set(cacheKey, hit);
@@ -6560,8 +6802,11 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
       context,
       sourceLanguage: state.documentLanguage,
       targetLanguage: state.translationLanguage,
+      dialect: state.arabicDialect,
+      bookTitle: getCurrentBookTitleForAi(),
       apiKey: state.geminiApiKey,
       model: state.geminiModel,
+      bypassCache: Boolean(forceDeepAi),
       signal,
     });
     state.inFlightWordLookups.set(cacheKey, wordReq);
@@ -6590,8 +6835,11 @@ async function resolveWordLookup(word, context, signal, { allowPrepared = true, 
         context,
         sourceLanguage: state.documentLanguage,
         targetLanguage: state.translationLanguage,
+        dialect: state.arabicDialect,
+        bookTitle: getCurrentBookTitleForAi(),
         apiKey: state.geminiApiKey,
         model: state.geminiModel,
+        bypassCache: Boolean(forceDeepAi),
         signal,
       });
       state.inFlightWordLookups.set(cacheKey, wordReq);
@@ -6751,6 +6999,11 @@ function renderLookupEntry(entry, contextInfo = {}) {
   els.lookupPartOfSpeech.classList.remove("is-hidden");
   setDirectionalText(els.lookupGrammarLabel, normalizedEntry.grammarLabel || "", { useReaderPreference: true, language: normalizedEntry.language });
   els.lookupGrammarLabel.classList.toggle("is-hidden", !normalizedEntry.grammarLabel);
+  if (els.lookupRegisterLabel) {
+    const regText = String(normalizedEntry.register || "").trim();
+    setDirectionalText(els.lookupRegisterLabel, regText, { useReaderPreference: true, language: "Arabic" });
+    els.lookupRegisterLabel.classList.toggle("is-hidden", !regText);
+  }
 
   setDirectionalText(els.lookupMeaning, normalizedEntry.meaning);
   const tLangRaw = normalizedEntry.targetLanguage || state.translationLanguage;
@@ -6845,12 +7098,27 @@ function renderLookupEntry(entry, contextInfo = {}) {
       });
       actionsWrap.insertBefore(deepBtn, els.lookupSaveButton);
     }
-    const canFetchDeep = Boolean(entry?.fromPageBundle && !state.preparedBook && (state.geminiApiKey || state.geminiConfigured));
-    deepBtn.textContent = state.uiLang === "ar"
-      ? "تصريف وأمثلة"
-      : state.uiLang === "ur"
-        ? "مکمل صرف و مثالیں"
-        : "Full morphology";
+    const isBroken = !isValidMeaningEntry(normalizedEntry);
+    const canFetchDeep = Boolean(!state.preparedBook && (state.geminiApiKey || state.geminiConfigured));
+    if (isBroken) {
+      deepBtn.textContent = state.uiLang === "ar"
+        ? "إعادة جلب بالذكاء"
+        : state.uiLang === "ur"
+          ? "AI سے دوبارہ حاصل کریں"
+          : "Re-fetch with AI";
+    } else if (entry?.fromPageBundle) {
+      deepBtn.textContent = state.uiLang === "ar"
+        ? "تصريف وأمثلة"
+        : state.uiLang === "ur"
+          ? "مکمل صرف و مثالیں"
+          : "Full morphology";
+    } else {
+      deepBtn.textContent = state.uiLang === "ar"
+        ? "تحديث بالذكاء"
+        : state.uiLang === "ur"
+          ? "AI سے تازہ کریں"
+          : "Refresh AI";
+    }
     deepBtn.classList.toggle("is-hidden", !canFetchDeep);
   }
 }
@@ -7917,10 +8185,32 @@ els.geminiApiKeyInput.addEventListener("input", () => {
   sessionSet("captionReader.geminiApiKey", state.geminiApiKey);
   updateGeminiOptionState();
 });
+els.arabicDialectSelect?.addEventListener("change", () => {
+  saveDialectForCurrentBook(els.arabicDialectSelect.value || "auto");
+  state.lookupCache.clear();
+  state.pageBundles.clear();
+  state.pageBundleRequests.clear();
+  state.inFlightWordLookups.clear();
+  stopNextPagesPrefetch({ clearAttempted: true });
+  if (state.autoPrefetchNextPages && state.pdfBackend) {
+    scheduleNextPagesPrefetch(state.currentPage || 1, { delayMs: 300 });
+  }
+  const label = els.arabicDialectSelect.selectedOptions?.[0]?.textContent || state.arabicDialect;
+  showToast(state.uiLang === "ar" ? `تم ضبط لهجة الكتاب: ${label}` : `Book register set: ${label}`, { duration: 2400 });
+});
 els.geminiModelInput.addEventListener("change", () => {
-  state.geminiModel = els.geminiModelInput.value.trim() || DEFAULT_GEMINI_MODEL;
+  state.geminiModel = normalizeAiModel(els.geminiModelInput.value.trim() || DEFAULT_GEMINI_MODEL);
   els.geminiModelInput.value = state.geminiModel;
   storageSet("captionReader.geminiModel", state.geminiModel);
+  state.lookupCache.clear();
+  state.pageBundles.clear();
+  state.pageBundleRequests.clear();
+  state.inFlightWordLookups.clear();
+  stopNextPagesPrefetch({ clearAttempted: true });
+  if (state.autoPrefetchNextPages && state.pdfBackend) {
+    scheduleNextPagesPrefetch(state.currentPage || 1, { delayMs: 300 });
+  }
+  showToast(state.uiLang === "ar" ? `تم تغيير النموذج إلى ${state.geminiModel}` : `AI model set to ${state.geminiModel}`, { duration: 2200 });
 });
 els.toggleApiKeyButton.addEventListener("click", () => {
   const showing = els.geminiApiKeyInput.type === "text";
@@ -8408,6 +8698,8 @@ async function runBoxExplanation(wrapper, pageNumber, rectPx) {
       imageBase64,
       sourceLanguage: state.documentLanguage,
       targetLanguage: state.translationLanguage,
+      dialect: state.arabicDialect,
+      bookTitle: getCurrentBookTitleForAi(),
       apiKey: state.geminiApiKey,
       model: state.geminiModel,
     });
@@ -11907,6 +12199,8 @@ const UI_STRINGS = {
     optGeminiOnly: "Mutalaah AI فقط",
     setDocLang: "لغة الكتاب",
     setDocLangDesc: "توجّه التحليل والنطق وإعدادات اللغة العربية",
+    setArabicDialect: "لهجة / أسلوب هذا الكتاب",
+    setArabicDialectDesc: "تُحفظ لكل كتاب — تساعد الذكاء على فهم العامية الشامية والمصرية والتراثية وأسماء الأعلام",
     setTextDir: "اتجاه النص",
     setTextDirDesc: "يكتشف العربية تلقائياً ويضبط الاتجاه من اليمين لليسار",
     optAuto: "تلقائي",
@@ -12204,6 +12498,8 @@ const UI_STRINGS = {
     optGeminiOnly: "Mutalaah AI only",
     setDocLang: "Document language",
     setDocLangDesc: "Guides AI analysis, pronunciation, and Arabic-first defaults",
+    setArabicDialect: "Arabic dialect / register (this book)",
+    setArabicDialectDesc: "Saved per book — helps AI catch Palestinian/Levantine, Egyptian, or classical usage",
     setTextDir: "Text direction",
     setTextDirDesc: "Auto detects Arabic and applies right-to-left layout",
     optAuto: "Automatic",
@@ -12492,6 +12788,8 @@ const UI_STRINGS = {
     optGeminiOnly: "صرف Mutalaah AI",
     setDocLang: "کتاب کی زبان",
     setDocLangDesc: "تجزیہ، تلفظ اور عربی ترجیحات کی رہنمائی کرتی ہے",
+    setArabicDialect: "اس کتاب کا عربی لہجہ / اسلوب",
+    setArabicDialectDesc: "ہر کتاب کے لیے محفوظ — شامی، فلسطینی، مصری یا کلاسیکی عربی سمجھنے میں مددگار",
     setTextDir: "تحریر کی سمت",
     setTextDirDesc: "خودکار طور پر عربی/اردو پہچان کر دائیں سے بائیں سمت لاگو کرتا ہے",
     optAuto: "خودکار",
@@ -13110,6 +13408,8 @@ async function beginSentenceLookup({ sentence, pageNumber = null, pageText = "" 
       pageText,
       sourceLanguage: state.documentLanguage,
       targetLanguage: state.translationLanguage,
+      dialect: state.arabicDialect,
+      bookTitle: getCurrentBookTitleForAi(),
       apiKey: state.geminiApiKey,
       model: state.geminiModel,
     });

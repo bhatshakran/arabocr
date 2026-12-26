@@ -75,19 +75,198 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(DATA_DIR / "backend.log", "a", encoding="utf-8", buffering=1)
 
+try:
+    import litellm  # type: ignore
+
+    litellm.drop_params = True
+    litellm.suppress_debug_info = True
+    _HAS_LITELLM = True
+except ImportError:
+    litellm = None  # type: ignore
+    _HAS_LITELLM = False
+
+GEMINI_API_KEY = (
+    os.environ.get("GEMINI_API_KEY")
+    or os.environ.get("GOOGLE_API_KEY")
+    or os.environ.get("CAPTIONREADER_GEMINI_API_KEY")
+    or ""
+).strip()
 OPENAI_API_KEY = (
     os.environ.get("OPENAI_API_KEY")
     or os.environ.get("CAPTIONREADER_OPENAI_API_KEY")
     or ""
 ).strip()
+ANTHROPIC_API_KEY = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
+OPENROUTER_API_KEY = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+GROQ_API_KEY = (os.environ.get("GROQ_API_KEY") or "").strip()
+DEEPSEEK_API_KEY = (os.environ.get("DEEPSEEK_API_KEY") or "").strip()
+LLM_API_KEY = (os.environ.get("LLM_API_KEY") or "").strip()
+OLLAMA_API_BASE = (os.environ.get("OLLAMA_API_BASE") or "").strip()
+DEFAULT_OLLAMA_API_BASE = (OLLAMA_API_BASE or "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_NUM_CTX = max(4096, int(os.environ.get("OLLAMA_NUM_CTX") or "16384"))
+
 OPENAI_CHAT_URL = (
     os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     + "/chat/completions"
 )
-DEFAULT_OPENAI_MODEL = "gpt-4.1-mini"
-# Legacy aliases kept so existing imports/references continue to work seamlessly.
-GEMINI_API_KEY = OPENAI_API_KEY
-DEFAULT_GEMINI_MODEL = DEFAULT_OPENAI_MODEL
+GEMINI_OPENAI_COMPAT_URL = (
+    os.environ.get(
+        "GEMINI_BASE_URL",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+    ).rstrip("/")
+    + "/chat/completions"
+)
+DEEPSEEK_CHAT_URL = (
+    os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
+    + "/chat/completions"
+)
+OPENROUTER_CHAT_URL = (
+    os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    + "/chat/completions"
+)
+
+ALLOWED_LLM_MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{2,128}$")
+ALLOWED_OPENAI_MODEL_RE = ALLOWED_LLM_MODEL_RE
+
+
+_DEPRECATED_MODEL_REMAP = {
+    "gemini/gemini-2.5-flash": "gemini/gemini-3.5-flash-lite",
+    "gemini/gemini-2.5-pro": "gemini/gemini-3.8-flash",
+    "gemini/gemini-3-pro-preview": "gemini/gemini-3.8-flash",
+    "deepseek/deepseek-chat": "deepseek/deepseek-flash",
+    "deepseek/deepseek-reasoner": "deepseek/deepseek-flash",
+    "deepseek/deepseek-v4-flash": "deepseek/deepseek-flash",
+}
+
+
+def _normalize_llm_model(model: str | None, fallback: str | None = None) -> str:
+    raw = str(model or "").strip()
+    if not raw or not ALLOWED_LLM_MODEL_RE.match(raw):
+        raw = str(fallback or "gemini/gemini-3.5-flash-lite").strip()
+    if "/" in raw:
+        prov, rest = raw.split("/", 1)
+        prov_l = prov.strip().lower()
+        if prov_l in {"google", "google_ai_studio", "aistudio"}:
+            prov_l = "gemini"
+        elif prov_l == "qwen":
+            prov_l = "openrouter"
+            rest = f"qwen/{rest.strip()}"
+        elif prov_l == "deepseek" and (":free" in rest.lower() or "v4.1" in rest.lower() or (OPENROUTER_API_KEY and not DEEPSEEK_API_KEY)):
+            prov_l = "openrouter"
+            rest = f"deepseek/{rest.strip()}"
+        norm = f"{prov_l}/{rest.strip()}"
+    else:
+        low = raw.lower()
+        if low.startswith("gemini"):
+            norm = f"gemini/{raw}"
+        elif low.startswith(("gpt-", "o1", "o3", "o4", "chatgpt-")):
+            norm = f"openai/{raw}"
+        elif low.startswith("claude"):
+            norm = f"anthropic/{raw}"
+        elif low.startswith("deepseek"):
+            norm = f"deepseek/{raw}"
+        elif low.startswith(("command-r7b-arabic", "aya-expanse", "translategemma", "gemma4", "fanar", "hf.co/")):
+            norm = f"ollama_chat/{raw}"
+        else:
+            norm = raw
+    return _DEPRECATED_MODEL_REMAP.get(norm.lower(), norm)
+
+
+def _llm_provider_of(model: str) -> str:
+    norm = _normalize_llm_model(model)
+    if "/" in norm:
+        return norm.split("/", 1)[0].strip().lower()
+    return "openai"
+
+
+_OLLAMA_PROBE_CACHE: dict[str, Any] = {"ts": 0.0, "ok": False, "models": []}
+_OLLAMA_PROBE_LOCK = threading.Lock()
+
+
+def _probe_ollama(force: bool = False) -> tuple[bool, list[str]]:
+    now = time.monotonic()
+    with _OLLAMA_PROBE_LOCK:
+        if not force and (now - float(_OLLAMA_PROBE_CACHE["ts"])) < 15.0:
+            return bool(_OLLAMA_PROBE_CACHE["ok"]), list(_OLLAMA_PROBE_CACHE["models"])
+    ok = False
+    models: list[str] = []
+    try:
+        req = Request(f"{DEFAULT_OLLAMA_API_BASE}/api/tags", headers={"Accept": "application/json"}, method="GET")
+        with urlopen(req, timeout=0.35) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
+            models = [str(m.get("name") or "") for m in (data.get("models") or []) if isinstance(m, dict) and m.get("name")]
+            ok = True
+    except Exception:
+        ok = False
+    with _OLLAMA_PROBE_LOCK:
+        _OLLAMA_PROBE_CACHE["ts"] = now
+        _OLLAMA_PROBE_CACHE["ok"] = ok
+        _OLLAMA_PROBE_CACHE["models"] = models
+    return ok, models
+
+
+def _configured_llm_providers() -> list[str]:
+    provs: list[str] = []
+    if GEMINI_API_KEY:
+        provs.append("gemini")
+    if OPENAI_API_KEY:
+        provs.append("openai")
+    if ANTHROPIC_API_KEY:
+        provs.append("anthropic")
+    if OPENROUTER_API_KEY:
+        provs.append("openrouter")
+    if GROQ_API_KEY:
+        provs.append("groq")
+    if DEEPSEEK_API_KEY:
+        provs.append("deepseek")
+    ollama_ok = bool(OLLAMA_API_BASE) or _probe_ollama()[0]
+    if ollama_ok:
+        provs.extend(["ollama", "ollama_chat"])
+    return provs
+
+
+_EXPLICIT_LLM_MODEL_RAW = (
+    os.environ.get("LLM_MODEL")
+    or os.environ.get("MUTALAAH_LLM_MODEL")
+    or os.environ.get("GEMINI_MODEL")
+    or os.environ.get("CAPTIONREADER_GEMINI_MODEL")
+    or ""
+).strip()
+if _EXPLICIT_LLM_MODEL_RAW:
+    DEFAULT_LLM_MODEL = _normalize_llm_model(_EXPLICIT_LLM_MODEL_RAW)
+    SERVER_MODEL_EXPLICIT = True
+elif OPENROUTER_API_KEY:
+    DEFAULT_LLM_MODEL = "openrouter/deepseek/deepseek-v4.1-flash"
+    SERVER_MODEL_EXPLICIT = False
+elif GEMINI_API_KEY:
+    DEFAULT_LLM_MODEL = "gemini/gemini-3.5-flash-lite"
+    SERVER_MODEL_EXPLICIT = False
+elif OPENAI_API_KEY:
+    DEFAULT_LLM_MODEL = _normalize_llm_model(
+        os.environ.get("OPENAI_MODEL")
+        or os.environ.get("CAPTIONREADER_OPENAI_MODEL")
+        or "openai/gpt-4.1-mini"
+    )
+    SERVER_MODEL_EXPLICIT = False
+elif ANTHROPIC_API_KEY:
+    DEFAULT_LLM_MODEL = "anthropic/claude-sonnet-4-5"
+    SERVER_MODEL_EXPLICIT = False
+elif DEEPSEEK_API_KEY:
+    DEFAULT_LLM_MODEL = "deepseek/deepseek-flash"
+    SERVER_MODEL_EXPLICIT = False
+elif GROQ_API_KEY:
+    DEFAULT_LLM_MODEL = "groq/llama-3.3-70b-versatile"
+    SERVER_MODEL_EXPLICIT = False
+elif OLLAMA_API_BASE:
+    DEFAULT_LLM_MODEL = "ollama_chat/command-r7b-arabic"
+    SERVER_MODEL_EXPLICIT = False
+else:
+    DEFAULT_LLM_MODEL = "gemini/gemini-3.5-flash-lite"
+    SERVER_MODEL_EXPLICIT = False
+
+# Backward-compatible aliases
+DEFAULT_OPENAI_MODEL = DEFAULT_LLM_MODEL
+DEFAULT_GEMINI_MODEL = DEFAULT_LLM_MODEL
 SESSION_ROOT = Path(tempfile.mkdtemp(prefix="mutalaah-pdf-"))
 MAX_RENDER_SCALE = 4.0
 MIN_RENDER_SCALE = 0.25
@@ -159,6 +338,7 @@ class GeminiGenerateRequest(BaseModel):
     contents: list[dict[str, Any]] = Field(default_factory=list)
     messages: list[dict[str, Any]] | None = None
     generation_config: dict[str, Any] = Field(default_factory=dict)
+    meta: dict[str, Any] | None = None
 
 
 class ClientTelemetryBatchRequest(BaseModel):
@@ -352,6 +532,45 @@ def _extract_page_text(session: PdfSession, page_number: int) -> dict[str, Any]:
                     "index": int(item[7]) if len(item) > 7 else 0,
                 }
             )
+        # Merge embedded-PDF Arabic fragments split by TJ kerning after non-joining letters (e.g. زو + جته -> زوجته)
+        if words and rect.width > 0 and rect.height > 0:
+            pw_r, ph_r = float(rect.width), float(rect.height)
+            norm_in = [
+                {
+                    "text": w["text"],
+                    "confidence": 1.0,
+                    "bboxRatio": {
+                        "x0": max(0.0, min(1.0, w["x0"] / pw_r)),
+                        "y0": max(0.0, min(1.0, w["y0"] / ph_r)),
+                        "x1": max(0.0, min(1.0, w["x1"] / pw_r)),
+                        "y1": max(0.0, min(1.0, w["y1"] / ph_r)),
+                    },
+                    "polygon": [],
+                    "breakAfter": "SPACE",
+                    "block": w["block"],
+                    "line": w["line"],
+                }
+                for w in words
+            ]
+            merged_norm = page_ocr_service._merge_arabic_fragments(
+                norm_in,
+                image_width=int(round(pw_r * 3.0)),
+                image_height=int(round(ph_r * 3.0)),
+            )
+            merged_norm = page_ocr_service._filter_watermark_words(merged_norm)
+            words = [
+                {
+                    "x0": round(float(mw["bboxRatio"]["x0"]) * pw_r, 3),
+                    "y0": round(float(mw["bboxRatio"]["y0"]) * ph_r, 3),
+                    "x1": round(float(mw["bboxRatio"]["x1"]) * pw_r, 3),
+                    "y1": round(float(mw["bboxRatio"]["y1"]) * ph_r, 3),
+                    "text": mw["text"],
+                    "block": int(mw.get("block", 0)),
+                    "line": int(mw.get("line", 0)),
+                    "index": idx,
+                }
+                for idx, mw in enumerate(merged_norm)
+            ]
         page_text = page.get_text("text", sort=True).replace("\x00", " ").strip()
         return {
             "page": page_number,
@@ -735,7 +954,7 @@ def _request_json(
     if headers:
         request_headers.update(headers)
 
-    if payload is not None and url.lower().startswith("https://api.openai.com/"):
+    if payload is not None and url.lower().startswith(("https://api.openai.com/", "https://generativelanguage.googleapis.com/", "https://api.deepseek.com/", "https://openrouter.ai/")):
         try:
             status, raw = _OPENAI_HTTPS_POOL.post_json(url, body or b"", request_headers, timeout)
             if 200 <= status < 300:
@@ -804,8 +1023,35 @@ def _clean_recognized_arabic(value: str) -> str:
     return best
 
 
-def _resolve_openai_model(_model: str | None) -> str:
-    return DEFAULT_OPENAI_MODEL
+def _resolve_llm_model(model: str | None) -> str:
+    candidate = str(model or "").strip()
+    if candidate and ALLOWED_LLM_MODEL_RE.match(candidate):
+        return _normalize_llm_model(candidate, fallback=DEFAULT_LLM_MODEL)
+    return DEFAULT_LLM_MODEL
+
+
+_resolve_openai_model = _resolve_llm_model
+
+
+def _resolve_provider_api_key(model: str, override_key: str | None = None) -> str:
+    explicit = str(override_key or "").strip()
+    if explicit:
+        return explicit
+    prov = _llm_provider_of(model)
+    mapping = {
+        "gemini": GEMINI_API_KEY,
+        "openai": OPENAI_API_KEY,
+        "anthropic": ANTHROPIC_API_KEY,
+        "openrouter": OPENROUTER_API_KEY,
+        "groq": GROQ_API_KEY,
+        "deepseek": DEEPSEEK_API_KEY,
+    }
+    return mapping.get(prov) or LLM_API_KEY or ""
+
+
+def _provider_needs_api_key(model: str) -> bool:
+    prov = _llm_provider_of(model)
+    return prov not in {"ollama", "ollama_chat", "vertex_ai", "bedrock"}
 
 
 def _convert_contents_to_openai_messages(
@@ -863,6 +1109,312 @@ def _extract_openai_text(response: dict[str, Any]) -> str:
     return ""
 
 
+
+_JSON_KEY_AFTER_COMMA_RE = re.compile(r'^\s*"(?:\\.|[^"\\\r\n]){1,80}"\s*:')
+
+
+def _repair_unescaped_quotes_in_json(src: str) -> str:
+    """Context-aware state machine that:
+    1) Escapes raw newlines/tabs and unescaped inner double quotes inside JSON string values.
+    2) Inserts missing commas between adjacent array elements (}{, ]{, "") or object properties.
+    3) Strips trailing incomplete key/colon fragments and closes truncated brackets/braces."""
+    out: list[str] = []
+    stack: list[str] = []  # "{" or "["
+    in_string = False
+    is_key_string = False
+    escaped = False
+    expect_key = False
+    last_tok = ""  # "", "open", "colon", "comma", "value_end", "key_end"
+    n = len(src)
+    i = 0
+
+    def _maybe_insert_comma(next_starts: str) -> None:
+        nonlocal expect_key, last_tok
+        if last_tok != "value_end":
+            return
+        parent = stack[-1] if stack else ""
+        if parent == "[" and next_starts in ("{", "[", '"', "prim"):
+            out.append(",")
+            last_tok = "comma"
+        elif parent == "{" and next_starts == '"':
+            out.append(",")
+            expect_key = True
+            last_tok = "comma"
+
+    while i < n:
+        ch = src[i]
+        if in_string:
+            if escaped:
+                out.append(ch)
+                escaped = False
+            elif ch == "\\":
+                out.append(ch)
+                escaped = True
+            elif ch == "\n":
+                out.append("\\n")
+            elif ch == "\r":
+                out.append("\\r")
+            elif ch == "\t":
+                out.append("\\t")
+            elif ch == '"':
+                j = i + 1
+                while j < n and src[j] in " \t\r\n":
+                    j += 1
+                nxt = src[j] if j < n else ""
+                is_closing = False
+                if is_key_string:
+                    is_closing = nxt == ":"
+                else:
+                    if nxt in ("", "}", "]"):
+                        is_closing = True
+                    elif nxt == ",":
+                        parent = stack[-1] if stack else ""
+                        if parent == "{":
+                            is_closing = bool(_JSON_KEY_AFTER_COMMA_RE.match(src[j + 1 : j + 120]))
+                        elif parent == "[":
+                            k = j + 1
+                            while k < n and src[k] in " \t\r\n":
+                                k += 1
+                            after_comma = src[k] if k < n else ""
+                            is_closing = after_comma in ('"', "{", "[", "-", "t", "f", "n") or after_comma.isdigit()
+                        else:
+                            is_closing = True
+                    elif nxt == '"' and (stack[-1] if stack else "") == "{":
+                        is_closing = bool(_JSON_KEY_AFTER_COMMA_RE.match(src[j : j + 120]))
+                if is_closing:
+                    out.append('"')
+                    in_string = False
+                    last_tok = "key_end" if is_key_string else "value_end"
+                    is_key_string = False
+                else:
+                    out.append('\\"')
+            else:
+                out.append(ch)
+        else:
+            if ch in " \t\r\n":
+                out.append(ch)
+            elif ch == '"':
+                _maybe_insert_comma('"')
+                in_string = True
+                is_key_string = expect_key
+                expect_key = False
+                out.append(ch)
+            elif ch == "{":
+                _maybe_insert_comma("{")
+                stack.append("{")
+                expect_key = True
+                last_tok = "open"
+                out.append(ch)
+            elif ch == "[":
+                _maybe_insert_comma("[")
+                stack.append("[")
+                expect_key = False
+                last_tok = "open"
+                out.append(ch)
+            elif ch == "}":
+                if stack and stack[-1] == "{":
+                    stack.pop()
+                expect_key = False
+                last_tok = "value_end"
+                out.append(ch)
+            elif ch == "]":
+                if stack and stack[-1] == "[":
+                    stack.pop()
+                expect_key = False
+                last_tok = "value_end"
+                out.append(ch)
+            elif ch == ":":
+                expect_key = False
+                last_tok = "colon"
+                out.append(ch)
+            elif ch == ",":
+                expect_key = bool(stack and stack[-1] == "{")
+                last_tok = "comma"
+                out.append(ch)
+            else:
+                if ch in "-0123456789tfn" and last_tok == "value_end":
+                    _maybe_insert_comma("prim")
+                out.append(ch)
+                if ch in "0123456789el":
+                    last_tok = "value_end"
+        i += 1
+
+    if in_string:
+        if escaped and out:
+            out.pop()
+        out.append('"')
+
+    res = "".join(out).rstrip()
+    res = re.sub(r',\s*"[^"]*"\s*:\s*$', "", res)
+    res = re.sub(r',\s*"[^"]*"\s*$', "", res)
+    res = re.sub(r"[,:]\s*$", "", res)
+    res = re.sub(r",\s*([}\]])", r"\1", res)
+    while stack:
+        top = stack.pop()
+        res += "}" if top == "{" else "]"
+    res = re.sub(r",\s*([}\]])", r"\1", res)
+    return res
+
+
+def _salvage_items_array_json(src: str) -> dict[str, Any] | None:
+    """Last-resort recovery for {"items":[...]} arrays: extract every parseable {...} object."""
+    m = re.search(r'"items"\s*:\s*\[', src)
+    if not m:
+        return None
+    s = src[m.end() :]
+    items: list[dict[str, Any]] = []
+    n = len(s)
+    i = 0
+    while i < n:
+        if s[i] != "{":
+            i += 1
+            continue
+        depth = 0
+        in_str = False
+        esc = False
+        j = i
+        while j < n:
+            c = s[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif c == "\\":
+                    esc = True
+                elif c == '"':
+                    k = j + 1
+                    while k < n and s[k] in " \t\r\n":
+                        k += 1
+                    nxt = s[k] if k < n else ""
+                    if nxt in ("", ":", "}", "]", ",") or _JSON_KEY_AFTER_COMMA_RE.match(s[k : k + 120]):
+                        in_str = False
+            else:
+                if c == '"':
+                    in_str = True
+                elif c == "{":
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                    if depth == 0:
+                        chunk = s[i : j + 1]
+                        obj = None
+                        try:
+                            obj = json.loads(chunk)
+                        except Exception:
+                            try:
+                                obj = json.loads(_repair_unescaped_quotes_in_json(chunk))
+                            except Exception:
+                                obj = None
+                        if isinstance(obj, dict) and (obj.get("m") or obj.get("meaning") or obj.get("t") or obj.get("translation")):
+                            items.append(obj)
+                        i = j
+                        break
+            j += 1
+        i += 1
+    return {"items": items} if items else None
+
+
+
+def _salvage_words_object_json(src: str) -> dict[str, Any] | None:
+    """Last-resort recovery for {"words":{"0":{...},"1":{...}}} objects:
+    extracts every individually parseable "key":{...} entry so 1 bad entry in a large
+    page-preload response never discards the other 150+ valid words."""
+    m = re.search(r'"(?:words|glossary|entries)"\s*:\s*\{', src)
+    body = src[m.end() :] if m else src
+    entry_start_re = re.compile(r'"((?:\\.|[^"\\\r\n]){1,80})"\s*:\s*\{')
+    words: dict[str, dict[str, Any]] = {}
+    n = len(body)
+    pos = 0
+    while pos < n:
+        em = entry_start_re.search(body, pos)
+        if not em:
+            break
+        key = em.group(1)
+        brace_start = em.end() - 1
+        depth = 0
+        in_str = False
+        esc = False
+        j = brace_start
+        found_end = -1
+        while j < n:
+            c = body[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif c == "\\":
+                    esc = True
+                elif c == '"':
+                    k = j + 1
+                    while k < n and body[k] in " \t\r\n":
+                        k += 1
+                    nxt = body[k] if k < n else ""
+                    if nxt in ("", ":", "}", "]", ",") or _JSON_KEY_AFTER_COMMA_RE.match(body[k : k + 120]):
+                        in_str = False
+            else:
+                if c == '"':
+                    in_str = True
+                elif c == "{":
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                    if depth == 0:
+                        found_end = j
+                        break
+            j += 1
+        if found_end > brace_start:
+            chunk = body[brace_start : found_end + 1]
+            obj = None
+            try:
+                obj = json.loads(chunk)
+            except Exception:
+                try:
+                    obj = json.loads(_repair_unescaped_quotes_in_json(chunk))
+                except Exception:
+                    obj = None
+            if isinstance(obj, dict) and (obj.get("m") or obj.get("meaning") or obj.get("t") or obj.get("translation")):
+                words[key] = obj
+            pos = found_end + 1
+        else:
+            pos = em.end()
+    return {"words": words} if words else None
+
+def _try_normalize_json_text(raw: str) -> tuple[str, bool]:
+    """Return (clean_json_text, is_valid_json) after stripping fences and repairing common LLM syntax bugs."""
+    stripped = re.sub(r"<think>[\s\S]*?</think>", "", str(raw or ""), flags=re.IGNORECASE).strip()
+    stripped = re.sub(r"^```(?:json)?\s*", "", stripped, flags=re.IGNORECASE)
+    stripped = re.sub(r"\s*```$", "", stripped).strip()
+    start = stripped.find("{")
+    end = stripped.rfind("}")
+    sliced = stripped[start : end + 1] if (start >= 0 and end > start) else (stripped[start:] if start >= 0 else stripped)
+
+    for candidate in (stripped, sliced):
+        if not candidate:
+            continue
+        try:
+            parsed = json.loads(candidate)
+            if isinstance(parsed, dict):
+                return candidate, True
+        except Exception:
+            pass
+
+    repaired = _repair_unescaped_quotes_in_json(sliced)
+    try:
+        parsed = json.loads(repaired)
+        if isinstance(parsed, dict):
+            return json.dumps(parsed, ensure_ascii=False, separators=(",", ":")), True
+    except Exception:
+        pass
+
+    salvaged = _salvage_items_array_json(sliced)
+    if salvaged is not None:
+        return json.dumps(salvaged, ensure_ascii=False, separators=(",", ":")), True
+
+    salvaged_words = _salvage_words_object_json(sliced)
+    if salvaged_words is not None:
+        return json.dumps(salvaged_words, ensure_ascii=False, separators=(",", ":")), True
+
+    return stripped or str(raw or ""), False
+
+
 def _parse_ai_tag(raw_tag: str, page_hint: int = 0) -> tuple[str, int]:
     t = str(raw_tag or "").strip().lower()
     page_num = max(0, int(page_hint or 0))
@@ -891,7 +1443,593 @@ def _parse_ai_tag(raw_tag: str, page_hint: int = 0) -> tuple[str, int]:
     return (t or "other"), page_num
 
 
-def _call_openai_chat(
+def _invoke_llm_backend(
+    *,
+    resolved_model: str,
+    api_key: str,
+    messages: list[dict[str, Any]],
+    temperature: float | None,
+    max_tokens: int | None,
+    reasoning_effort: str | None,
+    response_format: dict[str, Any] | None,
+    extra_body: dict[str, Any] | None = None,
+    timeout: float,
+) -> tuple[dict[str, Any], float | None]:
+    """Execute a chat/vision completion via LiteLLM (preferred) or zero-dependency native HTTP fallback."""
+    prov = _llm_provider_of(resolved_model)
+    bare_model = resolved_model.split("/", 1)[1] if "/" in resolved_model else resolved_model
+
+    # Path 1: LiteLLM unified router (supports Gemini, OpenAI, Anthropic, Groq, DeepSeek, OpenRouter, Ollama, Vertex...)
+    if _HAS_LITELLM and litellm is not None:
+        kwargs: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": messages,
+            "timeout": timeout,
+            "drop_params": True,
+        }
+        if api_key:
+            kwargs["api_key"] = api_key
+        if prov in {"ollama", "ollama_chat"}:
+            kwargs["api_base"] = DEFAULT_OLLAMA_API_BASE
+            kwargs["num_ctx"] = OLLAMA_NUM_CTX
+        if prov == "openrouter":
+            kwargs["extra_headers"] = {
+                "HTTP-Referer": "https://mutalaah.local",
+                "X-Title": "Mutalaah",
+            }
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
+        if reasoning_effort:
+            kwargs["reasoning_effort"] = reasoning_effort
+        if response_format:
+            kwargs["response_format"] = response_format
+        if extra_body:
+            kwargs["extra_body"] = extra_body
+
+        try:
+            resp_obj = litellm.completion(**kwargs)
+        except Exception as exc:
+            err_l = str(exc).lower()
+            if ("reasoning_effort" in kwargs or "extra_body" in kwargs) and any(
+                k in err_l for k in ("thinking", "reasoning", "minimal", "none", "extra_body", "invalid", "400")
+            ):
+                retry_kw = dict(kwargs)
+                retry_kw.pop("extra_body", None)
+                if prov == "gemini" and retry_kw.get("reasoning_effort") in {"minimal", "none"}:
+                    retry_kw["reasoning_effort"] = "low"
+                else:
+                    retry_kw.pop("reasoning_effort", None)
+                try:
+                    resp_obj = litellm.completion(**retry_kw)
+                except Exception:
+                    retry_kw.pop("reasoning_effort", None)
+                    resp_obj = litellm.completion(**retry_kw)
+            else:
+                raise
+        resp_dict = resp_obj.model_dump() if hasattr(resp_obj, "model_dump") else dict(resp_obj)
+        litellm_cost: float | None = None
+        try:
+            c_val = litellm.completion_cost(completion_response=resp_obj)
+            if isinstance(c_val, (int, float)) and c_val >= 0:
+                litellm_cost = round(float(c_val), 8)
+        except Exception:
+            litellm_cost = None
+        return resp_dict, litellm_cost
+
+    # Path 2: Native zero-dependency fallback for Gemini, OpenAI, DeepSeek & OpenRouter
+    req_headers: dict[str, str] = {"Authorization": f"Bearer {api_key}"}
+    if prov == "gemini":
+        url = GEMINI_OPENAI_COMPAT_URL
+    elif prov == "openai":
+        url = OPENAI_CHAT_URL
+    elif prov == "deepseek":
+        url = DEEPSEEK_CHAT_URL
+    elif prov == "openrouter":
+        url = OPENROUTER_CHAT_URL
+        req_headers["HTTP-Referer"] = "https://mutalaah.local"
+        req_headers["X-Title"] = "Mutalaah"
+    elif prov in {"ollama", "ollama_chat"}:
+        url = f"{DEFAULT_OLLAMA_API_BASE}/v1/chat/completions"
+        req_headers = {}
+    else:
+        raise RuntimeError(
+            f"Provider '{prov}' requires LiteLLM. Install it in your backend environment with: pip install litellm"
+        )
+
+    payload: dict[str, Any] = {
+        "model": bare_model,
+        "messages": messages,
+    }
+    if temperature is not None:
+        payload["temperature"] = temperature
+    if max_tokens is not None:
+        if prov == "openai":
+            payload["max_completion_tokens"] = max_tokens
+        else:
+            payload["max_tokens"] = max_tokens
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
+    if response_format:
+        payload["response_format"] = response_format
+    if extra_body:
+        payload.update(extra_body)
+
+    try:
+        resp_dict = _request_json(
+            url,
+            payload,
+            headers=req_headers,
+            timeout=timeout,
+        )
+    except RuntimeError as exc:
+        if ("reasoning_effort" in payload or extra_body) and "HTTP 400" in str(exc):
+            payload.pop("reasoning_effort", None)
+            if extra_body:
+                for ek in extra_body:
+                    payload.pop(ek, None)
+            resp_dict = _request_json(
+                url,
+                payload,
+                headers=req_headers,
+                timeout=timeout,
+            )
+        else:
+            raise
+    return resp_dict, None
+
+
+
+# ==============================================================================
+# Optional Local Hybrid Engine: CAMeL Tools (Offline Arabic Sarf/Nahw) + TranslateGemma
+# ==============================================================================
+_CAMEL_STATE: dict[str, Any] = {"loaded": False, "available": False, "disambiguator": None, "analyzer": None}
+_CAMEL_LOCK = threading.Lock()
+
+_CAMEL_POS_MAP = {
+    "verb": ("verb", "فعل"),
+    "verb_pseudo": ("verb", "فعل ناقص"),
+    "noun": ("noun", "اسم"),
+    "noun_prop": ("proper noun", "اسم علم"),
+    "noun_num": ("noun", "عدد"),
+    "noun_quant": ("noun", "اسم كمية"),
+    "adj": ("adjective", "صفة"),
+    "adj_comp": ("adjective", "اسم تفضيل"),
+    "adj_num": ("adjective", "عدد ترتيبي"),
+    "adv": ("adverb", "ظرف"),
+    "adv_interrog": ("adverb", "ظرف استفهام"),
+    "adv_rel": ("adverb", "ظرف موصول"),
+    "pron": ("pronoun", "ضمير"),
+    "pron_dem": ("pronoun", "اسم إشارة"),
+    "pron_exclam": ("pronoun", "أداة تعجب"),
+    "pron_interrog": ("pronoun", "اسم استفهام"),
+    "pron_rel": ("pronoun", "اسم موصول"),
+    "prep": ("preposition", "حرف جر"),
+    "conj": ("conjunction", "حرف عطف"),
+    "conj_sub": ("conjunction", "حرف مصدري"),
+    "part": ("particle", "حرف"),
+    "part_neg": ("particle", "حرف نفي"),
+    "part_fut": ("particle", "حرف استقبال"),
+    "part_interrog": ("particle", "حرف استفهام"),
+    "part_verb": ("particle", "حرف تحقيق"),
+    "part_voc": ("particle", "حرف نداء"),
+    "abbrev": ("noun", "اختصار"),
+    "interj": ("particle", "اسم فعل / تعجب"),
+}
+
+_CAMEL_ASP_MAP = {"p": ("الماضي", "past"), "i": ("المضارع", "present"), "c": ("الأمر", "imperative")}
+_CAMEL_GEN_MAP = {"m": "مذكر", "f": "مؤنث"}
+_CAMEL_NUM_MAP = {"s": "مفرد", "d": "مثنى", "p": "جمع"}
+_CAMEL_CAS_MAP = {"n": "مرفوع", "a": "منصوب", "g": "مجرور"}
+_CAMEL_STT_MAP = {"d": "معرفة", "i": "نكرة", "c": "مضاف"}
+
+_TRANSLATEGEMMA_LANG_CODES = {
+    "english": ("English", "en"),
+    "arabic": ("Arabic", "ar"),
+    "urdu": ("Urdu", "ur"),
+    "hindi": ("Hindi", "hi"),
+}
+_TRANSLATEGEMMA_DIALECT_CODES = {
+    "levantine": ("Arabic (Levantine)", "ar-PS"),
+    "egyptian": ("Arabic (Egyptian)", "ar-EG"),
+    "gulf": ("Arabic (Gulf)", "ar-SA"),
+    "maghrebi": ("Arabic (Maghrebi)", "ar-MA"),
+    "classical": ("Arabic", "ar"),
+    "msa": ("Arabic", "ar"),
+    "auto": ("Arabic", "ar"),
+}
+
+
+def _has_camel_tools_pkg() -> bool:
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec("camel_tools") is not None
+    except Exception:
+        return False
+
+
+def _get_camel_tools() -> tuple[bool, Any, Any]:
+    """Lazily load CAMeL Tools MLE disambiguator & morphology analyzer if installed."""
+    with _CAMEL_LOCK:
+        if _CAMEL_STATE["loaded"]:
+            return (
+                bool(_CAMEL_STATE["available"]),
+                _CAMEL_STATE["disambiguator"],
+                _CAMEL_STATE["analyzer"],
+            )
+        _CAMEL_STATE["loaded"] = True
+        if not _has_camel_tools_pkg():
+            return False, None, None
+        disambig = None
+        analyzer = None
+        try:
+            from camel_tools.disambig.mle import MLEDisambiguator  # type: ignore
+
+            disambig = MLEDisambiguator.pretrained()
+        except Exception:
+            disambig = None
+        try:
+            from camel_tools.morphology.analyzer import Analyzer  # type: ignore
+            from camel_tools.morphology.database import MorphologyDB  # type: ignore
+
+            db = MorphologyDB.builtin_db()
+            analyzer = Analyzer(db)
+        except Exception:
+            analyzer = None
+        available = bool(disambig or analyzer)
+        _CAMEL_STATE["available"] = available
+        _CAMEL_STATE["disambiguator"] = disambig
+        _CAMEL_STATE["analyzer"] = analyzer
+        return available, disambig, analyzer
+
+
+def _ar_norm_simple(s: str) -> str:
+    s = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]", "", str(s or ""))
+    s = re.sub(r"[أإآٱ]", "ا", s).replace("ى", "ي").replace("ة", "ه")
+    return re.sub(r"[^\w]", "", s).strip()
+
+
+def _camel_analysis_to_fields(word: str, analysis: dict[str, Any]) -> dict[str, Any]:
+    diac = str(analysis.get("diac") or word).strip()
+    lex = str(analysis.get("lex") or diac).split("_")[0].strip()
+    raw_root = str(analysis.get("root") or "").strip()
+    root_clean = ""
+    if raw_root and raw_root not in {"NTWS", "N/A", "na"}:
+        root_clean = " ".join(ch for ch in raw_root.replace(".", "") if ch.strip())
+    raw_pos = str(analysis.get("pos") or "noun").strip().lower()
+    pos_en, gram_ar = _CAMEL_POS_MAP.get(raw_pos, ("noun", "اسم"))
+    asp_code = str(analysis.get("asp") or "").strip().lower()
+    tense_ar, tense_en = _CAMEL_ASP_MAP.get(asp_code, ("", ""))
+    if pos_en == "verb" and tense_ar:
+        gram_ar = f"فعل {tense_ar}"
+    gender_ar = _CAMEL_GEN_MAP.get(str(analysis.get("gen") or "").lower(), "")
+    number_ar = _CAMEL_NUM_MAP.get(str(analysis.get("num") or "").lower(), "")
+    case_ar = _CAMEL_CAS_MAP.get(str(analysis.get("cas") or "").lower(), "")
+    def_ar = _CAMEL_STT_MAP.get(str(analysis.get("stt") or "").lower(), "")
+    gloss_raw = str(analysis.get("gloss") or "").replace(";", ", ").replace("_", " ").strip()
+    gloss_clean = re.sub(r"\s+", " ", gloss_raw)
+
+    morph: dict[str, str] = {}
+    if root_clean:
+        morph["root"] = root_clean
+    if tense_en:
+        morph["tense"] = tense_en
+    if gender_ar:
+        morph["gender"] = gender_ar
+    if number_ar:
+        morph["number"] = number_ar
+    if case_ar:
+        morph["case"] = case_ar
+    if def_ar:
+        morph["definiteness"] = def_ar
+    if pos_en == "verb" and lex:
+        morph["past"] = lex
+    elif pos_en in {"noun", "adjective"} and lex:
+        morph["singular"] = lex
+
+    return {
+        "vocalizedForm": diac,
+        "lemma": lex or diac,
+        "partOfSpeech": pos_en,
+        "grammarLabel": gram_ar,
+        "root": root_clean,
+        "gloss": gloss_clean,
+        "arabicMorphology": morph,
+    }
+
+
+def _analyze_arabic_words_camel(words: list[str], context: str = "") -> dict[str, dict[str, Any]]:
+    """Return offline CAMeL Tools morphological analysis keyed by normalized word."""
+    available, disambig, analyzer = _get_camel_tools()
+    if not available:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    if disambig and context:
+        try:
+            tokens = [t for t in re.findall(r"[\u0600-\u06FF]+", context) if t]
+            if tokens:
+                disambig_res = disambig.disambiguate(tokens[:220])
+                for dw in disambig_res:
+                    analyses = getattr(dw, "analyses", None) or []
+                    if not analyses:
+                        continue
+                    top_an = getattr(analyses[0], "analysis", None) or {}
+                    surf = str(getattr(dw, "word", "") or "")
+                    nk = _ar_norm_simple(surf)
+                    if nk and nk not in out:
+                        out[nk] = _camel_analysis_to_fields(surf, top_an)
+        except Exception:
+            pass
+    for w in words:
+        nk = _ar_norm_simple(w)
+        if not nk or nk in out:
+            continue
+        if disambig:
+            try:
+                res = disambig.disambiguate([w])
+                analyses = getattr(res[0], "analyses", None) if res else None
+                if analyses:
+                    top_an = getattr(analyses[0], "analysis", None) or {}
+                    out[nk] = _camel_analysis_to_fields(w, top_an)
+                    continue
+            except Exception:
+                pass
+        if analyzer:
+            try:
+                analyses = analyzer.analyze(w)
+                if analyses:
+                    out[nk] = _camel_analysis_to_fields(w, analyses[0])
+            except Exception:
+                pass
+    return out
+
+
+def _is_translategemma_model(model: str) -> bool:
+    return "translategemma" in str(model or "").lower()
+
+
+def _build_translategemma_prompt(
+    text: str,
+    *,
+    source_lang: str = "Arabic",
+    target_lang: str = "English",
+    dialect: str = "auto",
+) -> str:
+    if str(source_lang or "").lower() in {"arabic", "auto"}:
+        src_name, src_code = _TRANSLATEGEMMA_DIALECT_CODES.get(
+            str(dialect or "auto").lower(), ("Arabic", "ar")
+        )
+    else:
+        src_name, src_code = _TRANSLATEGEMMA_LANG_CODES.get(
+            str(source_lang or "English").lower(), ("English", "en")
+        )
+    tgt_name, tgt_code = _TRANSLATEGEMMA_LANG_CODES.get(
+        str(target_lang or "English").lower(), (target_lang or "English", "en")
+    )
+    return (
+        f"You are a professional {src_name} ({src_code}) to {tgt_name} ({tgt_code}) translator. "
+        f"Your goal is to accurately convey the meaning and nuances of the original {src_name} text "
+        f"while adhering to {tgt_name} grammar, vocabulary, and cultural sensitivities.\n"
+        f"Produce only the {tgt_name} translation, without any additional explanations or commentary. "
+        f"Please translate the following {src_name} text into {tgt_name}:\n\n\n{text}"
+    )
+
+
+def _run_translategemma_raw(
+    *,
+    resolved_model: str,
+    api_key: str,
+    prompt_text: str,
+    max_tokens: int = 1024,
+    timeout: float = 90.0,
+) -> str:
+    resp_dict, _ = _invoke_llm_backend(
+        resolved_model=resolved_model,
+        api_key=api_key,
+        messages=[{"role": "user", "content": prompt_text}],
+        temperature=0.1,
+        max_tokens=max_tokens,
+        reasoning_effort=None,
+        response_format=None,
+        extra_body={"options": {"num_ctx": OLLAMA_NUM_CTX}},
+        timeout=timeout,
+    )
+    return _extract_openai_text(resp_dict).strip()
+
+
+def _call_translategemma_hybrid(
+    *,
+    resolved_model: str,
+    api_key: str,
+    meta: dict[str, Any],
+    timeout: float,
+    telemetry_tag: str,
+    book_hash: str,
+    page_number: int,
+) -> dict[str, Any]:
+    """Hybrid offline pipeline: CAMeL Tools (morphology) + TranslateGemma (translation) -> Mutalaah JSON."""
+    t0 = time.perf_counter()
+    task = str(meta.get("task") or "").strip().lower()
+    target_lang = str(meta.get("targetLanguage") or "English").strip() or "English"
+    source_lang = str(meta.get("sourceLanguage") or "Arabic").strip() or "Arabic"
+    dialect = str(meta.get("dialect") or "auto").strip().lower() or "auto"
+    norm_tag, norm_page = _parse_ai_tag(telemetry_tag or task, page_number)
+    camel_ok, _, _ = _get_camel_tools()
+    source_label = (
+        f"CAMeL Tools + {resolved_model}" if camel_ok else f"{resolved_model} (local)"
+    )
+
+    if task == "word":
+        word = str(meta.get("word") or "").strip()
+        context = str(meta.get("context") or "").strip()
+        morph_map = _analyze_arabic_words_camel([word], context=context) if ARABIC_CHAR_PATTERN.search(word) else {}
+        cm = morph_map.get(_ar_norm_simple(word), {})
+
+        # Translate word in target language (and English meaning if target_lang != English)
+        en_trans = _run_translategemma_raw(
+            resolved_model=resolved_model,
+            api_key=api_key,
+            prompt_text=_build_translategemma_prompt(
+                word, source_lang=source_lang, target_lang="English", dialect=dialect
+            ),
+            max_tokens=160,
+            timeout=timeout,
+        )
+        if target_lang.lower() == "english":
+            tgt_trans = en_trans
+        else:
+            tgt_trans = _run_translategemma_raw(
+                resolved_model=resolved_model,
+                api_key=api_key,
+                prompt_text=_build_translategemma_prompt(
+                    word, source_lang=source_lang, target_lang=target_lang, dialect=dialect
+                ),
+                max_tokens=160,
+                timeout=timeout,
+            )
+        meaning_str = en_trans or cm.get("gloss") or tgt_trans
+        if cm.get("gloss") and en_trans and cm["gloss"].lower() not in en_trans.lower():
+            meaning_str = f"{en_trans} ({cm['gloss']})"
+
+        out_obj: dict[str, Any] = {
+            "language": "Arabic" if ARABIC_CHAR_PATTERN.search(word) else source_lang,
+            "direction": "rtl" if ARABIC_CHAR_PATTERN.search(word) else "ltr",
+            "word": word,
+            "vocalizedForm": cm.get("vocalizedForm") or word,
+            "lemma": cm.get("lemma") or word,
+            "partOfSpeech": cm.get("partOfSpeech") or "unknown",
+            "grammarLabel": cm.get("grammarLabel") or "",
+            "meaning": meaning_str or "—",
+            "translation": tgt_trans or meaning_str or "—",
+            "source": source_label,
+        }
+        if cm.get("arabicMorphology"):
+            out_obj["arabicMorphology"] = cm["arabicMorphology"]
+        if cm.get("root"):
+            out_obj["root"] = cm["root"]
+        text = json.dumps(out_obj, ensure_ascii=False, separators=(",", ":"))
+
+    elif task == "sentence":
+        sentence = str(meta.get("sentence") or "").strip()
+        tgt_trans = _run_translategemma_raw(
+            resolved_model=resolved_model,
+            api_key=api_key,
+            prompt_text=_build_translategemma_prompt(
+                sentence, source_lang=source_lang, target_lang=target_lang, dialect=dialect
+            ),
+            max_tokens=600,
+            timeout=timeout,
+        )
+        ar_tokens = [t for t in re.findall(r"[\u0600-\u06FF]+", sentence) if len(t) >= 3]
+        morph_map = _analyze_arabic_words_camel(ar_tokens, context=sentence)
+        vocalized_sent = sentence
+        key_words = []
+        seen_kw: set[str] = set()
+        for tok in ar_tokens:
+            nk = _ar_norm_simple(tok)
+            if not nk or nk in seen_kw:
+                continue
+            seen_kw.add(nk)
+            cm = morph_map.get(nk)
+            if cm and (cm.get("root") or cm.get("gloss")):
+                key_words.append(
+                    {
+                        "word": cm.get("vocalizedForm") or tok,
+                        "root": cm.get("root") or "",
+                        "meaning": cm.get("gloss") or "",
+                    }
+                )
+            if len(key_words) >= 6:
+                break
+        out_obj = {
+            "sentence": vocalized_sent,
+            "translation": tgt_trans or "—",
+            "meaning": tgt_trans or "—",
+            "grammar": "Offline CAMeL Tools morphological analysis" if camel_ok else "Install camel-tools for offline i'rab/root breakdown.",
+            "keyWords": key_words,
+            "source": source_label,
+        }
+        text = json.dumps(out_obj, ensure_ascii=False, separators=(",", ":"))
+
+    elif task == "preload":
+        target_words = [str(w).strip() for w in (meta.get("targetWords") or []) if str(w).strip()]
+        context = str(meta.get("context") or "").strip()
+        morph_map = _analyze_arabic_words_camel(target_words, context=context)
+        words_out: dict[str, dict[str, Any]] = {}
+        batch_sz = 20
+        for start in range(0, len(target_words), batch_sz):
+            chunk = target_words[start : start + batch_sz]
+            numbered_src = "\n".join(f"{idx + 1}. {w}" for idx, w in enumerate(chunk))
+            raw_tr = _run_translategemma_raw(
+                resolved_model=resolved_model,
+                api_key=api_key,
+                prompt_text=_build_translategemma_prompt(
+                    numbered_src, source_lang=source_lang, target_lang=target_lang, dialect=dialect
+                ),
+                max_tokens=1200,
+                timeout=timeout,
+            )
+            tr_lines: dict[int, str] = {}
+            plain_lines = [ln.strip() for ln in raw_tr.splitlines() if ln.strip()]
+            for ln in plain_lines:
+                m_num = re.match(r"^(\d+)[.)\-:]\s*(.+)$", ln)
+                if m_num:
+                    tr_lines[int(m_num.group(1)) - 1] = m_num.group(2).strip()
+            for offset, w in enumerate(chunk):
+                global_i = start + offset
+                tr_val = tr_lines.get(offset) or (plain_lines[offset] if offset < len(plain_lines) else "")
+                tr_val = re.sub(r"^\d+[.)\-:]\s*", "", tr_val).strip()
+                cm = morph_map.get(_ar_norm_simple(w), {})
+                m_val = tr_val if target_lang.lower() == "english" else (cm.get("gloss") or tr_val)
+                t_val = tr_val or m_val
+                if not m_val and not t_val:
+                    continue
+                entry_c: dict[str, Any] = {
+                    "v": cm.get("vocalizedForm") or w,
+                    "l": cm.get("lemma") or "",
+                    "r": cm.get("root") or "",
+                    "p": cm.get("partOfSpeech") or "",
+                    "g": cm.get("grammarLabel") or "",
+                    "m": m_val or t_val,
+                    "t": t_val or m_val,
+                }
+                words_out[str(global_i)] = {k: v for k, v in entry_c.items() if v}
+        text = json.dumps({"words": words_out}, ensure_ascii=False, separators=(",", ":"))
+    else:
+        raise ValueError(f"Unsupported TranslateGemma hybrid task: {task}")
+
+    latency_ms = int((time.perf_counter() - t0) * 1000)
+    page_ocr_service.record_telemetry_event(
+        event_type="ai",
+        tag=norm_tag,
+        model=resolved_model,
+        book_hash=book_hash,
+        page_number=norm_page,
+        cost_usd=0.0,
+        latency_ms=latency_ms,
+        cache_hit=False,
+        status="ok",
+    )
+    return {
+        "candidates": [{"content": {"parts": [{"text": text}]}}],
+        "choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+        "model": resolved_model,
+        "provider": _llm_provider_of(resolved_model),
+        "router": "camel+translategemma" if camel_ok else "translategemma",
+        "text": text,
+        "usage": {
+            "promptTokens": 0,
+            "cachedTokens": 0,
+            "completionTokens": 0,
+            "costUsd": 0.0,
+            "latencyMs": latency_ms,
+        },
+    }
+
+
+def _call_llm_chat(
     *,
     api_key: str,
     model: str,
@@ -905,36 +2043,97 @@ def _call_openai_chat(
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     cfg = generation_config or {}
-    resolved_model = _resolve_openai_model(model)
-    reasoning = _is_reasoning_model(resolved_model)
+    resolved_model = _resolve_llm_model(model)
+    prov = _llm_provider_of(resolved_model)
+    bare_lower = (resolved_model.split("/", 1)[1] if "/" in resolved_model else resolved_model).lower()
+    reasoning = _is_reasoning_model(bare_lower)
     norm_tag, norm_page = _parse_ai_tag(telemetry_tag, page_number)
-    payload: dict[str, Any] = {
-        "model": resolved_model,
-        "messages": messages,
-    }
-    max_tokens = (
+
+    max_tokens_raw = (
         cfg.get("max_completion_tokens")
         or cfg.get("maxOutputTokens")
         or cfg.get("max_tokens")
     )
-    payload["temperature"] = 1
-    if reasoning:
-        lower_m = resolved_model.lower()
-        req_effort = str(cfg.get("reasoningEffort") or cfg.get("reasoning_effort") or "minimal").strip().lower()
-        if lower_m.startswith(("o1", "o3", "o4")) and req_effort == "minimal":
-            req_effort = "low"
-        if not lower_m.startswith(("gpt-5-pro", "gpt-5-chat")):
-            payload["reasoning_effort"] = req_effort
-        if max_tokens is not None:
-            payload["max_completion_tokens"] = max(int(max_tokens), 500)
-    else:
-        if max_tokens is not None:
-            payload["max_completion_tokens"] = int(max_tokens)
+    max_tokens: int | None = int(max_tokens_raw) if max_tokens_raw is not None else None
+    response_format: dict[str, Any] | None = None
     if cfg.get("responseMimeType") == "application/json" or cfg.get("response_format"):
-        payload["response_format"] = cfg.get("response_format") or {"type": "json_object"}
+        response_format = cfg.get("response_format") or {"type": "json_object"}
 
+    temperature: float | None = None
+    reasoning_effort: str | None = None
+    extra_body: dict[str, Any] | None = None
+
+    if prov == "openai" and reasoning:
+        temperature = 1.0
+        req_effort = str(cfg.get("reasoningEffort") or cfg.get("reasoning_effort") or "minimal").strip().lower()
+        if bare_lower.startswith(("o1", "o3", "o4")) and req_effort == "minimal":
+            req_effort = "low"
+        if not bare_lower.startswith(("gpt-5-pro", "gpt-5-chat")):
+            reasoning_effort = req_effort
+        if max_tokens is not None:
+            max_tokens = max(max_tokens, 500)
+    elif prov == "gemini":
+        req_temp = cfg.get("temperature")
+        is_gemini_3_or_4 = bool(re.match(r"^gemini-(?:[3-9]|1\d)", bare_lower))
+        if is_gemini_3_or_4:
+            # Per Google's Gemini 3.5/3.8/4 migration guide: leave temperature unset (omitted).
+            temperature = None
+            if "flash-lite" in bare_lower:
+                # Avoid paying output-rate thinking tokens on Flash-Lite structured JSON lookups
+                reasoning_effort = "none" if response_format is not None else "minimal"
+            elif any(k in bare_lower for k in ("3.7", "3.8", "3.9", "gemini-4", "-pro")):
+                reasoning_effort = "low"
+            else:
+                reasoning_effort = "minimal"
+            min_thinking_cap = 2048 if norm_tag == "reread" else 4096
+            if max_tokens is not None:
+                max_tokens = max(max_tokens, min_thinking_cap)
+        else:
+            temperature = float(req_temp) if isinstance(req_temp, (int, float)) else 0.25
+            if "2.5-flash" in bare_lower:
+                reasoning_effort = "none"
+            elif "2.5-pro" in bare_lower:
+                reasoning_effort = "low"
+                if max_tokens is not None:
+                    max_tokens = max(max_tokens, 2048)
+    elif prov == "deepseek":
+        req_temp = cfg.get("temperature")
+        temperature = float(req_temp) if isinstance(req_temp, (int, float)) else 0.25
+        # DeepSeek V4.1 Flash / V4 Pro enable thinking mode by default; disable on JSON endpoints
+        # so hidden CoT tokens don't multiply output spend on dictionary & preload calls.
+        if response_format is not None or norm_tag in {"preload", "fill", "word", "tashkil", "reread"}:
+            reasoning_effort = "none"
+            extra_body = {"thinking": {"type": "disabled"}}
+    elif prov == "openrouter":
+        req_temp = cfg.get("temperature")
+        temperature = float(req_temp) if isinstance(req_temp, (int, float)) else 0.25
+        # Request exact real-time USD billing in usage.cost and disable reasoning tokens on JSON calls
+        or_extra: dict[str, Any] = {"usage": {"include": True}}
+        if response_format is not None or norm_tag in {"preload", "fill", "word", "tashkil", "reread"}:
+            if any(k in bare_lower for k in ("deepseek", "qwen3.7", "qwen3.8", "gemini-3", "gemini-4")):
+                or_extra["reasoning"] = {"effort": "none"}
+        extra_body = or_extra
+    elif prov in {"ollama", "ollama_chat"}:
+        req_temp = cfg.get("temperature")
+        temperature = float(req_temp) if isinstance(req_temp, (int, float)) else 0.2
+        extra_body = {"options": {"num_ctx": OLLAMA_NUM_CTX}}
+        if response_format is not None and any(k in bare_lower for k in ("qwen3", "deepseek", "gemma4")):
+            extra_body["think"] = False
+    else:
+        req_temp = cfg.get("temperature")
+        temperature = float(req_temp) if isinstance(req_temp, (int, float)) else 0.25
+
+    cache_sig = {
+        "model": resolved_model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "reasoning_effort": reasoning_effort,
+        "response_format": response_format,
+        "extra_body": extra_body,
+    }
     cache_key = hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        json.dumps(cache_sig, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     with _AI_RESPONSE_CACHE_LOCK:
         cached = _AI_RESPONSE_CACHE.get(cache_key)
@@ -954,10 +2153,15 @@ def _call_openai_chat(
             return cached
 
     try:
-        response = _request_json(
-            OPENAI_CHAT_URL,
-            payload,
-            headers={"Authorization": f"Bearer {api_key}"},
+        response, litellm_cost = _invoke_llm_backend(
+            resolved_model=resolved_model,
+            api_key=api_key,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
+            response_format=response_format,
+            extra_body=extra_body,
             timeout=timeout,
         )
     except Exception:
@@ -975,19 +2179,73 @@ def _call_openai_chat(
         )
         raise
 
-    latency_ms = int((time.perf_counter() - t0) * 1000)
+    choices_0 = (response.get("choices") or [{}])[0] or {}
+    finish_reason = str(choices_0.get("finish_reason") or "").lower()
     text = _extract_openai_text(response)
+    json_ok = True
+    if response_format is not None:
+        normalized_text, json_ok = _try_normalize_json_text(text)
+        if json_ok and finish_reason not in {"length", "max_tokens"}:
+            text = normalized_text
+        elif finish_reason in {"length", "max_tokens"} or not json_ok:
+            retry_max = max(8192, (max_tokens or 4096) * 2)
+            retry_messages = list(messages)
+            if not json_ok:
+                retry_messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "Your previous output had invalid JSON syntax. Return ONLY strictly valid minified "
+                            "RFC-8259 JSON matching the requested schema. Never use unescaped double quotes inside "
+                            "string values (use single quotes or «» instead)."
+                        ),
+                    }
+                )
+            try:
+                response, litellm_cost = _invoke_llm_backend(
+                    resolved_model=resolved_model,
+                    api_key=api_key,
+                    messages=retry_messages,
+                    temperature=temperature,
+                    max_tokens=min(retry_max, 28000),
+                    reasoning_effort=reasoning_effort,
+                    response_format=response_format,
+                    extra_body=extra_body,
+                    timeout=timeout,
+                )
+                choices_0 = (response.get("choices") or [{}])[0] or {}
+                finish_reason = str(choices_0.get("finish_reason") or "").lower()
+                text = _extract_openai_text(response)
+                normalized_text, json_ok = _try_normalize_json_text(text)
+                if json_ok:
+                    text = normalized_text
+            except Exception:
+                if json_ok:
+                    text = normalized_text
+    latency_ms = int((time.perf_counter() - t0) * 1000)
     usage = response.get("usage") if isinstance(response.get("usage"), dict) else {}
     in_tokens = int(usage.get("prompt_tokens") or 0)
     out_tokens = int(usage.get("completion_tokens") or 0)
     prompt_details = usage.get("prompt_tokens_details") if isinstance(usage.get("prompt_tokens_details"), dict) else {}
     cached_tokens = int(prompt_details.get("cached_tokens") or 0)
-    used_model = str(response.get("model") or payload["model"])
-    cost_usd = page_ocr_service.estimate_ai_cost_usd(used_model, in_tokens, cached_tokens, out_tokens)
+    used_model = str(response.get("model") or resolved_model)
+    provider_reported_cost: float | None = None
+    raw_u_cost = usage.get("cost")
+    if isinstance(raw_u_cost, (int, float)) and raw_u_cost >= 0:
+        provider_reported_cost = round(float(raw_u_cost), 8)
+    cost_usd = (
+        provider_reported_cost
+        if provider_reported_cost is not None
+        else (
+            litellm_cost
+            if litellm_cost is not None
+            else page_ocr_service.estimate_ai_cost_usd(resolved_model, in_tokens, cached_tokens, out_tokens)
+        )
+    )
     page_ocr_service.record_telemetry_event(
         event_type="ai",
         tag=norm_tag,
-        model=used_model,
+        model=resolved_model,
         book_hash=book_hash,
         book_title=book_title,
         page_number=norm_page,
@@ -1000,10 +2258,20 @@ def _call_openai_chat(
         status="ok",
     )
 
+    safe_choices = response.get("choices") or []
+    if response_format is not None and json_ok and safe_choices and isinstance(safe_choices[0], dict):
+        # Ensure choices[0].message.content matches the repaired/validated JSON text!
+        safe_choices = [dict(c) if isinstance(c, dict) else c for c in safe_choices]
+        msg_0 = dict(safe_choices[0].get("message") or {})
+        msg_0["content"] = text
+        safe_choices[0]["message"] = msg_0
+
     result = {
         "candidates": [{"content": {"parts": [{"text": text}]}}],
-        "choices": response.get("choices", []),
-        "model": used_model,
+        "choices": safe_choices,
+        "model": resolved_model,
+        "provider": prov,
+        "router": "litellm" if _HAS_LITELLM else "native",
         "text": text,
         "usage": {
             "promptTokens": in_tokens,
@@ -1013,7 +2281,7 @@ def _call_openai_chat(
             "latencyMs": latency_ms,
         },
     }
-    if text:
+    if text and json_ok and finish_reason not in {"length", "max_tokens"}:
         with _AI_RESPONSE_CACHE_LOCK:
             if len(_AI_RESPONSE_CACHE) >= _AI_RESPONSE_CACHE_MAX:
                 _AI_RESPONSE_CACHE.pop(next(iter(_AI_RESPONSE_CACHE)))
@@ -1021,9 +2289,14 @@ def _call_openai_chat(
     return result
 
 
-def _recognize_with_openai(image_png: bytes, api_key: str, model: str) -> tuple[str, str]:
-    if not api_key:
-        raise RuntimeError("No OpenAI API key is configured.")
+_call_openai_chat = _call_llm_chat
+
+
+def _recognize_with_llm(image_png: bytes, api_key: str, model: str) -> tuple[str, str]:
+    resolved_model = _resolve_llm_model(model)
+    if _provider_needs_api_key(resolved_model) and not api_key:
+        prov = _llm_provider_of(resolved_model).upper()
+        raise RuntimeError(f"No {prov}_API_KEY is configured for model '{resolved_model}'.")
     image_b64 = base64.b64encode(image_png).decode("ascii")
     messages = [
         {
@@ -1037,11 +2310,11 @@ def _recognize_with_openai(image_png: bytes, api_key: str, model: str) -> tuple[
             ],
         }
     ]
-    result = _call_openai_chat(
+    result = _call_llm_chat(
         api_key=api_key,
-        model=_resolve_openai_model(model),
+        model=resolved_model,
         messages=messages,
-        generation_config={"temperature": 1, "maxOutputTokens": 96},
+        generation_config={"temperature": 0.2, "maxOutputTokens": 96},
         timeout=25.0,
         telemetry_tag="reread",
     )
@@ -1049,7 +2322,8 @@ def _recognize_with_openai(image_png: bytes, api_key: str, model: str) -> tuple[
     return _clean_recognized_arabic(raw), raw
 
 
-_recognize_with_gemini = _recognize_with_openai
+_recognize_with_openai = _recognize_with_llm
+_recognize_with_gemini = _recognize_with_llm
 
 
 def _recognize_word_crop(
@@ -1057,36 +2331,49 @@ def _recognize_word_crop(
     request: OcrWordRequest,
 ) -> tuple[str, str, list[str]]:
     provider = request.provider.strip().lower()
-    if provider not in {"smart", "gemini", "openai"}:
+    if provider not in {"smart", "gemini", "openai", "litellm", "llm"}:
         raise ValueError("Unsupported OCR provider.")
 
     attempts: list[str] = []
-    gemini_api_key = (request.gemini_api_key or GEMINI_API_KEY).strip()
-    if not gemini_api_key:
-        raise RuntimeError("OpenAI Vision requires OPENAI_API_KEY in .env or an API key in Vocabulary settings.")
+    resolved_model = _resolve_llm_model(request.gemini_model)
+    api_key = _resolve_provider_api_key(resolved_model, request.gemini_api_key)
+    prov_name = _llm_provider_of(resolved_model)
+    if _provider_needs_api_key(resolved_model) and not api_key:
+        raise RuntimeError(
+            f"Vision reread requires {prov_name.upper()}_API_KEY in .env (or an API key in Settings) for '{resolved_model}'."
+        )
 
-    resolved_model = _resolve_openai_model(request.gemini_model)
     try:
-        text, _ = _recognize_with_openai(image_png, gemini_api_key, resolved_model)
-        return text, f"OpenAI Vision · {resolved_model}", attempts
+        text, _ = _recognize_with_llm(image_png, api_key, resolved_model)
+        label_prefix = "Gemini Vision" if prov_name == "gemini" else f"{prov_name.title()} Vision"
+        return text, f"{label_prefix} · {resolved_model}", attempts
     except Exception as exc:
-        attempts.append(f"OpenAI: {exc}")
+        attempts.append(f"{prov_name}: {exc}")
         raise RuntimeError(attempts[-1]) from exc
 
 
 @app.get("/api/config")
 async def get_config() -> JSONResponse:
-    # Never return the secret itself; the browser only needs to know whether the
-    # local backend can serve OpenAI requests.
+    # Never return secrets; expose active provider/model & LiteLLM availability for the frontend.
+    configured = _configured_llm_providers()
+    ollama_ok, ollama_models = _probe_ollama()
+    active_provider = _llm_provider_of(DEFAULT_LLM_MODEL)
+    any_configured = bool(configured) or bool(LLM_API_KEY)
     return JSONResponse(
         {
-            "aiProvider": "openai",
-            "aiConfigured": bool(OPENAI_API_KEY),
-            "aiModel": DEFAULT_OPENAI_MODEL,
+            "aiProvider": active_provider,
+            "aiConfigured": any_configured,
+            "aiModel": DEFAULT_LLM_MODEL,
+            "litellmInstalled": _HAS_LITELLM,
+            "camelToolsInstalled": _has_camel_tools_pkg(),
+            "ollamaReachable": ollama_ok,
+            "ollamaModels": ollama_models,
+            "configuredProviders": configured,
+            "serverModelExplicit": SERVER_MODEL_EXPLICIT,
             "openaiConfigured": bool(OPENAI_API_KEY),
-            "openaiModel": DEFAULT_OPENAI_MODEL,
-            "geminiConfigured": bool(OPENAI_API_KEY),
-            "geminiModel": DEFAULT_OPENAI_MODEL,
+            "openaiModel": DEFAULT_LLM_MODEL,
+            "geminiConfigured": any_configured,
+            "geminiModel": DEFAULT_LLM_MODEL,
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -1101,33 +2388,46 @@ async def gemini_generate(
     book_hash: str = "",
     page: int = 0,
 ) -> JSONResponse:
-    api_key = (request.api_key or OPENAI_API_KEY).strip()
-    if not api_key:
+    model = _resolve_llm_model(request.model)
+    if not ALLOWED_LLM_MODEL_RE.match(model):
+        raise HTTPException(status_code=400, detail="Invalid AI model name.")
+    api_key = _resolve_provider_api_key(model, request.api_key)
+    prov = _llm_provider_of(model)
+    if _provider_needs_api_key(model) and not api_key:
         raise HTTPException(
             status_code=503,
-            detail="OpenAI is not configured. Add OPENAI_API_KEY to .env or captionreader.env.",
+            detail=f"{prov.upper()}_API_KEY is not configured. Add {prov.upper()}_API_KEY to .env or captionreader.env, or pick another configured model in Settings.",
         )
-    model = _resolve_openai_model(request.model)
-    if not re.fullmatch(r"[A-Za-z0-9._:-]+", model):
-        raise HTTPException(status_code=400, detail="Invalid OpenAI model name.")
     messages = request.messages if request.messages else _convert_contents_to_openai_messages(request.contents)
     if not messages:
         raise HTTPException(status_code=400, detail="AI request contents cannot be empty.")
 
     try:
-        result = await asyncio.to_thread(
-            _call_openai_chat,
-            api_key=api_key,
-            model=model,
-            messages=messages,
-            generation_config=request.generation_config or {},
-            timeout=180.0,
-            telemetry_tag=tag,
-            book_hash=book_hash,
-            page_number=page,
-        )
+        if _is_translategemma_model(model) and request.meta and request.meta.get("task") in {"word", "sentence", "preload"}:
+            result = await asyncio.to_thread(
+                _call_translategemma_hybrid,
+                resolved_model=model,
+                api_key=api_key,
+                meta=request.meta,
+                timeout=180.0,
+                telemetry_tag=tag,
+                book_hash=book_hash,
+                page_number=page,
+            )
+        else:
+            result = await asyncio.to_thread(
+                _call_llm_chat,
+                api_key=api_key,
+                model=model,
+                messages=messages,
+                generation_config=request.generation_config or {},
+                timeout=180.0,
+                telemetry_tag=tag,
+                book_hash=book_hash,
+                page_number=page,
+            )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"OpenAI request failed: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"AI request ({model}) failed: {exc}") from exc
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -1138,7 +2438,7 @@ async def health() -> dict[str, Any]:
         "renderer": "PyMuPDF",
         "rendererVersion": getattr(fitz, "VersionBind", "unknown"),
         "wordSelection": "cached page OCR word polygons",
-        "lowConfidenceRereader": "OpenAI Vision exact polygon crop",
+        "lowConfidenceRereader": "LiteLLM Vision exact polygon crop",
     }
 
 
