@@ -93,11 +93,13 @@ async function resolveBackendBase() {
   return backendBasePromise;
 }
 
+const ALLOWED_CLOUD_API = /^\/api\/(?:health|config|ocr\/(?:providers\/status|page-image|reread-image|my-cache)|(?:openai|openrouter|ai|gemini)\/[a-z0-9_-]+|v1\/library\/[a-z0-9_/-]+)(?:\?.*)?$/i;
+
 export async function apiUrl(path) {
   const value = String(path || "");
   if (PUBLIC_WEB && /^\/api(?:\/|$)/.test(value)) {
     if (!CLOUD_WEB) throw new Error("This web release uses prepared books and local PDF reading. Shared cloud services are not enabled.");
-    if (!/^\/api\/(?:health|config|ocr\/(?:providers\/status|page-image|reread-image|my-cache)|(?:openai|ai|gemini)\/generate)$/.test(value)) throw new Error("This local service is not available on the web.");
+    if (!ALLOWED_CLOUD_API.test(value)) throw new Error("This local service is not available on the web.");
     return CLOUD_API + value;
   }
   if (/^https?:\/\//i.test(value)) return value;

@@ -389,13 +389,7 @@ cors_origins = [
     ).split(",")
     if value.strip()
 ]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
-)
+
 
 page_ocr_service = PageOcrService(DATA_DIR / "ocr_cache.sqlite3")
 auth_verifier = SupabaseAuthVerifier()
@@ -420,6 +414,13 @@ async def supabase_auth_gate(request: FastAPIRequest, call_next):
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
     return await call_next(request)
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
 
 class SafeStaticFiles(StaticFiles):
     """Serve the frontend without making environment files or private keys public."""
