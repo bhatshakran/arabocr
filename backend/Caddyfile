@@ -1,0 +1,18 @@
+{$DOMAIN} {
+    encode zstd gzip
+
+    request_body {
+        max_size 250MB
+    }
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    reverse_proxy mutalaah:9000 {
+        flush_interval -1
+    }
+}

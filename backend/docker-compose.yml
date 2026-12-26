@@ -1,0 +1,65 @@
+services:
+  mutalaah:
+    build: .
+    container_name: mutalaah-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - MUTALAAH_DATA_DIR=/data
+      - MUTALAAH_HOST=0.0.0.0
+      - CAPTIONREADER_PORT=9000
+    volumes:
+      - ./data:/data
+    expose:
+      - "9000"
+    deploy:
+      resources:
+        limits:
+          memory: 850M
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: mutalaah-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      - DOMAIN=${MUTALAAH_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      mutalaah:
+        condition: service_healthy
+
+  # Safe online SQLite WAL backups every 6 hours (keeps 14 days of snapshots in ./data/backups)
+  sqlite-backup:
+    image: alpine:3.20
+    container_name: mutalaah-backup
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        apk add --no-cache sqlite >/dev/null &&
+        mkdir -p /data/backups &&
+        while true; do
+          TS=$$(date -u +%Y%m%d-%H%M)
+          for DB in ocr_cache.sqlite3 mutalaah_library.sqlite3; do
+            if [ -f "/data/$$DB" ]; then
+              sqlite3 "/data/$$DB" ".timeout 10000" ".backup '/data/backups/$${DB%.sqlite3}-$$TS.sqlite3'" &&
+              gzip -f "/data/backups/$${DB%.sqlite3}-$$TS.sqlite3"
+            fi
+          done
+          find /data/backups -name "*.gz" -mtime +14 -delete
+          sleep 21600
+        done
+
+volumes:
+  caddy_data:
+  caddy_config:

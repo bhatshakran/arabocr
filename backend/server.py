@@ -30,7 +30,13 @@ import cv2
 import fitz  # PyMuPDF
 import numpy as np
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request as FastAPIRequest, UploadFile
+from cloud_persistence import (
+    LibraryStore,
+    PdfBlobStorage,
+    SupabaseAuthVerifier,
+    create_library_router,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -387,11 +393,32 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
 page_ocr_service = PageOcrService(DATA_DIR / "ocr_cache.sqlite3")
+auth_verifier = SupabaseAuthVerifier()
+pdf_blob_storage = PdfBlobStorage(DATA_DIR / "pdfs")
+library_store = LibraryStore(DATA_DIR / "mutalaah_library.sqlite3", pdf_blob_storage)
+PERSIST_UPLOADED_PDFS = os.environ.get("MUTALAAH_PERSIST_PDFS", "1").strip().lower() not in {"0", "false", "no"}
+
+_PUBLIC_API_PATHS = {"/api/health", "/api/config"}
+
+
+@app.middleware("http")
+async def supabase_auth_gate(request: FastAPIRequest, call_next):
+    path = request.url.path or ""
+    if request.method == "OPTIONS" or not path.startswith("/api/") or path in _PUBLIC_API_PATHS:
+        return await call_next(request)
+    try:
+        user = await asyncio.to_thread(auth_verifier.resolve_request_user, request)
+        if path.startswith("/api/admin/") and auth_verifier.require_auth and not user.is_admin:
+            return JSONResponse({"detail": "Admin privileges required."}, status_code=403)
+        request.state.user = user
+    except HTTPException as exc:
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+    return await call_next(request)
 
 
 class SafeStaticFiles(StaticFiles):
@@ -2374,6 +2401,11 @@ async def get_config() -> JSONResponse:
             "openaiModel": DEFAULT_LLM_MODEL,
             "geminiConfigured": any_configured,
             "geminiModel": DEFAULT_LLM_MODEL,
+            "authRequired": auth_verifier.require_auth,
+            "cloudSyncEnabled": True,
+            "r2Enabled": pdf_blob_storage.r2_enabled,
+            "supabaseUrl": auth_verifier.supabase_url,
+            "supabasePublishableKey": auth_verifier.supabase_publishable_key,
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -2498,6 +2530,21 @@ async def open_pdf(pdf: UploadFile = File(...)) -> JSONResponse:
     except Exception:
         pass
 
+    if PERSIST_UPLOADED_PDFS:
+        try:
+            dest_pdf, storage_key = await asyncio.to_thread(pdf_blob_storage.save_pdf, pdf_hash, pdf_path)
+            await asyncio.to_thread(
+                library_store.register_pdf,
+                pdf_hash=pdf_hash,
+                filename=original_name,
+                title=title,
+                page_count=len(page_sizes),
+                size_bytes=dest_pdf.stat().st_size,
+                storage_key=storage_key,
+            )
+        except Exception:
+            pass
+
     return JSONResponse(
         {
             "sessionId": session_id,
@@ -2507,6 +2554,56 @@ async def open_pdf(pdf: UploadFile = File(...)) -> JSONResponse:
             "pageCount": len(page_sizes),
             "pageSizes": page_sizes,
             "renderBackend": "PyMuPDF",
+            "persisted": PERSIST_UPLOADED_PDFS,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/pdf/open-stored/{pdf_hash}")
+async def open_stored_pdf(pdf_hash: str, filename: str = "") -> JSONResponse:
+    """Open an already-persisted PDF directly from VPS disk / Cloudflare R2 without re-uploading."""
+    clean_hash = str(pdf_hash or "").strip()
+    try:
+        stored_path = await asyncio.to_thread(pdf_blob_storage.ensure_local, clean_hash)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if stored_path is None or not stored_path.is_file():
+        raise HTTPException(status_code=404, detail="Stored PDF not found on server.")
+
+    session_id = uuid.uuid4().hex
+    session_dir = SESSION_ROOT / session_id
+    cache_dir = session_dir / "pages"
+    cache_dir.mkdir(parents=True, exist_ok=False)
+    try:
+        page_sizes, title = await asyncio.to_thread(_inspect_pdf, stored_path)
+    except Exception as exc:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"Could not inspect stored PDF: {exc}") from exc
+
+    resolved_name = Path(filename or f"{clean_hash[:12]}.pdf").name
+    session = PdfSession(
+        session_id=session_id,
+        pdf_path=stored_path,
+        cache_dir=cache_dir,
+        filename=resolved_name,
+        page_sizes=page_sizes,
+        title=title,
+        pdf_hash=clean_hash,
+    )
+    with _sessions_lock:
+        _sessions[session_id] = session
+
+    return JSONResponse(
+        {
+            "sessionId": session_id,
+            "filename": resolved_name,
+            "title": title,
+            "pdfHash": clean_hash,
+            "pageCount": len(page_sizes),
+            "pageSizes": page_sizes,
+            "renderBackend": "PyMuPDF",
+            "persisted": True,
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -2904,7 +3001,9 @@ async def close_pdf(session_id: str) -> dict[str, bool]:
     with _sessions_lock:
         session = _sessions.pop(session_id, None)
     if session:
-        shutil.rmtree(session.pdf_path.parent, ignore_errors=True)
+        session_dir = SESSION_ROOT / session.session_id
+        if session_dir.exists():
+            shutil.rmtree(session_dir, ignore_errors=True)
     with _ocr_cache_lock:
         stale = [key for key in _ocr_cache if key.startswith(f"{session_id}:")]
         for key in stale:
@@ -3259,6 +3358,15 @@ async def admin_export_offline_pack(
 
 
 
+
+app.include_router(
+    create_library_router(
+        auth=auth_verifier,
+        store=library_store,
+        inspect_pdf_fn=_inspect_pdf,
+        record_ocr_meta_fn=page_ocr_service.record_pdf_metadata,
+    )
+)
 
 # Static files are optional. Tauri and Capacitor normally serve the frontend themselves.
 FRONTEND_DIR = Path(os.environ.get("MUTALAAH_FRONTEND_DIR") or APP_DIR).expanduser().resolve()
