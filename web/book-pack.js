@@ -86,7 +86,9 @@ export async function readBookPack(blob, expected = null) {
   if(expected){validateCatalogueEntry(expected);assert(blob.size===expected.bytes&&packSha256===expected.packSha256,"Book download failed integrity verification.");}
   const files=readStoredZip(bytes);
   const m=parseJson(files.get("manifest.json"),512*1024);
-  assert(m?.formatVersion===1&&SLUG.test(m.bookId)&&VERSION.test(m.version)&&HASH.test(m.pdfSha256)&&typeof m.title==="string"&&m.title.trim()&&m.title.length<=200&&typeof m.pdfName==="string"&&/^[^/\\\x00-\x1f]{1,255}\.pdf$/i.test(m.pdfName)&&Number.isInteger(m.pageCount)&&m.pageCount>0&&m.pageCount<=MAX_PAGES&&m.ocr?.completed===true&&m.ocr.processedPages===m.pageCount&&m.ocr.coordinateSystem==="normalized-top-left","Unsupported or incomplete prepared book manifest.");
+  const isPartial=m?.partial===true;
+  const ocrOk=isPartial?(Number.isInteger(m?.ocr?.processedPages)&&m.ocr.processedPages>0&&m.ocr.processedPages<=m.pageCount):(m?.ocr?.completed===true&&m.ocr.processedPages===m.pageCount);
+  assert(m?.formatVersion===1&&SLUG.test(m.bookId)&&VERSION.test(m.version)&&HASH.test(m.pdfSha256)&&typeof m.title==="string"&&m.title.trim()&&m.title.length<=200&&typeof m.pdfName==="string"&&/^[^/\\\x00-\x1f]{1,255}\.pdf$/i.test(m.pdfName)&&Number.isInteger(m.pageCount)&&m.pageCount>0&&m.pageCount<=MAX_PAGES&&ocrOk&&m.ocr?.coordinateSystem==="normalized-top-left","Unsupported or incomplete prepared book manifest.");
   if(expected)assert(m.bookId===expected.bookId&&m.version===expected.version&&m.pdfSha256===expected.pdfSha256&&m.pageCount===expected.pageCount,"Catalogue and pack do not match.");
   assert(m.files&&typeof m.files==="object"&&!Array.isArray(m.files)&&Object.keys(m.files).length===files.size-1&&Object.hasOwn(m.files,"book.pdf")&&Object.hasOwn(m.files,"cover.jpg"),"Missing pack checksums.");
   for(const [name,data] of files){
@@ -97,13 +99,17 @@ export async function readBookPack(blob, expected = null) {
   assert(pdf&&pdf.length>5&&new TextDecoder().decode(pdf.subarray(0,5))==="%PDF-"&&m.files["book.pdf"]===m.pdfSha256,"Invalid or mismatched PDF.");
   assert(cover&&cover.length<=1024*1024&&cover[0]===255&&cover[1]===216,"Invalid book cover.");
   const pages={};
-  for(let p=1;p<=m.pageCount;p++)pages[p]=validatePageMap(parseJson(files.get(pageName(p)),MAX_MAP),p);
-  assert([...files.keys()].filter(n=>n.startsWith("ocr/")).length===m.pageCount,"Unexpected page maps.");
+  for(let p=1;p<=m.pageCount;p++){
+    const raw=files.get(pageName(p));
+    if(raw)pages[p]=validatePageMap(parseJson(raw,MAX_MAP),p);
+    else if(!isPartial)throw new Error("Missing or oversized book metadata.");
+  }
+  assert([...files.keys()].filter(n=>n.startsWith("ocr/")).length===m.ocr.processedPages,"Unexpected page maps.");
   const vocabulary=files.has("vocabulary.json")?parseJson(files.get("vocabulary.json"),8*1024*1024):[];
   assert(Array.isArray(vocabulary)&&vocabulary.every(e=>e&&typeof e.word==="string"&&e.word.trim()&&typeof e.meaning==="string"&&e.meaning.trim()),"Invalid offline vocabulary.");
   const srt=files.get("lesson.srt");
   assert(!srt||srt.length<=5*1024*1024,"Subtitle file too large.");
-  return {manifest:{formatVersion:1,bookId:m.bookId,title:m.title,author:String(m.author||"").slice(0,200),language:String(m.language||"ar").slice(0,16),version:m.version,pdfName:m.pdfName,pdfSha256:m.pdfSha256,pageCount:m.pageCount,demo:m.demo===true},packSha256,pdfBlob:new Blob([pdf],{type:"application/pdf"}),coverBlob:new Blob([cover],{type:"image/jpeg"}),srtBlob:srt?new Blob([srt],{type:"application/x-subrip"}):null,pages,vocabulary};
+  return {manifest:{formatVersion:1,bookId:m.bookId,title:m.title,author:String(m.author||"").slice(0,200),language:String(m.language||"ar").slice(0,16),version:m.version,pdfName:m.pdfName,pdfSha256:m.pdfSha256,pageCount:m.pageCount,partial:isPartial,demo:m.demo===true},packSha256,pdfBlob:new Blob([pdf],{type:"application/pdf"}),coverBlob:new Blob([cover],{type:"image/jpeg"}),srtBlob:srt?new Blob([srt],{type:"application/x-subrip"}):null,pages,vocabulary};
 }
 
 // Only apply a correction to the identical original OCR token, never a different revision's word.

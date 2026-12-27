@@ -3140,18 +3140,24 @@ async function ensurePageWordMap(pageNumber, wrapper = getPageWrapper(pageNumber
   if (state.preparedBook) {
     const source = state.preparedBook.pages?.[pageNumber] || state.preparedBook.pages?.[String(pageNumber)];
     if (!source) {
-      const msg = state.preparedBook.manifest?.partial
-        ? "Page not scanned in this offline pack"
-        : "Prepared map missing. Download the book again.";
-      setPageWordMapStatus(wrapper, state.preparedBook.manifest?.partial ? "info" : "error", msg);
-      if (state.preparedBook.manifest?.partial) return null;
-      throw new Error(msg);
+      if (state.preparedBook.manifest?.partial) {
+        const canCloudFallback = (!isPublicWeb() || publicCloudActive()) && (state.extractionMode === "page_ocr" || state.extractionMode === "auto");
+        if (!canCloudFallback) {
+          setPageWordMapStatus(wrapper, "info", "Page not scanned in this offline pack");
+          return null;
+        }
+      } else {
+        const msg = "Prepared map missing. Download the book again.";
+        setPageWordMapStatus(wrapper, "error", msg);
+        throw new Error(msg);
+      }
+    } else {
+      const existing = state.pageWordMaps.get(pageNumber);
+      const map = existing || applyPreparedCorrections(source,state.preparedBook.corrections.filter(c=>c.page===pageNumber));
+      state.pageWordMaps.set(pageNumber,map);
+      renderPageWordMapLayer(pageNumber,map,wrapper);
+      return map;
     }
-    const existing = state.pageWordMaps.get(pageNumber);
-    const map = existing || applyPreparedCorrections(source,state.preparedBook.corrections.filter(c=>c.page===pageNumber));
-    state.pageWordMaps.set(pageNumber,map);
-    renderPageWordMapLayer(pageNumber,map,wrapper);
-    return map;
   }
   if (!pageOcrModeEnabled()) return null;
 
@@ -6428,7 +6434,9 @@ function applySettingsFromStorage() {
   storageSet("captionReader.geminiModel", state.geminiModel);
   state.geminiApiKey = sessionGet("captionReader.geminiApiKey", "");
   if (isPublicWeb()) {
-    if (!["pdf_text", "tap_ocr"].includes(state.extractionMode)) state.extractionMode = "pdf_text";
+    if (isPublicWeb() && !publicCloudActive() && !["pdf_text", "tap_ocr"].includes(state.extractionMode)) {
+      state.extractionMode = "page_ocr";
+    }
     state.ocrEngine = "none";
     state.geminiApiKey = "";
     state.pageOcrProvider = "auto";
@@ -14861,6 +14869,10 @@ function syncPublicWebUi() {
   els.rescanCurrentPageButton.disabled = true;
   if (!active && ["page_ocr","auto"].includes(state.extractionMode)) {
     state.extractionMode = "pdf_text"; els.extractionModeSelect.value = "pdf_text";
+  } else if (active) {
+    const preferred = storageGet("captionReader.extractionMode", "page_ocr");
+    state.extractionMode = ["page_ocr", "auto", "pdf_text", "tap_ocr"].includes(preferred) ? preferred : "page_ocr";
+    els.extractionModeSelect.value = state.extractionMode;
   }
 }
 

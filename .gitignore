@@ -1,36 +1,54 @@
+# Dependencies & builds
 node_modules/
 dist/
+site-dist/
+.mutalaah-site-build/
+site-previews/
+.wrangler/
+
+# Mobile & desktop targets
 android/
 ios/
 src-tauri/target/
 src-tauri/binaries/mutalaah-backend-*
+*/binaries/*
+
+# Python & backend
 backend/.venv/
 backend/build/
 backend/dist/
-backend/captionreader.env
-backend/.env
+backend/captionreader_data/
 *.pyc
 __pycache__/
-.DS_Store
-*/binaries/*
-backend/captionreader_data/
 
+# OS & vendor assets
+.DS_Store
 web/public/vendor/
 
-site-dist/
-.mutalaah-site-build/
-.env
+# Local databases, secrets & certs
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
 *.pem
 *.key
-site-previews/
-
-.env.*
-!.env.example
-!.env.cloud-web.example
 **/secrets/
 **/*service-account*.json
 **/*credentials*.json
+
+# Env files (keep examples)
+.env
+.env.*
+!.env.example
+!.env.cloud-web.example
+!.env.build
+backend/.env
+backend/captionreader.env
 backend/cloud.env
+
+# Publishing & R2 staging
+tmp_packs/
+books.csv
+books_partial.csv
+cors.json
+web/public/library/packs/*.mutalaah
+!web/public/library/packs/arabic-practice-demo-*.mutalaah

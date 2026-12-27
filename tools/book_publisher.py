@@ -142,16 +142,18 @@ def atomic_write(path, data):
         temp.unlink(missing_ok=True)
 
 
-def export_pack(pdf, output, maps, *, book_id, title, author="", language="ar", version="1.0.0", vocabulary=None, subtitles=None, demo=False):
+def export_pack(pdf, output, maps, *, book_id, title, author="", language="ar", version="1.0.0", vocabulary=None, subtitles=None, demo=False, allow_partial=False):
     pdf = Path(pdf)
     count = pdf_info(pdf)
     if not ID_RE.fullmatch(book_id) or not title.strip() or len(title) > 200 or len(author) > 200 or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Use a lowercase slug ID, title, and numeric version (e.g. 1.0.0)")
     missing = sorted(set(range(1, count+1)) - set(maps))
-    if missing:
+    if missing and not allow_partial:
         raise ValueError(f"Missing valid OCR for {len(missing)} pages: {missing}. Run scan-missing or fix the cache; export does not scan.")
+    if not maps:
+        raise ValueError("No valid OCR pages found in cache; nothing to export.")
     files = {"book.pdf": pdf.read_bytes()}
-    for p in range(1, count+1):
+    for p in sorted(maps):
         files[f"ocr/page-{p:06d}.json"] = dump(clean_page(maps[p], p))
     if vocabulary is not None:
         if not isinstance(vocabulary, list) or any(not isinstance(v, dict) or not isinstance(v.get("word"), str) or not v["word"].strip() or not isinstance(v.get("meaning"), str) or not v["meaning"].strip() for v in vocabulary):
@@ -170,7 +172,8 @@ def export_pack(pdf, output, maps, *, book_id, title, author="", language="ar", 
         files["cover.jpg"] = page.get_pixmap(matrix=fitz.Matrix(300/page.rect.width, 300/page.rect.width), alpha=False).tobytes("jpeg", jpg_quality=85)
     if len(files["cover.jpg"]) > 1024*1024:
         raise ValueError("Cover too large")
-    manifest = {"formatVersion": 1, "bookId": book_id, "title": title, "author": author, "language": language, "version": version, "pdfName": pdf.name, "pdfSha256": sha(files["book.pdf"]), "pageCount": count, "ocr": {"completed": True, "processedPages": count, "coordinateSystem": "normalized-top-left"}, "demo": bool(demo), "files": {name: sha(data) for name, data in files.items()}}
+    is_partial = bool(missing)
+    manifest = {"formatVersion": 1, "bookId": book_id, "title": title, "author": author, "language": language, "version": version, "pdfName": pdf.name, "pdfSha256": sha(files["book.pdf"]), "pageCount": count, "partial": is_partial, "ocr": {"completed": not is_partial, "processedPages": len(maps), "coordinateSystem": "normalized-top-left"}, "demo": bool(demo), "files": {name: sha(data) for name, data in files.items()}}
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     if sum(map(len, files.values())) > MAX_PACK - 1024*1024:
@@ -202,19 +205,29 @@ def publish(pack, library):
         if m["formatVersion"] != 1 or not ID_RE.fullmatch(m["bookId"]) or not re.fullmatch(r"\d+\.\d+\.\d+", m["version"]):
             raise ValueError("Unsupported manifest")
         n = m["pageCount"]
-        if not isinstance(n, int) or not 0 < n <= MAX_PAGES or not m["ocr"]["completed"] or m["ocr"]["processedPages"] != n:
+        is_partial = m.get("partial") is True
+        processed = m.get("ocr", {}).get("processedPages")
+        completed = m.get("ocr", {}).get("completed")
+        if not isinstance(n, int) or not 0 < n <= MAX_PAGES or not isinstance(processed, int):
+            raise ValueError("Incomplete manifest")
+        if is_partial:
+            if not 0 < processed <= n:
+                raise ValueError("Invalid partial manifest processedPages")
+        elif not completed or processed != n:
             raise ValueError("Incomplete manifest")
         allowed = {"book.pdf", "cover.jpg", "vocabulary.json", "lesson.srt"} | {f"ocr/page-{p:06d}.json" for p in range(1, n+1)}
-        required = {"book.pdf", "cover.jpg"} | {f"ocr/page-{p:06d}.json" for p in range(1, n+1)}
-        if set(m["files"]) != set(names)-{"manifest.json"} or not required <= set(m["files"]) <= allowed:
+        ocr_files = [name for name in m["files"] if name.startswith("ocr/")]
+        required = {"book.pdf", "cover.jpg"} if is_partial else ({"book.pdf", "cover.jpg"} | {f"ocr/page-{p:06d}.json" for p in range(1, n+1)})
+        if set(m["files"]) != set(names)-{"manifest.json"} or not required <= set(m["files"]) <= allowed or len(ocr_files) != processed:
             raise ValueError("Unexpected or missing pack files")
         for name, digest in m["files"].items():
             if sha(z.read(name)) != digest:
                 raise ValueError(f"Checksum mismatch: {name}")
         if m["files"]["book.pdf"] != m["pdfSha256"]:
             raise ValueError("PDF hash mismatch")
-        for p in range(1, n+1):
-            clean_page(json.loads(z.read(f"ocr/page-{p:06d}.json")), p)
+        for name in sorted(ocr_files):
+            p = int(name[len("ocr/page-"):-len(".json")])
+            clean_page(json.loads(z.read(name)), p)
         cover = z.read("cover.jpg")
     digest = file_sha(pack)
     basename = f"{m['bookId']}-{m['version']}-{digest[:12]}"
@@ -269,6 +282,7 @@ def main():
     export.add_argument("--corrections", type=Path)
     export.add_argument("--vocabulary", type=Path)
     export.add_argument("--subtitles", type=Path)
+    export.add_argument("--allow-partial", action="store_true")
     pub = commands.add_parser("publish")
     pub.add_argument("pack", type=Path)
     pub.add_argument("--library", type=Path, default=ROOT / "web/public/library")
@@ -288,7 +302,7 @@ def main():
     elif a.command == "export":
         if a.corrections: apply_corrections(maps, json.loads(a.corrections.read_text(encoding="utf-8")))
         vocab = json.loads(a.vocabulary.read_text(encoding="utf-8")) if a.vocabulary else None
-        export_pack(a.pdf, a.out, maps, book_id=a.book_id, title=a.title, author=a.author, language=a.language, version=a.version, vocabulary=vocab, subtitles=a.subtitles)
+        export_pack(a.pdf, a.out, maps, book_id=a.book_id, title=a.title, author=a.author, language=a.language, version=a.version, vocabulary=vocab, subtitles=a.subtitles, allow_partial=a.allow_partial)
         print("Exported without OCR:", a.out)
     elif a.command == "scan-missing":
         if a.max_pages < 1: raise ValueError("--max-pages must be positive")
