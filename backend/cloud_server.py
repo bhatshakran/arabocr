@@ -93,11 +93,11 @@ class Settings:
             raise RuntimeError('Set MUTALAAH_DATA_DIR to the persistent disk mount path')
         data_dir = Path(directory)
         data_dir.mkdir(parents=True, exist_ok=True)
-        allowed = frozenset(str(uuid.UUID(x.strip())) for x in os.environ.get('MUTALAAH_ALLOWED_USER_IDS','').split(',') if x.strip())
-        # This cloud deployment is invite-only. Do not allow every authenticated
-        # Supabase account to use paid OCR/AI merely because it can sign in.
+        raw_allowed = os.environ.get('MUTALAAH_ALLOWED_USER_IDS', '')
+        allow_all = os.environ.get('MUTALAAH_ALLOW_ALL_USERS', '').strip().lower() in {'1', 'true', 'yes', 'on'} or raw_allowed.strip() == '*'
+        allowed = frozenset({'*'}) if allow_all else frozenset(str(uuid.UUID(x.strip())) for x in raw_allowed.split(',') if x.strip())
         if not allowed:
-            raise RuntimeError('Set MUTALAAH_ALLOWED_USER_IDS to one or more invited Supabase Auth user UUIDs')
+            raise RuntimeError('Set MUTALAAH_ALLOWED_USER_IDS to invited UUIDs or set MUTALAAH_ALLOW_ALL_USERS=1')
         provider = os.environ.get('MUTALAAH_CLOUD_OCR_PROVIDER','google_vision')
         if provider not in {'surya','google_vision','google_document_ai'}:
             raise RuntimeError('Unsupported server OCR provider')
@@ -197,7 +197,7 @@ class TokenVerifier:
             user = str(uuid.UUID(claims['sub']))
         except Exception:
             raise HTTPException(401,'Sign in to use Mutalaah AI.',headers={'WWW-Authenticate':'Bearer'}) from None
-        if user not in self.settings.allowed_ids:
+        if '*' not in self.settings.allowed_ids and user not in self.settings.allowed_ids:
             raise HTTPException(403,'This account does not have cloud access yet.')
         return user
 
