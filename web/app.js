@@ -1014,6 +1014,10 @@ function applyUserEntitlements() {
   ensureEntitlementStyles();
   const allowModel = canChangeAiModel();
   const allowPro = canUseProFeatures();
+  document.body.dataset.allowTransfer = allowModel ? "1" : "0";
+  document.querySelectorAll('a[href*="study-transfer.html"]').forEach((el) => {
+    el.hidden = !allowModel;
+  });
 
   const logsBtn = document.getElementById("openAdminLogsBtn");
   if (logsBtn) {
@@ -1105,8 +1109,13 @@ window.addEventListener("keydown", (event) => {
 
 async function loadServerConfig() {
   if (isPublicWeb() && !publicCloudActive()) {
+    state.userIsAdmin = false;
+    state.userPlan = "free";
+    state.canChangeModel = false;
+    state.canUseProFeatures = false;
     state.geminiConfigured = false;
     state.geminiConfigLoaded = true;
+    applyUserEntitlements();
     updateGeminiOptionState();
     return;
   }
@@ -7376,27 +7385,31 @@ function toggleCurrentLookupStar() {
   }
 }
 
+function summarizeCardGloss(entry) {
+  const isNonEn = entry.targetLanguage && entry.targetLanguage !== "English";
+  const raw = String(
+    (isNonEn && entry.translation)
+      ? entry.translation
+      : (entry.meaning || entry.translation || ""),
+  ).trim();
+  if (!raw) return "";
+  const concise = raw.split(/\s+[—–]\s+|\s*\(/)[0].trim().replace(/[;:,]+$/, "");
+  return concise.length >= 3 ? concise : raw;
+}
+
 function createDictionaryCard(entry) {
   const normalizedEntry = { ...entry, ...normalizeEntry(entry, entry.word, entry.targetLanguage || "English") };
   const card = document.createElement("article");
-  card.className = "dictionary-card";
+  card.className = "dictionary-card dict-minimal-card";
   card.tabIndex = 0;
   card.dataset.language = isArabicEntry(normalizedEntry) ? "Arabic" : normalizedEntry.language;
 
   const header = document.createElement("div");
   header.className = "dictionary-card-header";
-  const wordGroup = document.createElement("div");
-  wordGroup.className = "dictionary-word-group";
+
   const word = document.createElement("strong");
+  word.className = "dict-card-word";
   setDirectionalText(word, normalizedEntry.vocalizedForm || normalizedEntry.word, { useReaderPreference: true, language: normalizedEntry.language });
-  const meta = document.createElement("span");
-  const metaParts = [
-    normalizedEntry.grammarLabel || normalizedEntry.partOfSpeech,
-    normalizedEntry.lemma && normalizeWord(normalizedEntry.lemma) !== normalizeWord(normalizedEntry.word) ? normalizedEntry.lemma : "",
-    normalizedEntry.pageNumber ? `p. ${normalizedEntry.pageNumber}` : "",
-  ].filter(Boolean);
-  setDirectionalText(meta, metaParts.join(" · "), { useReaderPreference: true });
-  wordGroup.append(word, meta);
 
   const actions = document.createElement("div");
   actions.className = "dictionary-card-actions";
@@ -7438,46 +7451,40 @@ function createDictionaryCard(entry) {
   });
 
   actions.append(sound, star, remove);
-  header.append(wordGroup, actions);
+  header.append(word, actions);
 
-  const meaning = document.createElement("p");
-  setDirectionalText(meaning, normalizedEntry.meaning);
-  const translation = document.createElement("div");
-  translation.className = "dictionary-translation";
-  setDirectionalText(translation, normalizedEntry.translation ? `${normalizedEntry.targetLanguage}: ${normalizedEntry.translation}` : "No translation saved");
+  const gloss = document.createElement("p");
+  gloss.className = "dict-card-gloss";
+  setDirectionalText(gloss, summarizeCardGloss(normalizedEntry) || "—");
 
-  card.append(header, meaning, translation);
+  const footer = document.createElement("div");
+  footer.className = "dict-card-meta-row";
 
-  const compactValues = [];
-  if (isArabicEntry(normalizedEntry) && normalizedEntry.arabicMorphology) {
-    const morphology = normalizedEntry.arabicMorphology;
-    for (const [label, value] of [
-      ["الجذر", morphology.root],
-      ["الماضي", morphology.past],
-      ["المضارع", morphology.present],
-      ["الجمع", morphology.plural],
-    ]) {
-      if (value) compactValues.push([label, value]);
-    }
-  } else if (normalizedEntry.verbForms) {
-    compactValues.push(
-      ["V1", normalizedEntry.verbForms.base],
-      ["V2", normalizedEntry.verbForms.past],
-      ["V3", normalizedEntry.verbForms.pastParticiple],
-    );
+  const tags = document.createElement("div");
+  tags.className = "dict-card-tags";
+  if (normalizedEntry.partOfSpeech && normalizedEntry.partOfSpeech !== "unknown") {
+    const pos = document.createElement("span");
+    pos.className = "dict-tag dict-tag-pos";
+    pos.textContent = normalizedEntry.partOfSpeech;
+    tags.appendChild(pos);
+  }
+  const rootVal = normalizedEntry.arabicMorphology?.root || normalizedEntry.root || "";
+  if (rootVal) {
+    const rootTag = document.createElement("span");
+    rootTag.className = "dict-tag dict-tag-root";
+    setDirectionalText(rootTag, rootVal, { language: "Arabic" });
+    tags.appendChild(rootTag);
+  }
+  footer.appendChild(tags);
+
+  if (normalizedEntry.pageNumber) {
+    const pageEl = document.createElement("span");
+    pageEl.className = "dict-card-page";
+    pageEl.textContent = `p. ${normalizedEntry.pageNumber}`;
+    footer.appendChild(pageEl);
   }
 
-  if (compactValues.some(([, value]) => value)) {
-    const forms = document.createElement("div");
-    forms.className = "compact-forms";
-    for (const [label, value] of compactValues) {
-      if (!value) continue;
-      const chip = document.createElement("span");
-      setDirectionalText(chip, `${label} ${value}`, { useReaderPreference: isArabicText(value) });
-      forms.appendChild(chip);
-    }
-    card.appendChild(forms);
-  }
+  card.append(header, gloss, footer);
 
   const open = () => {
     state.currentLookupEntry = normalizeEntry(normalizedEntry, normalizedEntry.word, normalizedEntry.targetLanguage);
@@ -15264,4 +15271,64 @@ function initObsidianModalDismiss() {
 }
 
 initObsidianNavPopover();
+
+function initObsidianLanguageDropdown() {
+  const select = document.getElementById("uiLangSelect");
+  const trigger = document.getElementById("obsLangTrigger");
+  const menu = document.getElementById("obsLangMenu");
+  const label = document.getElementById("obsLangLabel");
+  if (!select || !trigger || !menu || !label || trigger.dataset.obsBound) return;
+  trigger.dataset.obsBound = "1";
+
+  const names = { ar: "العربية", en: "English", ur: "اردو" };
+  const sync = () => {
+    const val = select.value || document.documentElement.lang || "en";
+    label.textContent = names[val] || val;
+    menu.querySelectorAll(".obs-lang-option").forEach((opt) => {
+      const active = opt.dataset.lang === val;
+      opt.classList.toggle("is-active", active);
+      opt.setAttribute("aria-selected", String(active));
+    });
+  };
+  const setOpen = (open) => {
+    menu.classList.toggle("is-open", Boolean(open));
+    trigger.setAttribute("aria-expanded", String(Boolean(open)));
+  };
+
+  trigger.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setOpen(!menu.classList.contains("is-open"));
+  });
+
+  menu.addEventListener("click", (e) => {
+    const opt = e.target.closest(".obs-lang-option");
+    if (!opt) return;
+    const next = opt.dataset.lang;
+    setOpen(false);
+    if (next && select.value !== next) {
+      select.value = next;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    sync();
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!menu.classList.contains("is-open")) return;
+    if (menu.contains(e.target) || trigger.contains(e.target)) return;
+    setOpen(false);
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && menu.classList.contains("is-open")) setOpen(false);
+  });
+
+  select.addEventListener("change", sync);
+  window.addEventListener("mutalaah:langchange", sync);
+  new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+  sync();
+  requestAnimationFrame(sync);
+}
+
 initObsidianModalDismiss();
+initObsidianLanguageDropdown();
+applyUserEntitlements();

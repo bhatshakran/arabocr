@@ -15,12 +15,12 @@
   --obs-faint: #71717a;
   --obs-border: rgba(255, 255, 255, 0.085);
   --obs-border-strong: rgba(255, 255, 255, 0.16);
-  --obs-accent: #818cf8;
-  --obs-accent-2: #a78bfa;
-  --obs-accent-soft: rgba(129, 140, 248, 0.14);
-  --obs-accent-border: rgba(129, 140, 248, 0.34);
-  --obs-cta-bg: #fafafa;
-  --obs-cta-ink: #09090b;
+  --obs-accent: #3b82f6;
+  --obs-accent-2: #60a5fa;
+  --obs-accent-soft: rgba(59, 130, 246, 0.15);
+  --obs-accent-border: rgba(59, 130, 246, 0.38);
+  --obs-cta-bg: #2563eb;
+  --obs-cta-ink: #ffffff;
   --obs-glass: rgba(9, 9, 11, 0.84);
   --obs-shadow: 0 32px 96px rgba(0, 0, 0, 0.78);
 
@@ -30,7 +30,7 @@
   --surface-soft: var(--obs-surface-2);
   --line: var(--obs-border);
   --accent: var(--obs-accent);
-  --accent-deep: #a5b4fc;
+  --accent-deep: #93c5fd;
   --accent-soft: var(--obs-accent-soft);
   --success: #4ade80;
   --success-soft: rgba(34, 197, 94, 0.14);
@@ -137,24 +137,24 @@ body,
 
 #readerScreen .word-layer.is-active .word-hit:hover,
 #readerScreen .word-layer.is-active .word-hit:focus-visible {
-  background: rgba(129, 140, 248, 0.24) !important;
-  box-shadow: inset 0 -2px 0 #818cf8 !important;
+  background: rgba(59, 130, 246, 0.24) !important;
+  box-shadow: inset 0 -2px 0 #3b82f6 !important;
 }
 
 #readerScreen .word-hit.is-selected {
-  background: rgba(129, 140, 248, 0.36) !important;
-  box-shadow: inset 0 -3px 0 #6366f1, 0 0 0 2px rgba(255, 255, 255, 0.5) !important;
+  background: rgba(59, 130, 246, 0.36) !important;
+  box-shadow: inset 0 -3px 0 #2563eb, 0 0 0 2px rgba(255, 255, 255, 0.5) !important;
 }
 
 #readerScreen .ocr-polygon-highlight polygon,
 #readerScreen .sentence-selected-overlay rect {
-  fill: rgba(129, 140, 248, 0.26) !important;
-  stroke: #818cf8 !important;
+  fill: rgba(59, 130, 246, 0.26) !important;
+  stroke: #3b82f6 !important;
 }
 
 #readerScreen .sentence-hover-overlay rect {
-  fill: rgba(167, 139, 250, 0.18) !important;
-  stroke: rgba(167, 139, 250, 0.72) !important;
+  fill: rgba(96, 165, 250, 0.18) !important;
+  stroke: rgba(96, 165, 250, 0.72) !important;
 }
 
 #readerScreen .saved-margin-note {
@@ -458,7 +458,7 @@ dialog.cloud-dialog .cloud-secondary {
   padding: 22px 24px 18px !important;
   margin: 0 !important;
   background:
-    radial-gradient(80% 100% at 0% 0%, rgba(129, 140, 248, 0.13), transparent 65%),
+    radial-gradient(80% 100% at 0% 0%, rgba(59, 130, 246, 0.13), transparent 65%),
     var(--obs-surface) !important;
   border-bottom: 1px solid var(--obs-border) !important;
 }
@@ -1056,7 +1056,7 @@ dialog.cloud-dialog .cloud-secondary {
 #quranScreen .quran-surah-banner,
 #quranScreen .quran-continue-card {
   background:
-    radial-gradient(85% 95% at 100% 0%, rgba(129, 140, 248, 0.22), transparent 60%),
+    radial-gradient(85% 95% at 100% 0%, rgba(59, 130, 246, 0.22), transparent 60%),
     linear-gradient(145deg, #171722 0%, #111116 100%) !important;
   border: 1px solid var(--obs-accent-border) !important;
   color: var(--obs-ink) !important;
@@ -1336,13 +1336,13 @@ dialog.cloud-dialog .cloud-secondary {
   margin: 0 !important;
   padding: 8px 11px !important;
   border-radius: 9px !important;
-  background: rgba(129, 140, 248, 0.08) !important;
-  border: 1px solid rgba(129, 140, 248, 0.16) !important;
+  background: rgba(59, 130, 246, 0.08) !important;
+  border: 1px solid rgba(59, 130, 246, 0.16) !important;
   font-family: Inter, system-ui, -apple-system, sans-serif !important;
   font-size: 12.5px !important;
   font-weight: 500 !important;
   line-height: 1.5 !important;
-  color: #c7d2fe !important;
+  color: #bfdbfe !important;
   display: -webkit-box !important;
   -webkit-line-clamp: 2 !important;
   -webkit-box-orient: vertical !important;
@@ -1417,4 +1417,155 @@ dialog.cloud-dialog .cloud-secondary {
     margin-inline-start: 0 !important;
     order: 0 !important;
   }
+}
+
+/* Obsidian Blue Primary Button Depth & Prod Transfer Guard */
+body[data-allow-transfer="0"] a[href*="study-transfer.html"] {
+  display: none !important;
+}
+
+.primary-button,
+dialog.cloud-dialog .cloud-primary {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%) !important;
+  border-color: rgba(96, 165, 250, 0.5) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+
+.primary-button:hover:not(:disabled),
+dialog.cloud-dialog .cloud-primary:hover {
+  background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%) !important;
+  border-color: rgba(147, 197, 253, 0.65) !important;
+  filter: none !important;
+}
+
+#readerScreen .count-badge,
+#quranScreen .count-badge {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+
+#readerScreen .play-button,
+#quranScreen .play-button {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.38) !important;
+}
+
+/* Minimal Vocabulary Card Polish (Dictionary Modal) */
+#dictionaryPanel .dictionary-list {
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)) !important;
+  gap: 12px !important;
+}
+
+#dictionaryPanel .dict-minimal-card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  padding: 16px 18px !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--obs-border) !important;
+  background: #141418 !important;
+}
+
+#dictionaryPanel .dict-minimal-card:hover {
+  background: #18181f !important;
+  border-color: rgba(59, 130, 246, 0.35) !important;
+}
+
+#dictionaryPanel .dict-minimal-card .dictionary-card-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+}
+
+#dictionaryPanel .dict-card-word,
+#dictionaryPanel .dict-card-word[dir="rtl"] {
+  display: inline-block !important;
+  width: auto !important;
+  max-width: calc(100% - 92px) !important;
+  text-align: start !important;
+  font-family: "Amiri", "Noto Naskh Arabic", serif !important;
+  font-size: 24px !important;
+  line-height: 1.25 !important;
+  font-weight: 700 !important;
+  color: var(--obs-ink) !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#dictionaryPanel .dict-minimal-card .dictionary-card-actions {
+  opacity: 0.65;
+  transition: opacity 140ms ease;
+}
+
+#dictionaryPanel .dict-minimal-card:hover .dictionary-card-actions {
+  opacity: 1;
+}
+
+#dictionaryPanel .dict-card-gloss,
+#dictionaryPanel .dict-card-gloss[dir="ltr"],
+#dictionaryPanel .dict-card-gloss[dir="rtl"] {
+  margin: 0 !important;
+  text-align: start !important;
+  font-family: Inter, Tajawal, system-ui, -apple-system, sans-serif !important;
+  font-size: 13.5px !important;
+  line-height: 1.5 !important;
+  color: #d4d4d8 !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+}
+
+#dictionaryPanel .dict-card-meta-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin-top: auto !important;
+  padding-top: 4px !important;
+}
+
+#dictionaryPanel .dict-card-tags {
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+}
+
+#dictionaryPanel .dict-tag {
+  display: inline-flex !important;
+  align-items: center !important;
+  height: 22px !important;
+  padding: 0 8px !important;
+  border-radius: 6px !important;
+  font-size: 11px !important;
+  font-weight: 560 !important;
+  line-height: 1 !important;
+}
+
+#dictionaryPanel .dict-tag-pos {
+  text-transform: capitalize !important;
+  background: rgba(59, 130, 246, 0.14) !important;
+  border: 1px solid rgba(59, 130, 246, 0.28) !important;
+  color: #93c5fd !important;
+}
+
+#dictionaryPanel .dict-tag-root {
+  font-family: "Amiri", "Noto Naskh Arabic", serif !important;
+  font-size: 13px !important;
+  background: var(--obs-bg) !important;
+  border: 1px solid var(--obs-border) !important;
+  color: var(--obs-muted) !important;
+}
+
+#dictionaryPanel .dict-card-page {
+  font-size: 11px !important;
+  font-weight: 540 !important;
+  color: var(--obs-faint) !important;
+  white-space: nowrap !important;
+  font-variant-numeric: tabular-nums !important;
 }
