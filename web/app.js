@@ -36,6 +36,8 @@ import {
   clearCloudOnlyBooksOnSignOut,
   deleteCloudBook,
   downloadCloudPdfForBook,
+  getSignedInUserIdSync,
+  isBookVisibleForCurrentAccount,
   scheduleCloudBookPatch,
   syncCloudLibrary,
   uploadBookToCloud,
@@ -1238,7 +1240,7 @@ async function renderLibrary() {
     const webLibrary = getRuntimeKind() === "web";
     document.querySelector("#personalLibraryTitle")?.classList.remove("is-hidden");
     if (webLibrary) void renderPreparedLibrary({lang:state.uiLang,books:allBooks,openBook:openSavedBook,toast:showToast,onLibraryChanged:renderLibrary}).catch(error=>console.warn("Prepared library:",error));
-    const books = allBooks.filter(book => !book.prepared || book.hasPdfBlob);
+    const books = allBooks.filter(book => (!book.prepared || book.hasPdfBlob) && isBookVisibleForCurrentAccount(book));
     const hasBooks = books.length > 0;
     if (els.libraryCount) {
       els.libraryCount.textContent = formatBookCount(books.length);
@@ -1660,7 +1662,11 @@ async function startSession({ fromLibrary = false, autoScanFirstPage = !fromLibr
         mediaFile: state.mediaFile,
         mediaName: state.expectedMediaName,
       });
-      if (saved && publicCloudActive()) void uploadBookToCloud(saved, state.pdfFile);
+      if (saved && publicCloudActive()) {
+        const uid = getSignedInUserIdSync();
+        if (uid) await updateBookProgress(saved.id, { cloudUserId: uid }).catch(() => {});
+        void uploadBookToCloud({ ...saved, cloudUserId: uid }, state.pdfFile);
+      }
       state.pendingRestoreMediaTime = Math.max(Number(saved?.lastMediaTime || 0), persistentTime);
       state.mediaRestorePending = state.pendingRestoreMediaTime > 0 && Boolean(state.mediaFile);
     }
@@ -15146,6 +15152,7 @@ function bootstrapMutalaahApp() {
       }
       syncPublicWebUi(); applyUserEntitlements(); updateGeminiOptionState();
       if (signedIn) {
+        void renderLibrary();
         void loadServerConfig();
         void testPageOcrProvider();
         void syncCloudLibrary({ onChanged: renderLibrary }).then((boot) => {
