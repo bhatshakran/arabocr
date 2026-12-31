@@ -7180,7 +7180,7 @@ function renderLookupEntry(entry, contextInfo = {}) {
   setDirectionalText(els.lookupMeaning, normalizedEntry.meaning);
   const tLangRaw = normalizedEntry.targetLanguage || state.translationLanguage;
   els.lookupTargetLanguage.textContent = dUi.transLangLabels?.[tLangRaw] || tLangRaw;
-  setDirectionalText(els.lookupTranslation, normalizedEntry.translation || dUi.translationUnavailable || "Translation unavailable in the current lookup mode.");
+  setDirectionalText(els.lookupTranslation, normalizedEntry.translation || dUi.translationUnavailable || (import.meta.env?.VITE_MUTALAAH_PUBLIC_WEB === "1" ? (typeof localStorage !== "undefined" && localStorage.getItem("mutalaah.cloud.auth.v1") ? "Translation is temporarily unavailable right now." : "Sign in to your account to view translations.") : "Translation unavailable in the current lookup mode."));
   els.lookupStarButton.classList.toggle("is-active", starred);
   els.lookupStarButton.setAttribute("aria-label", starred ? "Remove star" : "Star word");
 
@@ -12799,7 +12799,7 @@ const UI_STRINGS = {
     btnAddDict: "Add to Dictionary",
     btnSavedDict: "Saved in Dictionary",
     lemmaPrefix: "Lemma:",
-    translationUnavailable: "Translation unavailable in the current lookup mode.",
+    translationUnavailable: (import.meta.env?.VITE_MUTALAAH_PUBLIC_WEB === "1" ? (typeof localStorage !== "undefined" && localStorage.getItem("mutalaah.cloud.auth.v1") ? "Translation is temporarily unavailable right now." : "Sign in to your account to view translations.") : "Translation unavailable in the current lookup mode."),
     addPageEyebrow: "INSERT PAGE",
     addPageHeading: "Add New Page",
     addPageTitleLabel: "Page title (optional)",

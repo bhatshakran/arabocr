@@ -996,7 +996,7 @@ export function createFallbackEntry(word, targetLanguage = "English") {
       direction: arabic ? "rtl" : "ltr",
       lemma: clean,
       partOfSpeech: "unknown",
-      meaning: "Add a Cloud AI access key in Settings for contextual meaning and morphology.",
+      meaning: (import.meta.env?.VITE_MUTALAAH_PUBLIC_WEB === "1" ? (typeof localStorage !== "undefined" && localStorage.getItem("mutalaah.cloud.auth.v1") ? "Contextual meaning is temporarily unavailable. Check your connection and try again." : "Sign in to your account to view contextual meaning and morphology.") : "Add a Cloud AI access key in Settings for contextual meaning and morphology."),
       source: "Local fallback",
     },
     clean,
