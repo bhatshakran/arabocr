@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="/vendor/fonts/fonts.css" />
     <link rel="stylesheet" href="./styles.css?v=obsidian-v4" />
     <link rel="stylesheet" href="./home-dashboard.css?v=obsidian-v8" />
-    <link rel="stylesheet" href="./theme.css?v=obsidian-v8" />
+    <link rel="stylesheet" href="./theme.css?v=obsidian-v9" />
     <style id="reviewBookPageFilterStyles">
       .review-book-page-bar {
         display: flex; flex-direction: column; gap: 8px;
@@ -283,7 +283,7 @@
                   <span data-i18n="meanings">إظهار المعاني</span>
                   <kbd>M</kbd>
                 </button>
-                <button id="heatmapToggleButton" class="popover-menu-item" type="button">
+                <button id="heatmapToggleButton" class="popover-menu-item" type="button" hidden>
                   <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                   <span id="heatmapToggleLabel">خريطة الدراسة (Heatmap)</span>
                   <kbd>W</kbd>
@@ -362,7 +362,7 @@
             <button id="railMeaningsBtn" class="rail-btn" type="button" aria-label="Show saved meanings" title="إظهار المعاني / Meanings (M)">
               <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m17 15 2 2 4-4"/></svg>
             </button>
-            <button id="railHeatmapBtn" class="rail-btn" type="button" aria-label="Study Heatmap" title="خريطة الدراسة / Study Heatmap Page (W)">
+            <button id="railHeatmapBtn" class="rail-btn" type="button" aria-label="Study Heatmap" title="خريطة الدراسة / Study Heatmap Page (W)" hidden>
               <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
             </button>
             <button id="addBlankPageButton" class="rail-btn" type="button" aria-label="Insert blank page" title="إضافة صفحة فارغة / Insert blank page">

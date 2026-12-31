@@ -1015,6 +1015,10 @@ function applyUserEntitlements() {
   const allowModel = canChangeAiModel();
   const allowPro = canUseProFeatures();
   document.body.dataset.allowTransfer = allowModel ? "1" : "0";
+  const allowHeatmap = !isPublicWeb() && allowModel;
+  document.body.dataset.allowHeatmap = allowHeatmap ? "1" : "0";
+  if (els.heatmapToggleButton) els.heatmapToggleButton.hidden = !allowHeatmap;
+  if (els.railHeatmapBtn) els.railHeatmapBtn.hidden = !allowHeatmap;
   document.querySelectorAll('a[href*="study-transfer.html"]').forEach((el) => {
     el.hidden = !allowModel;
   });
@@ -4046,6 +4050,7 @@ function renderAllSavedAnnotations() {
 }
 
 function openDedicatedHeatmapPage() {
+  if (isPublicWeb() || !canChangeAiModel()) return;
   const params = new URLSearchParams();
   if (state.serverPdfHash) params.set("hash", state.serverPdfHash);
   else if (state.pdfFile?.name) params.set("book", state.pdfFile.name);

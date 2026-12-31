@@ -15,7 +15,7 @@ function injectStyles() {
     .logs-overlay {
       position: fixed; inset: 0; z-index: 9500;
       display: flex; flex-direction: column;
-      background: #0b0d12; color: #e5e7eb;
+      background: #09090b; color: #fafafa;
       font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
       direction: ltr; text-align: left;
     }
@@ -23,7 +23,7 @@ function injectStyles() {
     .logs-head {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
       gap: 10px; padding: 12px 18px; border-bottom: 1px solid rgba(255,255,255,.1);
-      background: #11141c;
+      background: #111114;
     }
     .logs-title { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: .95rem; }
     .logs-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; }
@@ -31,26 +31,26 @@ function injectStyles() {
     .logs-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .logs-tab {
       padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12);
-      background: #171b26; color: #9ca3af; font-size: .78rem; font-weight: 600; cursor: pointer;
+      background: #17171c; color: #9ca3af; font-size: .78rem; font-weight: 600; cursor: pointer;
     }
-    .logs-tab.is-active { background: #2563eb; border-color: #3b82f6; color: #fff; }
+    .logs-tab.is-active { background: #1b3461; border-color: rgba(96, 165, 250, 0.42); color: #e6f0ff; }
     .logs-controls {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
       padding: 10px 18px; border-bottom: 1px solid rgba(255,255,255,.08);
-      background: #0f1219;
+      background: #0e0e12;
     }
     .logs-input, .logs-select {
       height: 32px; padding: 0 10px; border-radius: 8px;
-      border: 1px solid rgba(255,255,255,.14); background: #161a24; color: #f3f4f6;
+      border: 1px solid rgba(255,255,255,.14); background: #09090b; color: #f3f4f6;
       font-size: .78rem; outline: none;
     }
     .logs-input { min-width: 220px; flex: 1 1 200px; }
     .logs-btn {
       height: 32px; padding: 0 11px; border-radius: 8px;
-      border: 1px solid rgba(255,255,255,.14); background: #171b26; color: #e5e7eb;
+      border: 1px solid rgba(255,255,255,.14); background: #17171c; color: #e5e7eb;
       font-size: .76rem; font-weight: 600; cursor: pointer;
     }
-    .logs-btn:hover { background: #1f2534; }
+    .logs-btn:hover { background: #22222a; }
     .logs-btn.is-on { border-color: #22c55e; color: #86efac; }
     .logs-btn.is-danger { border-color: rgba(248,113,113,.4); color: #fca5a5; }
     .logs-body {
@@ -66,7 +66,7 @@ function injectStyles() {
     .logs-foot {
       display: flex; align-items: center; justify-content: space-between;
       padding: 8px 18px; border-top: 1px solid rgba(255,255,255,.08);
-      background: #11141c; color: #9ca3af; font-size: .72rem;
+      background: #111114; color: #9ca3af; font-size: .72rem;
     }
   `;
   document.head.appendChild(s);

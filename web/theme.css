@@ -1840,3 +1840,64 @@ body.pdf-light-paper #readerScreen .pdf-page canvas.blank-page-canvas {
     grid-template-columns: 1fr !important;
   }
 }
+
+/* Obsidian OCR Status Pill, Highlights & Heatmap Visibility Guard */
+body[data-allow-heatmap="0"] #heatmapToggleButton,
+body[data-allow-heatmap="0"] #railHeatmapBtn,
+#heatmapToggleButton[hidden],
+#railHeatmapBtn[hidden] {
+  display: none !important;
+}
+
+#readerScreen .page-word-map-status {
+  background: rgba(17, 17, 20, 0.9) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #d4d4d8 !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42) !important;
+}
+
+#readerScreen .page-word-map-status[data-kind="ready"] {
+  background: rgba(24, 48, 91, 0.9) !important;
+  border-color: rgba(96, 165, 250, 0.36) !important;
+  color: #e6f0ff !important;
+}
+
+#readerScreen .page-word-map-status[data-kind="loading"] {
+  background: rgba(17, 17, 20, 0.92) !important;
+  border-color: rgba(96, 165, 250, 0.34) !important;
+  color: #93c5fd !important;
+}
+
+#readerScreen .page-word-map-status[data-kind="error"] {
+  background: rgba(127, 29, 29, 0.9) !important;
+  border-color: rgba(248, 113, 113, 0.4) !important;
+  color: #fecaca !important;
+}
+
+#readerScreen .ocr-highlight {
+  border-color: #5b8def !important;
+  background: rgba(59, 130, 246, 0.22) !important;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28), 0 6px 18px rgba(0, 0, 0, 0.35) !important;
+}
+
+#readerScreen .page-ocr-hint {
+  background: rgba(17, 17, 20, 0.9) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+
+#readerScreen .page-ocr-hint span {
+  background: #1b3461 !important;
+  color: #e6f0ff !important;
+}
+
+#readerScreen .saved-word-underline {
+  border-bottom-color: rgba(96, 165, 250, 0.78) !important;
+  background: rgba(59, 130, 246, 0.1) !important;
+}
+
+#readerScreen .saved-word-underline:hover,
+#readerScreen .saved-word-underline.is-linked-hover {
+  border-bottom-color: #93c5fd !important;
+  background: rgba(59, 130, 246, 0.24) !important;
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.3) !important;
+}
