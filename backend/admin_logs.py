@@ -73,14 +73,17 @@ def _tail_lines(path: Path, max_lines: int) -> list[str]:
     max_lines = max(1, min(max_lines, 5000))
     chunk_size = 8192
     data = b""
-    with path.open("rb") as fh:
-        fh.seek(0, 2)
-        pos = fh.tell()
-        while pos > 0 and data.count(b"\n") <= max_lines:
-            read_len = min(chunk_size, pos)
-            pos -= read_len
-            fh.seek(pos)
-            data = fh.read(read_len) + data
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, 2)
+            pos = fh.tell()
+            while pos > 0 and data.count(b"\n") <= max_lines:
+                read_len = min(chunk_size, pos)
+                pos -= read_len
+                fh.seek(pos)
+                data = fh.read(read_len) + data
+    except PermissionError:
+        return [f"[WARNING] Permission denied reading {path.name} (fix with: chmod 644 {path})"]
     lines = data.decode("utf-8", errors="replace").splitlines()
     return lines[-max_lines:]
 
@@ -189,12 +192,15 @@ def create_admin_logs_router(*, log_dir: Path, auth: Any) -> APIRouter:
                     if size < pos:
                         pos = 0
                     if size > pos:
-                        with path.open("rb") as fh:
-                            fh.seek(pos)
-                            chunk = fh.read(size - pos)
-                            pos = fh.tell()
-                        for ln in chunk.decode("utf-8", errors="replace").splitlines():
-                            yield f"data: {json.dumps({'line': ln}, ensure_ascii=False)}\n\n"
+                        try:
+                            with path.open("rb") as fh:
+                                fh.seek(pos)
+                                chunk = fh.read(size - pos)
+                                pos = fh.tell()
+                            for ln in chunk.decode("utf-8", errors="replace").splitlines():
+                                yield f"data: {json.dumps({'line': ln}, ensure_ascii=False)}\n\n"
+                        except PermissionError:
+                            pass
                 ticks += 1
                 if ticks % 30 == 0:
                     yield ": keepalive\n\n"

@@ -54,7 +54,9 @@ jobs:
             cd /opt/mutalaah/backend
             mkdir -p data/logs
             chmod 777 data/logs
+            chmod 644 data/logs/*.log 2>/dev/null || true
             docker compose up -d --build
+            docker exec mutalaah-caddy caddy reload --config /etc/caddy/Caddyfile || docker compose restart caddy
             for i in $(seq 1 15); do
               if docker exec mutalaah-app curl -fsS http://127.0.0.1:9000/api/health >/dev/null 2>&1; then
                 echo "Mutalaah backend healthy."
