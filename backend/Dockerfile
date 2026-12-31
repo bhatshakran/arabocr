@@ -35,7 +35,7 @@ RUN pip install --upgrade pip && pip install \
 
 COPY . /app
 
-RUN mkdir -p /data/pdfs /data/backups && \
+RUN mkdir -p /data/pdfs /data/backups /data/logs && \
     adduser --disabled-password --gecos "" mutalaah && \
     chown -R mutalaah:mutalaah /app /data
 

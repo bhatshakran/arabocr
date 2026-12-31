@@ -52,3 +52,5 @@ books_partial.csv
 cors.json
 web/public/library/packs/*.mutalaah
 !web/public/library/packs/arabic-practice-demo-*.mutalaah
+
+.env.build

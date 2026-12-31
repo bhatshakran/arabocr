@@ -12,6 +12,14 @@
         -Server
     }
 
+    log {
+        output file /var/log/caddy/caddy-access.log {
+            roll_size 10mb
+            roll_keep 5
+        }
+        format console
+    }
+
     reverse_proxy mutalaah:9000 {
         flush_interval -1
     }

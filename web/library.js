@@ -76,6 +76,13 @@ export async function listBooks() {
         lastScrollRatio: Number(row.lastScrollRatio || 0),
         lastMediaTime: Number(row.lastMediaTime || 0),
         lastOpenedAt: row.lastOpenedAt || "",
+        pdfHash: row.pdfHash || "",
+        cloudBookId: row.cloudBookId || "",
+        hasServerPdf: Boolean(row.hasServerPdf),
+        pdfUrl: row.pdfUrl || "",
+        cloudSynced: Boolean(row.cloudSynced),
+        cloudUserId: row.cloudUserId || "",
+        cloudOrigin: Boolean(row.cloudOrigin),
       }));
       rows.sort((a, b) => String(b.lastOpenedAt).localeCompare(String(a.lastOpenedAt)));
       resolve(rows);
@@ -403,4 +410,35 @@ export async function listPageBundlesForPage({ bookId = "", pdfName = "", pageNu
   } catch {
     return [];
   }
+}
+
+
+export async function upsertCloudBookRecord(serverBook, userId = "") {
+  if (!serverBook?.id) return null;
+  const existing = await getBook(serverBook.id);
+  const now = new Date().toISOString();
+  const record = {
+    ...(existing || {}),
+    id: existing?.id || serverBook.id,
+    cloudBookId: serverBook.id,
+    cloudUserId: userId || existing?.cloudUserId || "",
+    cloudSynced: true,
+    cloudOrigin: existing ? Boolean(existing.cloudOrigin) : true,
+    pdfHash: serverBook.pdfHash || existing?.pdfHash || "",
+    hasServerPdf: Boolean(serverBook.hasServerPdf || existing?.hasServerPdf),
+    pdfUrl: serverBook.pdfUrl || existing?.pdfUrl || "",
+    title: serverBook.title || existing?.title || String(serverBook.pdfName || "Document").replace(/\.pdf$/i, ""),
+    pdfName: serverBook.pdfName || existing?.pdfName || "document.pdf",
+    pdfSize: Number(existing?.pdfSize || 0),
+    pdfBlob: existing?.pdfBlob || null,
+    coverDataUrl: serverBook.coverDataUrl || existing?.coverDataUrl || "",
+    coverStyle: serverBook.coverStyle || existing?.coverStyle || "",
+    pageCount: Number(serverBook.pageCount || existing?.pageCount || 0),
+    lastPage: Math.max(Number(serverBook.lastPage || 1), Number(existing?.lastPage || 1)),
+    lastScrollRatio: Number(existing?.lastScrollRatio || 0),
+    lastMediaTime: Number(existing?.lastMediaTime || 0),
+    createdAt: existing?.createdAt || serverBook.createdAt || now,
+    lastOpenedAt: serverBook.updatedAt || existing?.lastOpenedAt || now,
+  };
+  return putRecordQuotaSafe(record);
 }

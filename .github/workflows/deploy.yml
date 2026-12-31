@@ -1,0 +1,119 @@
+name: Deploy Mutalaah
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: mutalaah-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check if backend changed
+        id: changes
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect backend diff
+        id: diff
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD~1 HEAD | grep -Eq '^(backend/|\.github/workflows/deploy\.yml)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy backend to DigitalOcean Droplet via SSH
+        if: steps.diff.outputs.run == 'true'
+        env:
+          SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
+          DROPLET_USER: ${{ secrets.DROPLET_USER || 'root' }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$DROPLET_HOST" ]; then
+            echo "Set DROPLET_SSH_KEY and DROPLET_HOST in GitHub Secrets first."
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$DROPLET_HOST" >> ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes "${DROPLET_USER}@${DROPLET_HOST}" <<'EOF'
+            set -e
+            cd /opt/mutalaah
+            git fetch origin master
+            git reset --hard origin/master
+            cd /opt/mutalaah/backend
+            mkdir -p data/logs
+            chmod 777 data/logs
+            docker compose up -d --build
+            for i in $(seq 1 15); do
+              if docker exec mutalaah-app curl -fsS http://127.0.0.1:9000/api/health >/dev/null 2>&1; then
+                echo "Mutalaah backend healthy."
+                exit 0
+              fi
+              sleep 2
+            done
+            docker logs --tail 40 mutalaah-app
+            exit 1
+          EOF
+
+  deploy-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect frontend diff
+        id: diff
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD~1 HEAD | grep -Eq '^(web/|site/|scripts/|package\.json|vite\.config\.js|\.github/workflows/deploy\.yml)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.diff.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install & build Cloudflare Pages bundle
+        if: steps.diff.outputs.run == 'true'
+        env:
+          VITE_MUTALAAH_PUBLIC_WEB: "1"
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$VITE_API_BASE_URL" ] || [ -z "$VITE_SUPABASE_URL" ]; then
+            echo "Skipping frontend deploy (set VITE_API_BASE_URL & VITE_SUPABASE_URL secrets to enable)."
+            exit 0
+          fi
+          npm ci
+          npm run site:build
+
+      - name: Deploy to Cloudflare Pages
+        if: steps.diff.outputs.run == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ ! -d site-dist ]; then
+            echo "Skipping Wrangler deploy (Cloudflare secrets not configured or site-dist not built)."
+            exit 0
+          fi
+          npx wrangler pages deploy site-dist --project-name=mutalaah --branch=master

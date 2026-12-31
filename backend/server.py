@@ -31,6 +31,7 @@ import fitz  # PyMuPDF
 import numpy as np
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request as FastAPIRequest, UploadFile
+from admin_logs import create_admin_logs_router, setup_file_logging
 from cloud_persistence import (
     LibraryStore,
     PdfBlobStorage,
@@ -395,6 +396,8 @@ page_ocr_service = PageOcrService(DATA_DIR / "ocr_cache.sqlite3")
 auth_verifier = SupabaseAuthVerifier()
 pdf_blob_storage = PdfBlobStorage(DATA_DIR / "pdfs")
 library_store = LibraryStore(DATA_DIR / "mutalaah_library.sqlite3", pdf_blob_storage)
+LOG_DIR = setup_file_logging(DATA_DIR / "logs")
+app.include_router(create_admin_logs_router(log_dir=LOG_DIR, auth=auth_verifier))
 PERSIST_UPLOADED_PDFS = os.environ.get("MUTALAAH_PERSIST_PDFS", "1").strip().lower() not in {"0", "false", "no"}
 
 _PUBLIC_API_PATHS = {"/api/health", "/api/config"}

@@ -32,6 +32,14 @@ import {
   deletePageBundle,
   listPageBundlesForPage,
 } from "./library.js";
+import {
+  clearCloudOnlyBooksOnSignOut,
+  deleteCloudBook,
+  downloadCloudPdfForBook,
+  scheduleCloudBookPatch,
+  syncCloudLibrary,
+  uploadBookToCloud,
+} from "./cloud-sync.js";
 import { parseSrt } from "./srt.js";
 import { applyPreparedCorrections, MAX_PACK_BYTES } from "./book-pack.js";
 import { renderPreparedLibrary } from "./book-catalogue.js";
@@ -204,6 +212,10 @@ const state = {
   themeMode: "light",
   darkMode: false,
   transcriptHovered: false,
+  userIsAdmin: !isPublicWeb(),
+  userPlan: isPublicWeb() ? "free" : "pro",
+  canChangeModel: !isPublicWeb(),
+  canUseProFeatures: !isPublicWeb(),
   boxMode: false,
   drawMode: false,
   drawInteractMode: true,
@@ -948,10 +960,146 @@ async function saveCurrentReadingProgress() {
   }
   try {
     await updateBookProgress(state.currentBookId, patch);
+    scheduleCloudBookPatch(state.currentBookId, patch);
   } catch {
     // IndexedDB may be unavailable in private browsing.
   }
 }
+
+
+function canUseProFeatures() {
+  return !isPublicWeb() || Boolean(state.canUseProFeatures || state.userIsAdmin || state.userPlan === "pro");
+}
+
+function canChangeAiModel() {
+  return !isPublicWeb() || Boolean(state.canChangeModel || state.userIsAdmin);
+}
+
+function showProLockedNotice() {
+  const msg = state.uiLang === "ar"
+    ? "هذه الميزة متاحة للخطة الاحترافية (Pro) أو المشرف فقط حالياً."
+    : state.uiLang === "ur"
+      ? "یہ فیچر فی الحال صرف Pro پلان یا ایڈمن کے لیے دستیاب ہے۔"
+      : "This feature is currently disabled for standard accounts (Pro / Admin only).";
+  showToast(msg, { kind: "warning", duration: 2800 });
+}
+
+function ensureEntitlementStyles() {
+  if (document.getElementById("mutalaahEntitlementCss")) return;
+  const style = document.createElement("style");
+  style.id = "mutalaahEntitlementCss";
+  style.textContent = `
+    .is-pro-locked { opacity: .45 !important; cursor: not-allowed !important; }
+    button.is-pro-locked::after {
+      content: "PRO";
+      margin-inline-start: 6px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: .62rem;
+      font-weight: 800;
+      letter-spacing: .04em;
+      background: rgba(148, 163, 184, .22);
+      color: inherit;
+      vertical-align: middle;
+    }
+    .setting-pro-locked { opacity: .55; }
+    .setting-pro-locked input { pointer-events: none; }
+  `;
+  document.head.appendChild(style);
+}
+
+function applyUserEntitlements() {
+  ensureEntitlementStyles();
+  const allowModel = canChangeAiModel();
+  const allowPro = canUseProFeatures();
+
+  const logsBtn = document.getElementById("openAdminLogsBtn");
+  if (logsBtn) {
+    logsBtn.hidden = !allowModel;
+    if (allowModel && !logsBtn.dataset.boundLogs) {
+      logsBtn.dataset.boundLogs = "1";
+      logsBtn.addEventListener("click", () => {
+        import("./admin-logs.js").then((m) => m.openAdminLogs()).catch((err) => showToast(err.message, { kind: "error" }));
+      });
+    }
+    if (allowModel && window.location.hash === "#logs" && !window.__mutalaahAutoOpenedLogs) {
+      window.__mutalaahAutoOpenedLogs = true;
+      import("./admin-logs.js").then((m) => m.openAdminLogs()).catch(() => {});
+    }
+  }
+
+  // 1. Lock / hide LLM model selector for non-admins
+  if (els.geminiModelInput) {
+    els.geminiModelInput.disabled = !allowModel;
+    const modelRow = els.geminiModelInput.closest("label, .setting-row, .settings-row, .setting-item");
+    if (modelRow) modelRow.hidden = !allowModel;
+  }
+
+  // 2. Disable Sentence, Box, Lasso, and Auto-preload next 5 pages for general users
+  const proBtns = [
+    document.querySelector("#sentenceModeButton"),
+    els.boxModeButton || document.querySelector("#boxModeButton"),
+    els.drawToolLasso || document.querySelector("#drawToolLasso"),
+  ].filter(Boolean);
+  for (const btn of proBtns) {
+    btn.disabled = !allowPro;
+    btn.setAttribute("aria-disabled", String(!allowPro));
+    btn.classList.toggle("is-pro-locked", !allowPro);
+  }
+
+  if (els.prefetchNext5Toggle) {
+    els.prefetchNext5Toggle.disabled = !allowPro;
+    const row = els.prefetchNext5Toggle.closest("label, .setting-row, .settings-row, .setting-item");
+    if (row) row.classList.toggle("setting-pro-locked", !allowPro);
+    if (!allowPro) {
+      els.prefetchNext5Toggle.checked = false;
+      state.autoPrefetchNextPages = false;
+      if (typeof stopNextPagesPrefetch === "function") {
+        try { stopNextPagesPrefetch({ clearAttempted: false }); } catch {}
+      }
+    }
+  }
+
+  // Force-exit any gated mode if user lost Pro/Admin entitlement
+  if (!allowPro) {
+    if (state.boxMode && typeof setBoxMode === "function") {
+      try { setBoxMode(false); } catch { state.boxMode = false; }
+    }
+    if (state.sentenceMode) {
+      state.sentenceMode = false;
+      document.querySelector("#sentenceModeButton")?.classList.remove("is-active");
+      document.querySelector("#sentenceModeButton")?.setAttribute("aria-pressed", "false");
+    }
+    if (state.drawTool === "lasso") {
+      state.drawTool = "highlight";
+    }
+  }
+}
+
+// Capture-phase guard so clicks & Q/B shortcuts cannot bypass Pro-gated controls
+document.addEventListener("click", (event) => {
+  if (canUseProFeatures()) return;
+  const locked = event.target?.closest?.("#sentenceModeButton, #boxModeButton, #drawToolLasso, #prefetchNext5Toggle");
+  if (!locked) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (locked.id === "prefetchNext5Toggle") locked.checked = false;
+  showProLockedNotice();
+}, true);
+
+window.addEventListener("keydown", (event) => {
+  if (canUseProFeatures()) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (els.readerScreen?.classList.contains("is-hidden")) return;
+  const tag = (event.target?.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable) return;
+  const key = String(event.key || "").toLowerCase();
+  if (key === "q" || key === "b") {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    showProLockedNotice();
+  }
+}, true);
 
 async function loadServerConfig() {
   if (isPublicWeb() && !publicCloudActive()) {
@@ -969,6 +1117,10 @@ async function loadServerConfig() {
       return;
     }
     const config = await response.json().catch(() => ({}));
+    state.userIsAdmin = config.isAdmin === true || !isPublicWeb();
+    state.userPlan = String(config.plan || (state.userIsAdmin ? "pro" : "free"));
+    state.canChangeModel = config.canChangeModel !== undefined ? Boolean(config.canChangeModel) : state.userIsAdmin;
+    state.canUseProFeatures = config.canUseProFeatures !== undefined ? Boolean(config.canUseProFeatures) : (state.userIsAdmin || state.userPlan === "pro");
     state.geminiConfigured = config.aiConfigured === true || config.geminiConfigured === true || config.openaiConfigured === true;
     state.geminiConfigLoaded = true;
     const configuredProviders = Array.isArray(config.configuredProviders) ? config.configuredProviders : [];
@@ -986,7 +1138,7 @@ async function loadServerConfig() {
       storedNorm && !state.geminiApiKey && configuredProviders.length > 0 && storedProv && !configuredProviders.includes(storedProv)
     );
     const serverDefaultChanged = Boolean(lastServerDefault && lastServerDefault !== serverDefault);
-    if (!storedNorm || storedProviderMissing || serverDefaultChanged) {
+    if (!canChangeAiModel() || !storedNorm || storedProviderMissing || serverDefaultChanged) {
       state.geminiModel = serverDefault;
       storageSet("captionReader.geminiModel", state.geminiModel);
     } else {
@@ -1003,6 +1155,7 @@ async function loadServerConfig() {
       }
       els.geminiModelInput.value = state.geminiModel;
     }
+    applyUserEntitlements();
     updateGeminiOptionState();
     if (state.geminiConfigured && !state.geminiApiKey && els.geminiStatus) {
       const provList = configuredProviders.length ? configuredProviders.join(", ") : (config.aiProvider || "ready");
@@ -1144,7 +1297,7 @@ async function renderLibrary() {
         if (!window.confirm(confirmText)) return;
         try {
           if (book.prepared) await removePreparedDownload(book.id);
-          else await deleteBook(book.id);
+          else { await deleteCloudBook(book); await deleteBook(book.id); }
           await renderLibrary();
         } catch (error) { showToast(publicServiceMessage(error.message), { kind: "error" }); }
       });
@@ -1225,8 +1378,18 @@ async function openSavedBook(bookId, { pageNumber, mediaTime } = {}) {
   if (openingSavedBook) return;
   openingSavedBook = true;
   try {
-    const record = await getBook(bookId);
-    if (!record || !record.pdfBlob) {
+    let record = await getBook(bookId);
+    if (!record) {
+      showToast("That book could not be loaded from storage.", { kind: "warning" });
+      await renderLibrary();
+      return;
+    }
+    if (!record.pdfBlob && record.pdfHash && publicCloudActive()) {
+      showToast(state.uiLang === "ar" ? "جارٍ تنزيل الكتاب من مكتبتك السحابية…" : "Downloading book from your cloud library…", { duration: 4000 });
+      const downloaded = await downloadCloudPdfForBook(record);
+      if (downloaded) record = { ...record, pdfBlob: downloaded };
+    }
+    if (!record.pdfBlob) {
       showToast("That book could not be loaded from local storage.", { kind: "warning" });
       await renderLibrary();
       return;
@@ -1497,6 +1660,7 @@ async function startSession({ fromLibrary = false, autoScanFirstPage = !fromLibr
         mediaFile: state.mediaFile,
         mediaName: state.expectedMediaName,
       });
+      if (saved && publicCloudActive()) void uploadBookToCloud(saved, state.pdfFile);
       state.pendingRestoreMediaTime = Math.max(Number(saved?.lastMediaTime || 0), persistentTime);
       state.mediaRestorePending = state.pendingRestoreMediaTime > 0 && Boolean(state.mediaFile);
     }
@@ -5315,7 +5479,7 @@ async function preloadSinglePageMeanings(pageNumber, { signal, generation } = {}
 }
 
 function scheduleNextPagesPrefetch(anchorPage = state.currentPage || 1, { immediate = false, delayMs = 450 } = {}) {
-  if (!state.autoPrefetchNextPages || state.preparedBook || !state.pdfBackend) return;
+  if (!canUseProFeatures() || !state.autoPrefetchNextPages || state.preparedBook || !state.pdfBackend) return;
   if (els.readerScreen?.classList.contains("is-hidden")) return;
 
   clearTimeout(state.nextPagesPrefetchTimer);
@@ -8166,6 +8330,7 @@ els.pauseOnLookupToggle.addEventListener("change", () => {
   storageSet("captionReader.pauseOnLookup", String(state.pauseOnLookup));
 });
 els.prefetchNext5Toggle?.addEventListener("change", () => {
+  if (!canUseProFeatures()) { els.prefetchNext5Toggle.checked = false; state.autoPrefetchNextPages = false; showProLockedNotice(); return; }
   state.autoPrefetchNextPages = Boolean(els.prefetchNext5Toggle.checked);
   storageSet("captionReader.autoPrefetchNextPages", String(state.autoPrefetchNextPages));
   if (state.autoPrefetchNextPages) {
@@ -8207,6 +8372,7 @@ els.arabicDialectSelect?.addEventListener("change", () => {
   showToast(state.uiLang === "ar" ? `تم ضبط لهجة الكتاب: ${label}` : `Book register set: ${label}`, { duration: 2400 });
 });
 els.geminiModelInput.addEventListener("change", () => {
+  if (!canChangeAiModel()) { els.geminiModelInput.value = state.geminiModel; return; }
   state.geminiModel = normalizeAiModel(els.geminiModelInput.value.trim() || DEFAULT_GEMINI_MODEL);
   els.geminiModelInput.value = state.geminiModel;
   storageSet("captionReader.geminiModel", state.geminiModel);
@@ -8368,6 +8534,7 @@ function cycleThemeMode() {
 }
 
 function setBoxMode(enabled) {
+  if (enabled && !canUseProFeatures()) { showProLockedNotice(); enabled = false; }
   state.boxMode = Boolean(enabled);
   if (state.boxMode && state.lookupMode) setLookupMode(false);
   if (state.boxMode && state.drawMode) setDrawMode(false);
@@ -13351,6 +13518,7 @@ function syncLookupTriggerUi() {
 }
 
 function setSentenceMode(enabled) {
+  if (enabled && !canUseProFeatures()) { showProLockedNotice(); enabled = false; }
   const next = Boolean(enabled && state.lookupAvailable);
   state.sentenceMode = next;
   if (next) {
@@ -14874,6 +15042,7 @@ function syncPublicWebUi() {
     state.extractionMode = ["page_ocr", "auto", "pdf_text", "tap_ocr"].includes(preferred) ? preferred : "page_ocr";
     els.extractionModeSelect.value = state.extractionMode;
   }
+  applyUserEntitlements();
 }
 
 function registerPwaServiceWorker() {
@@ -14966,9 +15135,29 @@ function bootstrapMutalaahApp() {
       state.geminiApiKey = "";
       state.geminiConfigured = false;
       state.pageOcrAvailable = false;
-      if (!signedIn) { state.ocrEngine = "none"; els.ocrEngineSelect.value = "none"; }
-      syncPublicWebUi(); updateGeminiOptionState();
-      if (signedIn) { void loadServerConfig(); void testPageOcrProvider(); }
+      if (!signedIn) {
+        state.userIsAdmin = false;
+        state.userPlan = "free";
+        state.canChangeModel = false;
+        state.canUseProFeatures = false;
+        state.ocrEngine = "none";
+        els.ocrEngineSelect.value = "none";
+        void clearCloudOnlyBooksOnSignOut().then(() => renderLibrary());
+      }
+      syncPublicWebUi(); applyUserEntitlements(); updateGeminiOptionState();
+      if (signedIn) {
+        void loadServerConfig();
+        void testPageOcrProvider();
+        void syncCloudLibrary({ onChanged: renderLibrary }).then((boot) => {
+          if (boot?.user) {
+            state.userIsAdmin = Boolean(boot.user.isAdmin);
+            state.userPlan = String(boot.user.plan || (state.userIsAdmin ? "pro" : "free"));
+            state.canChangeModel = Boolean(boot.user.canChangeModel ?? state.userIsAdmin);
+            state.canUseProFeatures = Boolean(boot.user.canUseProFeatures ?? (state.userIsAdmin || state.userPlan === "pro"));
+            applyUserEntitlements();
+          }
+        });
+      }
     }).catch(() => showToast("Account service is unavailable. Local reading still works.", {kind:"warning"}));
   }
   if (getRuntimeKind() === "tauri") {

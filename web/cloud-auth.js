@@ -197,14 +197,14 @@ async function accountClick(){
   if(!session){openLogin();return;}
   // Sign out only the cloud session; never wipe the local library.
   try { await client.auth.signOut({scope:'local'}); } catch { /* Clear local session UI below. */ }
-  try { sessionStorage.removeItem("mutalaah.cloud.auth.v1"); } catch {}
+  try { localStorage.removeItem("mutalaah.cloud.auth.v1"); sessionStorage.removeItem("mutalaah.cloud.auth.v1"); } catch {}
   notify(null);
 }
 export async function initializeCloudAuth(config,onChange){
   if(client){ callback=onChange; onChange(Boolean(session)); return; }
   if(!config?.url || !config?.key) throw new Error('Supabase URL and publishable key are required.');
   callback=onChange;
-  client=createClient(config.url,config.key,{auth:{persistSession:true,storage:window.sessionStorage,storageKey:"mutalaah.cloud.auth.v1",autoRefreshToken:true,detectSessionInUrl:false}});
+  client=createClient(config.url,config.key,{auth:{persistSession:true,storage:window.localStorage,storageKey:"mutalaah.cloud.auth.v1",autoRefreshToken:true,detectSessionInUrl:false}});
   statusEls=['cloudHomeAccount','cloudReaderAccount'].map(id=>document.getElementById(id)).filter(Boolean);
   for(const el of statusEls){el.hidden=false;el.addEventListener('click',accountClick);}
   client.auth.onAuthStateChange((_event,next)=>notify(next));
