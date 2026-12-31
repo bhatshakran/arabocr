@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#245341" />
+    <meta name="theme-color" content="#09090B" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -11,12 +11,13 @@
       name="description"
       content="A thoughtful reading space for Arabic PDFs, synchronized lessons, and personal vocabulary learning."
     />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23113B2E%27/%3E%3Ctext x=%2732%27 y=%2742%27 text-anchor=%27middle%27 fill=%27%23FBF0D2%27 font-family=%27serif%27 font-size=%2734%27 font-weight=%27700%27%3E%D9%85%3C/text%3E%3C/svg%3E" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%234F46E5%27/%3E%3Ctext x=%2732%27 y=%2742%27 text-anchor=%27middle%27 fill=%27%23FFFFFF%27 font-family=%27serif%27 font-size=%2734%27 font-weight=%27700%27%3E%D9%85%3C/text%3E%3C/svg%3E" />
     <title>Mutalaah | مطالعة — المكتبة والدروس الصوتية والمفردات</title>
     <link rel="stylesheet" href="/vendor/fonts/fonts.css" />
     <link rel="stylesheet" href="./styles.css?v=20261201-mobile-toolbar-v1" />
     <link rel="stylesheet" href="./home-dashboard.css" />
     <link rel="stylesheet" href="./theme.css" />
+    <link rel="stylesheet" href="./obsidian.css" />
     <style id="reviewBookPageFilterStyles">
       .review-book-page-bar {
         display: flex;
@@ -182,12 +183,18 @@
       <main id="setupScreen" class="setup-screen">
         <div class="dash-shell">
           <aside class="dash-sidebar" aria-label="Study workspace">
-            <div class="dash-brand"><span class="dash-mark" aria-hidden="true">م</span><div><h1 id="appTitle">مطالعة</h1><span id="appSubtitle">Your study workspace</span></div><button id="dashMobileMenu" class="dash-icon dash-mobile-menu" type="button" aria-label="More study tools" aria-expanded="false" aria-controls="dashMobileTools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
-            <div class="dash-nav-group"><p data-home-i18n="workspace">Workspace</p>
+            <div class="obs-nav-row">
+              <div class="dash-brand"><span class="dash-mark" aria-hidden="true">م</span><div><h1 id="appTitle">مطالعة</h1><span id="appSubtitle">Your study workspace</span></div><button id="dashMobileMenu" class="dash-icon dash-mobile-menu" type="button" aria-label="More study tools" aria-expanded="false" aria-controls="dashMobileTools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
+              <div class="dash-nav-group obs-primary-pills"><p data-home-i18n="workspace">Workspace</p>
 <button type="button" class="dash-nav"  data-home-view="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span data-home-i18n="overview">Overview</span></button>
 <button type="button" class="dash-nav"  data-home-view="personal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM8 4h4v16H8zM15 4l5-1 3 16-5 1z"/></svg><span data-home-i18n="personal">My library</span></button>
 <button type="button" class="dash-nav"  data-home-view="catalogue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M6 3h12M3 10h18v11H3zM9 14h6"/></svg><span data-home-i18n="catalogue">Book catalogue</span></button>
-            </div><div id="dashMobileTools" class="dash-mobile-tools"><div class="dash-nav-group"><p data-home-i18n="study">Study</p><button type="button" class="dash-nav"  data-home-view="dictionary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h14a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2zM4 17a2 2 0 0 1 2-2h14M8 8h7M8 11h5"/></svg><span data-home-i18n="dictionary">Dictionary</span></button>
+            </div>
+              <div class="dash-top-actions"><button type="button" class="dash-btn dash-secondary" id="cloudHomeAccount" hidden>Sign in</button><button type="button" class="dash-search-launch" id="dashSearchButton"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><span data-home-i18n="search">Search your study space</span><kbd>Ctrl K</kbd></button>
+              <select id="uiLangSelect" class="dash-language" aria-label="App language"><option value="ar">العربية</option><option value="en">English</option><option value="ur">اردو</option></select>
+              <button id="homeDarkModeButton" class="dash-icon" type="button" aria-label="Themes" title="Themes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg></button></div>
+            </div>
+            <div id="dashMobileTools" class="dash-mobile-tools"><div class="dash-nav-group"><p data-home-i18n="study">Study</p><button type="button" class="dash-nav"  data-home-view="dictionary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h14a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2zM4 17a2 2 0 0 1 2-2h14M8 8h7M8 11h5"/></svg><span data-home-i18n="dictionary">Dictionary</span></button>
 <button type="button" class="dash-nav"  data-home-view="notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l4 4v14H5zM15 3v5h5M8 12h9M8 16h7"/></svg><span data-home-i18n="notes">Fawaid</span></button>
 <button type="button" class="dash-nav"  data-home-view="bookmarks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span data-home-i18n="bookmarks">Bookmarks</span></button>
 <button type="button" class="dash-nav"  data-home-view="revision"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 1 1 0 6M4 4v5h5M12 8v4l3 2"/></svg><span data-home-i18n="revision">Revision</span></button>
@@ -199,10 +206,7 @@
           <div class="dash-main">
             <header class="dash-topbar">
               <div class="dash-breadcrumb"><span data-home-i18n="workspace">Workspace</span><span aria-hidden="true">/</span><strong id="dashCurrentView">Overview</strong></div>
-              <div class="dash-top-actions"><button type="button" class="dash-btn dash-secondary" id="cloudHomeAccount" hidden>Sign in</button><button type="button" class="dash-search-launch" id="dashSearchButton"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><span data-home-i18n="search">Search your study space</span><kbd>Ctrl K</kbd></button>
-              <select id="uiLangSelect" class="dash-language" aria-label="App language"><option value="ar">العربية</option><option value="en">English</option><option value="ur">اردو</option></select>
-              <button id="homeDarkModeButton" class="dash-icon" type="button" aria-label="Themes" title="Themes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg></button></div>
-            </header>
+              </header>
             <div class="dash-content">
               <div id="publicWebNotice" class="public-web-notice" hidden></div>
               <div id="setupMessage" class="setup-message is-hidden" role="status" aria-live="polite"></div>

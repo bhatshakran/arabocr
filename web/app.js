@@ -8463,6 +8463,13 @@ function closeAllSideDrawers(except = null, { keepTranscript = false } = {}) {
 
 const APP_THEMES = [
   {
+    id: "obsidian",
+    isDark: true,
+    swatches: ["#09090B", "#18181E", "#818CF8"],
+    names: { ar: "أوبسيديان", en: "Obsidian", ur: "اوبسیڈین" },
+    desc: { ar: "داكن فاحم وحديث بلمسات نيليّة", en: "Pure noir studio & indigo", ur: "گہرا سیاہ اور نیلا" },
+  },
+  {
     id: "light",
     isDark: false,
     swatches: ["#F6F4EF", "#263B39", "#E4C17A"],
@@ -8516,7 +8523,8 @@ function setThemeMode(mode, { announce = false } = {}) {
   state.themeMode = valid;
   state.darkMode = def.isDark;
   document.body.dataset.theme = valid;
-  document.body.classList.toggle("dark-mode", valid === "dark");
+  document.body.classList.toggle("obsidian-mode", valid === "obsidian");
+  document.body.classList.toggle("dark-mode", valid === "dark" || valid === "obsidian");
   document.body.classList.toggle("dim-mode", valid === "dim");
   document.body.classList.toggle("navy-mode", valid === "navy");
   storageSet("captionReader.themeMode", valid);
@@ -15061,10 +15069,12 @@ function registerPwaServiceWorker() {
 function bootstrapMutalaahApp() {
   // 1. Restore UI language & theme tokens first (after ALL consts are initialized)
   state.uiLang = storageGet("captionReader.uiLang", "ar");
-  const savedTheme = storageGet(
-    "captionReader.themeMode",
-    storageGet("captionReader.darkMode", "false") === "true" ? "dim" : "light",
-  );
+  let savedTheme = storageGet("captionReader.themeMode", "obsidian");
+  if (!storageGet("mutalaah.themeMigrated.obsidianV1", "")) {
+    savedTheme = "obsidian";
+    storageSet("mutalaah.themeMigrated.obsidianV1", "1");
+    storageSet("captionReader.themeMode", "obsidian");
+  }
   setThemeMode(savedTheme);
 
   // 2. Restore playback & subtitle preferences
