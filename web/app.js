@@ -4093,8 +4093,10 @@ const TASHKIL_MARKS_SET = new Set(["\u064B", "\u064C", "\u064D", "\u064E", "\u06
 const TASHKIL_SUN_LETTERS = new Set(["ت", "ث", "د", "ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط", "ظ", "ل", "ن"]);
 
 function getTashkilThemeInkColor() {
-  const theme = state.themeMode || document.body.dataset.theme || "light";
+  if (document.body.classList.contains("pdf-light-paper")) return "#0d0d0d";
+  const theme = state.themeMode || document.body.dataset.theme || "obsidian";
   switch (theme) {
+    case "obsidian":
     case "dark":
       return "#f2f5f2";
     case "dim":
@@ -15330,5 +15332,37 @@ function initObsidianLanguageDropdown() {
 }
 
 initObsidianModalDismiss();
+
+function initObsidianPdfPaperToggle() {
+  const btn = document.getElementById("pdfDarkPaperToggle");
+  const label = document.getElementById("pdfDarkPaperLabel");
+  if (!btn || btn.dataset.obsBound) return;
+  btn.dataset.obsBound = "1";
+
+  const labels = { ar: "صفحة PDF داكنة", ur: "ڈارک PDF صفحہ", en: "Dark PDF paper" };
+  let darkPaper = storageGet("mutalaah.pdfDarkPaper", "true") !== "false";
+
+  const apply = () => {
+    document.body.classList.toggle("pdf-light-paper", !darkPaper);
+    btn.classList.toggle("is-active", darkPaper);
+    btn.setAttribute("aria-pressed", String(darkPaper));
+    if (label) {
+      const lang = document.documentElement.lang || state.uiLang || "en";
+      label.textContent = labels[lang] || labels.en;
+    }
+    if (typeof refreshTashkilThemeColor === "function") refreshTashkilThemeColor();
+  };
+
+  btn.addEventListener("click", () => {
+    darkPaper = !darkPaper;
+    storageSet("mutalaah.pdfDarkPaper", String(darkPaper));
+    apply();
+  });
+
+  window.addEventListener("mutalaah:langchange", apply);
+  apply();
+}
+
 initObsidianLanguageDropdown();
+initObsidianPdfPaperToggle();
 applyUserEntitlements();

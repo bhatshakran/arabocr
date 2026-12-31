@@ -1366,3 +1366,200 @@ body[data-allow-transfer="0"] a[href*="study-transfer.html"] {
 #setupScreen #openAdminLogsBtn[hidden] {
   display: none !important;
 }
+
+/* Obsidian Mobile Responsive Polish (Home Workspace) */
+@media (hover: none) and (pointer: coarse) {
+  #setupScreen .book-tile-cover-btn,
+  #setupScreen .book-tile-delete {
+    opacity: 0.9 !important;
+  }
+}
+
+@media (max-width: 768px) {
+  #setupScreen .obs-nav-row {
+    padding: 8px 12px !important;
+    gap: 8px !important;
+    min-height: 54px !important;
+  }
+  #setupScreen .dash-mark {
+    width: 32px !important;
+    height: 32px !important;
+    flex: 0 0 32px !important;
+    font-size: 19px !important;
+    border-radius: 9px !important;
+  }
+  #setupScreen .dash-brand h1 {
+    font-size: 16px !important;
+  }
+  #setupScreen .dash-top-actions {
+    gap: 6px !important;
+  }
+  #setupScreen .obs-logs-pill {
+    padding: 0 9px !important;
+  }
+  #setupScreen .obs-logs-pill span {
+    display: none !important;
+  }
+  #setupScreen #cloudHomeAccount,
+  #setupScreen .obs-lang-trigger,
+  #setupScreen .dash-search-launch {
+    height: 34px !important;
+    padding: 0 9px !important;
+    font-size: 12px !important;
+  }
+  #setupScreen .obs-primary-pills {
+    padding: 3px !important;
+    gap: 2px !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+  }
+  #setupScreen .obs-primary-pills::-webkit-scrollbar {
+    display: none !important;
+  }
+  #setupScreen .obs-primary-pills .dash-nav {
+    height: 32px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+    gap: 5px !important;
+  }
+  #setupScreen #dashMobileTools {
+    width: calc(100vw - 20px) !important;
+    max-height: 70dvh !important;
+    overflow-y: auto !important;
+  }
+  #setupScreen .dash-content {
+    padding: 20px 14px 48px !important;
+  }
+  #setupScreen .dash-heading {
+    margin-bottom: 20px !important;
+    gap: 14px !important;
+  }
+  #setupScreen .dash-heading h2 {
+    font-size: 26px !important;
+    margin: 6px 0 6px !important;
+  }
+  #setupScreen .dash-heading p {
+    font-size: 13.5px !important;
+  }
+  #setupScreen .dash-actions {
+    width: 100% !important;
+    gap: 7px !important;
+  }
+  #setupScreen .dash-actions .dash-btn {
+    flex: 1 1 auto !important;
+    height: 38px !important;
+    padding: 0 12px !important;
+    font-size: 12px !important;
+  }
+  #setupScreen .dash-resume,
+  #setupScreen .dash-review {
+    padding: 18px 16px !important;
+    border-radius: 16px !important;
+  }
+  #setupScreen .dash-resume-content {
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 14px !important;
+    margin-top: 14px !important;
+  }
+  #setupScreen .dash-resume-cover {
+    flex: 0 0 80px !important;
+    width: 80px !important;
+    height: 112px !important;
+    transform: none !important;
+    border-radius: 8px !important;
+  }
+  #setupScreen .dash-resume-info h3 {
+    font-size: 18px !important;
+  }
+  #setupScreen .dash-resume-info p,
+  #setupScreen .dash-review p {
+    font-size: 12.5px !important;
+    margin-bottom: 12px !important;
+  }
+  #setupScreen .dash-review-num {
+    font-size: 40px !important;
+    margin: 10px 0 4px !important;
+  }
+  #setupScreen .dash-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    margin-top: 12px !important;
+  }
+  #setupScreen .dash-metric {
+    padding: 14px 12px !important;
+    border-radius: 14px !important;
+    gap: 10px !important;
+  }
+  #setupScreen .dash-metric > svg:first-child {
+    width: 34px !important;
+    height: 34px !important;
+    padding: 8px !important;
+    border-radius: 10px !important;
+  }
+  #setupScreen .dash-metric > svg:last-child {
+    display: none !important;
+  }
+  #setupScreen .dash-metric strong {
+    font-size: 22px !important;
+  }
+  #setupScreen .dash-section {
+    margin-top: 28px !important;
+  }
+  #setupScreen .dash-library-tools,
+  #setupScreen .prepared-library-tools {
+    width: 100% !important;
+  }
+  #setupScreen .dash-filter {
+    flex: 1 1 100% !important;
+  }
+  #setupScreen .dash-filter input {
+    width: 100% !important;
+  }
+  #setupScreen .bookshelf-grid,
+  #setupScreen .prepared-library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  #setupScreen .book-tile,
+  #setupScreen .prepared-book-card {
+    padding: 9px !important;
+    border-radius: 14px !important;
+  }
+  #setupScreen .book-tile-body,
+  #setupScreen .prepared-book-body {
+    padding: 10px 2px 2px !important;
+  }
+  #setupScreen .book-tile-title,
+  #setupScreen .prepared-book-name {
+    font-size: 13px !important;
+  }
+  #setupScreen .prepared-book-action {
+    height: 34px !important;
+    font-size: 12px !important;
+  }
+  #setupScreen .dash-result {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+  }
+  #setupScreen .dash-footer {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 4px !important;
+    margin-top: 32px !important;
+  }
+}
+
+@media (max-width: 430px) {
+  #setupScreen .obs-primary-pills .dash-nav svg:not(.obs-caret) {
+    display: none !important;
+  }
+  #setupScreen .obs-primary-pills .dash-nav {
+    padding: 0 7px !important;
+    font-size: 11.5px !important;
+  }
+  #setupScreen .obs-lang-trigger .obs-lang-globe {
+    display: none !important;
+  }
+}
