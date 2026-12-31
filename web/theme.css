@@ -1,69 +1,1420 @@
-/* Shared Mutalaah design system. Loaded last so old reader theme rules cannot win. */
-:root,body[data-theme="light"] {
-  --workspace:#f8f9f6;--nav:#f0f2ed;--ink:#202b26;--muted:#67746c;--surface:#fff;--surface-soft:#f2f5ef;--line:#dfe5de;--accent:#245341;--accent-deep:#193e30;--accent-soft:#e0ebe2;--on-accent:#fff;--reader-gutter:#e5e9e3;--shadow:0 8px 28px #20362b1c;
+/* ==========================================================================
+   Mutalaah — Single Obsidian Master Theme
+   Covers Reader, Word Lookup, Centered Modals, Review, Quran & Cloud Auth
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+  --obs-bg: #09090b;
+  --obs-bg-2: #0e0e12;
+  --obs-surface: #111114;
+  --obs-surface-2: #17171c;
+  --obs-surface-3: #22222a;
+  --obs-ink: #fafafa;
+  --obs-muted: #a1a1aa;
+  --obs-faint: #71717a;
+  --obs-border: rgba(255, 255, 255, 0.085);
+  --obs-border-strong: rgba(255, 255, 255, 0.16);
+  --obs-accent: #818cf8;
+  --obs-accent-2: #a78bfa;
+  --obs-accent-soft: rgba(129, 140, 248, 0.14);
+  --obs-accent-border: rgba(129, 140, 248, 0.34);
+  --obs-cta-bg: #fafafa;
+  --obs-cta-ink: #09090b;
+  --obs-glass: rgba(9, 9, 11, 0.84);
+  --obs-shadow: 0 32px 96px rgba(0, 0, 0, 0.78);
+
+  --ink: var(--obs-ink);
+  --muted: var(--obs-muted);
+  --surface: var(--obs-surface);
+  --surface-soft: var(--obs-surface-2);
+  --line: var(--obs-border);
+  --accent: var(--obs-accent);
+  --accent-deep: #a5b4fc;
+  --accent-soft: var(--obs-accent-soft);
+  --success: #4ade80;
+  --success-soft: rgba(34, 197, 94, 0.14);
+  --danger: #f87171;
+  --shadow: var(--obs-shadow);
 }
-body[data-theme="emerald"] {--workspace:#f0f5ef;--nav:#e5eee6;--surface:#fcfdfa;--surface-soft:#eaf1e9;--line:#d7e3d7;--ink:#20342b;--muted:#526960;--accent:#245341;--accent-deep:#193e30;--accent-soft:#dceadf;--on-accent:#fff;--reader-gutter:#dbe7de;}
-body[data-theme="sepia"] {--workspace:#f5efe3;--nav:#eee6d6;--surface:#fcf8ee;--surface-soft:#f1eadd;--line:#ded3bd;--ink:#342e25;--muted:#766c59;--accent:#365744;--accent-deep:#254332;--accent-soft:#e6e4d5;--on-accent:#fff;--reader-gutter:#e8dfce;}
-body.dark-mode,body.dim-mode,body.navy-mode {--workspace:#151b19;--nav:#19211d;--surface:#1d2521;--surface-soft:#26322a;--line:#344139;--ink:#e3ebe4;--muted:#a9b8ad;--accent:#b9d5bf;--accent-deep:#d1e6d6;--accent-soft:#2b4034;--on-accent:#172b20;--reader-gutter:#111713;--shadow:0 8px 28px #0005;color-scheme:dark;}
-body.dim-mode{--workspace:#232723;--surface:#292f2a;--nav:#202521;--reader-gutter:#1c211d;}
-body.navy-mode{--workspace:#131d28;--surface:#1c2834;--nav:#16222e;--surface-soft:#24333d;--line:#324451;--accent:#b9d5bf;--accent-soft:#2b4149;--reader-gutter:#101923;}
-body {background:var(--workspace)!important;color:var(--ink);font-family:Inter,Tajawal,"Noto Naskh Arabic",system-ui,sans-serif;}
-html[lang="ar"] body{font-family:Inter,Tajawal,"Noto Naskh Arabic",system-ui,sans-serif;}
-html[lang="ur"] body{font-family:Inter,"Noto Nastaliq Urdu",Tajawal,"Noto Naskh Arabic",system-ui,sans-serif;}
-#setupScreen{--dash-bg:var(--workspace);--dash-paper:var(--surface);--dash-nav:var(--nav);--dash-ink:var(--ink);--dash-muted:var(--muted);--dash-border:var(--line);--dash-accent:var(--accent);--dash-accent-text:var(--on-accent);--dash-active:var(--accent-soft);--dash-soft:var(--surface-soft);}
-/* Reader chrome follows the workspace; never recolor the PDF or the ink on it. */
-html body:is([data-theme],:not([data-theme])) #readerScreen,html body:is([data-theme],:not([data-theme])) #pdfScroll{background:var(--reader-gutter)!important;}
-html body:is([data-theme],:not([data-theme])) .reader-toolbar,html body:is([data-theme],:not([data-theme])) .draw-toolbar,html body:is([data-theme],:not([data-theme])) .outer-margin-rail,html body:is([data-theme],:not([data-theme])) .playback-dock,html body:is([data-theme],:not([data-theme])) .caption-overlay,html body:is([data-theme],:not([data-theme])) .toolbar-popover,html body:is([data-theme],:not([data-theme])) .color-wheel-popover,html body:is([data-theme],:not([data-theme])) .transcript-floating-panel,html body:is([data-theme],:not([data-theme])) .quran-player-dock,html body:is([data-theme],:not([data-theme])) .quran-topbar {
-  background:var(--surface)!important;color:var(--ink)!important;border:1px solid var(--line)!important;box-shadow:var(--shadow)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border-radius:10px!important;
+
+[hidden],
+.is-hidden {
+  display: none !important;
 }
-html body:is([data-theme],:not([data-theme])) #readerScreen.draw-docked #drawToolbar{border-radius:8px!important;box-shadow:none!important;}
-html body:is([data-theme],:not([data-theme])) .reader-toolbar .document-name-text,html body:is([data-theme],:not([data-theme])) .reader-toolbar .document-title strong,html body:is([data-theme],:not([data-theme])) .rail-zoom-value,html body:is([data-theme],:not([data-theme])) .popover-zoom-val,html body:is([data-theme],:not([data-theme])) .tashkeel-label,html body:is([data-theme],:not([data-theme])) .draw-toolbar-grip,html body:is([data-theme],:not([data-theme])) .draw-toolbar .icon-button,html body:is([data-theme],:not([data-theme])) .dock-footer,html body:is([data-theme],:not([data-theme])) .timeline-row,html body:is([data-theme],:not([data-theme])) .caption-text,html body:is([data-theme],:not([data-theme])) .transcript-floating-panel .transcript-span{color:var(--ink)!important;}
-html body:is([data-theme],:not([data-theme])) .reader-toolbar .document-title span,html body:is([data-theme],:not([data-theme])) .dock-footer small,html body:is([data-theme],:not([data-theme])) .media-name,html body:is([data-theme],:not([data-theme])) .transcript-float-search,html body:is([data-theme],:not([data-theme])) .transcript-float-meta{color:var(--muted)!important;}
-html body:is([data-theme],:not([data-theme])) .reader-toolbar .icon-button,html body:is([data-theme],:not([data-theme])) .rail-btn,html body:is([data-theme],:not([data-theme])) .draw-tool-btn,html body:is([data-theme],:not([data-theme])) .round-control,html body:is([data-theme],:not([data-theme])) .page-pill-btn,html body:is([data-theme],:not([data-theme])) .toolbar-pill-btn,html body:is([data-theme],:not([data-theme])) .popover-menu-item,html body:is([data-theme],:not([data-theme])) .popover-tile-btn,html body:is([data-theme],:not([data-theme])) .popover-zoom-btn,html body:is([data-theme],:not([data-theme])) .draw-select,html body:is([data-theme],:not([data-theme])) .tashkeel-btn,html body:is([data-theme],:not([data-theme])) .draw-size-btn,html body:is([data-theme],:not([data-theme])) .speed-select,html body:is([data-theme],:not([data-theme])) .playback-dock select,html body:is([data-theme],:not([data-theme])) .draw-toolbar button:not(.draw-color-swatch):not(.color-ball-trigger),html body:is([data-theme],:not([data-theme])) .quran-act-btn,html body:is([data-theme],:not([data-theme])) .quran-seg-btn,html body:is([data-theme],:not([data-theme])) .quran-pill-btn {
-  color:var(--ink)!important;background:var(--surface-soft)!important;border-color:var(--line)!important;border-radius:6px!important;box-shadow:none!important;font-family:inherit;
+
+html,
+body,
+#app {
+  background: var(--obs-bg) !important;
+  color: var(--obs-ink) !important;
+  font-family: Inter, Tajawal, "Noto Naskh Arabic", system-ui, -apple-system, sans-serif;
 }
-html body:is([data-theme],:not([data-theme])) .reader-toolbar .icon-button:hover,html body:is([data-theme],:not([data-theme])) .rail-btn:hover,html body:is([data-theme],:not([data-theme])) .draw-tool-btn:hover,html body:is([data-theme],:not([data-theme])) .round-control:hover,html body:is([data-theme],:not([data-theme])) .popover-menu-item:hover,html body:is([data-theme],:not([data-theme])) .popover-tile-btn:hover,html body:is([data-theme],:not([data-theme])) .toolbar-pill-btn:hover,html body:is([data-theme],:not([data-theme])) .page-pill-btn:hover,html body:is([data-theme],:not([data-theme])) .tashkeel-btn:hover,html body:is([data-theme],:not([data-theme])) .icon-button:hover{background:var(--accent-soft)!important;color:var(--accent-deep)!important;}
-html body:is([data-theme],:not([data-theme])) .toolbar-pill-btn.is-active,html body:is([data-theme],:not([data-theme])) .toolbar-pill-btn[aria-pressed="true"],html body:is([data-theme],:not([data-theme])) .page-pill-btn.is-active,html body:is([data-theme],:not([data-theme])) .rail-btn.is-active,html body:is([data-theme],:not([data-theme])) .rail-btn[aria-pressed="true"],html body:is([data-theme],:not([data-theme])) .draw-toolbar .draw-tool-btn.is-active,html body:is([data-theme],:not([data-theme])) .draw-toolbar button[aria-pressed="true"],html body:is([data-theme],:not([data-theme])) .popover-menu-item.is-active,html body:is([data-theme],:not([data-theme])) .popover-menu-item[aria-pressed="true"],html body:is([data-theme],:not([data-theme])) .quran-act-btn.is-active,html body:is([data-theme],:not([data-theme])) .quran-seg-btn.is-active,html body:is([data-theme],:not([data-theme])) .quran-pill-btn.is-active{background:var(--accent-soft)!important;color:var(--accent-deep)!important;border-color:var(--accent)!important;}
-html body:is([data-theme],:not([data-theme])) .play-button,html body:is([data-theme],:not([data-theme])) .primary-button,html body:is([data-theme],:not([data-theme])) .compact-primary,html body:is([data-theme],:not([data-theme])) .prepared-book-action,html body:is([data-theme],:not([data-theme])) .quran-play-btn,html body:is([data-theme],:not([data-theme])) .cloud-primary{background:var(--accent)!important;color:var(--on-accent)!important;border:1px solid var(--accent)!important;box-shadow:none!important;}
-html body:is([data-theme],:not([data-theme])) .primary-button,html body:is([data-theme],:not([data-theme])) .compact-primary,html body:is([data-theme],:not([data-theme])) .prepared-book-action{border-radius:7px!important;font-weight:620!important;}
-html body:is([data-theme],:not([data-theme])) .play-button{border-radius:50%!important;}
-html body:is([data-theme],:not([data-theme])) .primary-button:disabled,html body:is([data-theme],:not([data-theme])) .compact-primary:disabled,html body:is([data-theme],:not([data-theme])) .cloud-primary:disabled{background:var(--surface-soft)!important;color:var(--muted)!important;border-color:var(--line)!important;opacity:.65;}
-html body:is([data-theme],:not([data-theme])) .secondary-button,html body:is([data-theme],:not([data-theme])) .mini-button,html body:is([data-theme],:not([data-theme])) .review-grade,html body:is([data-theme],:not([data-theme])) .sound-button,html body:is([data-theme],:not([data-theme])) .star-button,html body:is([data-theme],:not([data-theme])) .card-icon-button,html body:is([data-theme],:not([data-theme])) .quran-topbar button,html body:is([data-theme],:not([data-theme])) .cloud-secondary{background:var(--surface-soft)!important;color:var(--ink)!important;border-color:var(--line)!important;border-radius:7px!important;box-shadow:none!important;}
-html body:is([data-theme],:not([data-theme])) .sound-button,html body:is([data-theme],:not([data-theme])) .star-button.is-active{color:var(--accent-deep)!important;background:var(--accent-soft)!important;}
-html body:is([data-theme],:not([data-theme])) .review-again,html body:is([data-theme],:not([data-theme])) .mini-danger-button,html body:is([data-theme],:not([data-theme])) .danger-icon{color:var(--danger)!important;}
-html body:is([data-theme],:not([data-theme])) .review-good{color:var(--success)!important;background:var(--success-soft)!important;}
-html body:is([data-theme],:not([data-theme])) .review-easy{color:var(--accent-deep)!important;background:var(--accent-soft)!important;}
-html body:is([data-theme],:not([data-theme])) .seek-input,html body:is([data-theme],:not([data-theme])) input[type="range"],html body:is([data-theme],:not([data-theme])) input[type="checkbox"]{accent-color:var(--accent)!important;}
-html body:is([data-theme],:not([data-theme])) .draw-divider,html body:is([data-theme],:not([data-theme])) .rail-divider,html body:is([data-theme],:not([data-theme])) .popover-divider{background:var(--line)!important;}
-html body:is([data-theme],:not([data-theme])) .draw-color-swatch.is-active{box-shadow:0 0 0 2px var(--accent)!important;border-color:var(--surface)!important;}
-/* All study panels, dialogs and inputs use the same neutral surfaces, spacing and borders. */
-html body:is([data-theme],:not([data-theme])) .lookup-panel,html body:is([data-theme],:not([data-theme])) .dictionary-panel,html body:is([data-theme],:not([data-theme])) .settings-panel,html body:is([data-theme],:not([data-theme])) .outline-sidebar,html body:is([data-theme],:not([data-theme])) .quran-settings-drawer,html body:is([data-theme],:not([data-theme])) .quran-notes-panel,html body:is([data-theme],:not([data-theme])) .jump-popover,html body:is([data-theme],:not([data-theme])) .theme-picker-modal,html body:is([data-theme],:not([data-theme])) .notebook-modal{background:var(--surface)!important;color:var(--ink)!important;border:1px solid var(--line)!important;border-radius:12px!important;box-shadow:var(--shadow)!important;}
-html body:is([data-theme],:not([data-theme])) .modal-backdrop{background:#14251b80!important;backdrop-filter:blur(3px)!important;}
-html body:is([data-theme],:not([data-theme])) .dictionary-card,html body:is([data-theme],:not([data-theme])) .fawaid-card,html body:is([data-theme],:not([data-theme])) .bookmark-card,html body:is([data-theme],:not([data-theme])) .definition-block,html body:is([data-theme],:not([data-theme])) .recognition-block,html body:is([data-theme],:not([data-theme])) .translation-block,html body:is([data-theme],:not([data-theme])) .review-answer>div,html body:is([data-theme],:not([data-theme])) .sentence-kw-chip,html body:is([data-theme],:not([data-theme])) .theme-card,html body:is([data-theme],:not([data-theme])) .template-card,html body:is([data-theme],:not([data-theme])) .context-block,html body:is([data-theme],:not([data-theme])) .compact-forms>div,html body:is([data-theme],:not([data-theme])) .arabic-morphology-grid>div,html body:is([data-theme],:not([data-theme])) .quran-surah-card,html body:is([data-theme],:not([data-theme])) .quran-note-card,html body:is([data-theme],:not([data-theme])) .transcript-item{background:var(--surface-soft)!important;color:var(--ink)!important;border-color:var(--line)!important;border-radius:8px!important;box-shadow:none!important;}
-html body:is([data-theme],:not([data-theme])) .dictionary-card:hover,html body:is([data-theme],:not([data-theme])) .theme-card.is-active,html body:is([data-theme],:not([data-theme])) .template-card.is-active{border-color:var(--accent)!important;}
-html body:is([data-theme],:not([data-theme])) .lookup-header,html body:is([data-theme],:not([data-theme])) .lookup-actions,html body:is([data-theme],:not([data-theme])) .dictionary-header,html body:is([data-theme],:not([data-theme])) .dictionary-footer,html body:is([data-theme],:not([data-theme])) .panel-header,html body:is([data-theme],:not([data-theme])) .review-grade-grid{background:var(--surface)!important;color:var(--ink)!important;border-color:var(--line)!important;}
-html body:is([data-theme],:not([data-theme])) .lookup-panel input:not([type="range"]):not([type="checkbox"]),html body:is([data-theme],:not([data-theme])) .lookup-panel textarea,html body:is([data-theme],:not([data-theme])) .lookup-panel select,html body:is([data-theme],:not([data-theme])) .dictionary-panel input,html body:is([data-theme],:not([data-theme])) .dictionary-panel textarea,html body:is([data-theme],:not([data-theme])) .dictionary-panel select,html body:is([data-theme],:not([data-theme])) .settings-panel input:not([type="range"]):not([type="checkbox"]),html body:is([data-theme],:not([data-theme])) .settings-panel select,html body:is([data-theme],:not([data-theme])) .search-box,html body:is([data-theme],:not([data-theme])) .jump-page-controls input,html body:is([data-theme],:not([data-theme])) .draw-select option{background:var(--surface)!important;color:var(--ink)!important;border-color:var(--line)!important;border-radius:6px!important;}
-html body:is([data-theme],:not([data-theme])) .search-box input{background:transparent!important;}
-html body:is([data-theme],:not([data-theme])) .lookup-panel h2,html body:is([data-theme],:not([data-theme])) .dictionary-header h2,html body:is([data-theme],:not([data-theme])) .panel-header h2{letter-spacing:-.02em;font-weight:650;}
-html body:is([data-theme],:not([data-theme])) .eyebrow,html body:is([data-theme],:not([data-theme])) .lookup-meta,html body:is([data-theme],:not([data-theme])) .lookup-source-row,html body:is([data-theme],:not([data-theme])) .dictionary-translation,html body:is([data-theme],:not([data-theme])) .settings-panel small,html body:is([data-theme],:not([data-theme])) .fawaid-excerpt,html body:is([data-theme],:not([data-theme])) .context-block small{color:var(--muted)!important;}
-html body:is([data-theme],:not([data-theme])) .lookup-loading,html body:is([data-theme],:not([data-theme])) .lookup-banner,html body:is([data-theme],:not([data-theme])) .lookup-mode-banner,html body:is([data-theme],:not([data-theme])) .recognition-summary,html body:is([data-theme],:not([data-theme])) .public-web-notice{background:var(--accent-soft)!important;color:var(--ink)!important;border-color:var(--line)!important;}
-html body:is([data-theme],:not([data-theme])) .count-badge{background:var(--accent)!important;color:var(--on-accent)!important;border-color:var(--surface)!important;}
-html body:is([data-theme],:not([data-theme])) button:focus-visible,html body:is([data-theme],:not([data-theme])) input:focus-visible,html body:is([data-theme],:not([data-theme])) select:focus-visible,html body:is([data-theme],:not([data-theme])) textarea:focus-visible,html body:is([data-theme],:not([data-theme])) a:focus-visible{outline:2px solid var(--accent)!important;outline-offset:2px;}
-html body:is([data-theme],:not([data-theme])) .quran-screen{background:var(--workspace)!important;color:var(--ink);}
-/* Arabic book text, Quran script, notebook calligraphy and user-selected ink are deliberately preserved. */
-[hidden]{display:none!important;}
-.cloud-account{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px;}
-.cloud-account button,.cloud-dialog button{padding:9px 13px;min-height:36px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:13px;cursor:pointer;}
-.cloud-dialog{width:min(420px,calc(100% - 28px));padding:22px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);font:inherit;}
-.cloud-dialog::backdrop{background:#14251b80;}
-.cloud-dialog form{display:grid;gap:12px;}
-.cloud-dialog h2{font-size:20px;margin:0;}
-.cloud-dialog p{font-size:13px;line-height:1.6;color:var(--muted);margin:0;}
-.cloud-dialog label{display:grid;gap:5px;font-size:13px;}
-.cloud-dialog input{width:100%;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:10px;border-radius:6px;}
-.cloud-dialog footer{display:flex;gap:8px;justify-content:flex-end;}
-/* Retain a clear selected state even when legacy toolbar rules are more specific. */
-html body:is([data-theme],:not([data-theme])) .draw-toolbar button:not(.draw-color-swatch):not(.color-ball-trigger):is(.is-active,[aria-pressed="true"]){background:var(--accent-soft)!important;color:var(--accent-deep)!important;border-color:var(--accent)!important;}
-html body:is([data-theme],:not([data-theme])) .draw-toolbar button:not(.draw-color-swatch):not(.color-ball-trigger):hover{background:var(--accent-soft)!important;color:var(--accent-deep)!important;}
-html body:is([data-theme],:not([data-theme])) .draw-size-btn .size-dot{background:currentColor!important;}
-html body:is([data-theme],:not([data-theme])) .round-control svg text{fill:currentColor!important;}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+/* --------------------------------------------------------------------------
+   Reader Screen, Floating Chrome, Popovers, Settings & Overlays
+   -------------------------------------------------------------------------- */
+#readerScreen,
+#readerScreen .pdf-scroll {
+  background: var(--obs-bg) !important;
+  color: var(--obs-ink) !important;
+}
+
+#readerScreen .reader-toolbar {
+  background: var(--obs-glass) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  backdrop-filter: blur(22px) !important;
+  -webkit-backdrop-filter: blur(22px) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.52) !important;
+  color: var(--obs-ink) !important;
+}
+
+#readerScreen .toolbar-pill-btn,
+#readerScreen .toolbar-quick-btn,
+#readerScreen .toolbar-back-btn,
+#readerScreen .toolbar-more-btn,
+#readerScreen .draw-tool-btn,
+#readerScreen .page-pill-btn {
+  background: var(--obs-surface-2) !important;
+  border: 1px solid var(--obs-border) !important;
+  color: var(--obs-muted) !important;
+  border-radius: 9px !important;
+}
+
+#readerScreen .toolbar-pill-btn:hover,
+#readerScreen .toolbar-quick-btn:hover,
+#readerScreen .toolbar-back-btn:hover,
+#readerScreen .draw-tool-btn:hover,
+#readerScreen .page-pill-btn:hover {
+  background: var(--obs-surface-3) !important;
+  border-color: var(--obs-border-strong) !important;
+  color: var(--obs-ink) !important;
+}
+
+#readerScreen .toolbar-pill-btn.is-active,
+#readerScreen .toolbar-quick-btn.is-active,
+#readerScreen .draw-tool-btn.is-active,
+#readerScreen .popover-menu-item.is-active,
+#readerScreen .rail-btn.is-active {
+  background: var(--obs-accent-soft) !important;
+  border-color: var(--obs-accent-border) !important;
+  color: var(--obs-accent-2) !important;
+}
+
+#readerScreen .outer-margin-rail,
+#readerScreen .toolbar-popover,
+#readerScreen .draw-toolbar,
+#readerScreen .jump-popover,
+#readerScreen .outline-sidebar,
+#readerScreen .playback-dock,
+#readerScreen .transcript-floating-panel,
+#readerScreen .color-wheel-popover {
+  background: rgba(17, 17, 20, 0.94) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  color: var(--obs-ink) !important;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.65) !important;
+  backdrop-filter: blur(20px) !important;
+}
+
+#readerScreen .play-button,
+#quranScreen .play-button {
+  background: var(--obs-cta-bg) !important;
+  color: var(--obs-cta-ink) !important;
+  box-shadow: 0 6px 20px rgba(255, 255, 255, 0.14) !important;
+}
+
+#readerScreen .count-badge,
+#quranScreen .count-badge {
+  background: var(--obs-accent) !important;
+  color: #09090b !important;
+  border-color: var(--obs-surface) !important;
+}
+
+#readerScreen .word-layer.is-active .word-hit:hover,
+#readerScreen .word-layer.is-active .word-hit:focus-visible {
+  background: rgba(129, 140, 248, 0.24) !important;
+  box-shadow: inset 0 -2px 0 #818cf8 !important;
+}
+
+#readerScreen .word-hit.is-selected {
+  background: rgba(129, 140, 248, 0.36) !important;
+  box-shadow: inset 0 -3px 0 #6366f1, 0 0 0 2px rgba(255, 255, 255, 0.5) !important;
+}
+
+#readerScreen .ocr-polygon-highlight polygon,
+#readerScreen .sentence-selected-overlay rect {
+  fill: rgba(129, 140, 248, 0.26) !important;
+  stroke: #818cf8 !important;
+}
+
+#readerScreen .sentence-hover-overlay rect {
+  fill: rgba(167, 139, 250, 0.18) !important;
+  stroke: rgba(167, 139, 250, 0.72) !important;
+}
+
+#readerScreen .saved-margin-note {
+  background: rgba(17, 17, 20, 0.94) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  border-inline-start: 3px solid var(--obs-accent) !important;
+  color: var(--obs-ink) !important;
+}
+
+#readerScreen .saved-margin-word {
+  color: var(--obs-accent-2) !important;
+}
+
+#readerScreen .saved-margin-meaning {
+  color: #d4d4d8 !important;
+}
+
+/* Settings Drawer (Obsidian) */
+.settings-panel {
+  background: var(--obs-surface) !important;
+  color: var(--obs-ink) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--obs-shadow) !important;
+}
+
+.settings-section-title {
+  color: var(--obs-accent-2) !important;
+  font-size: 11px !important;
+  letter-spacing: 0.1em !important;
+}
+
+.settings-panel input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.settings-panel select,
+.settings-panel textarea {
+  background: var(--obs-bg) !important;
+  color: var(--obs-ink) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  border-radius: 10px !important;
+}
+
+.settings-panel select option {
+  background: #111114;
+  color: #fafafa;
+}
+
+.settings-panel .arabic-ready-note,
+.settings-panel .prepared-reader-notice,
+.settings-panel .native-overlay-card {
+  background: var(--obs-surface-2) !important;
+  border: 1px solid var(--obs-border) !important;
+  color: var(--obs-muted) !important;
+}
+
+.settings-panel .security-note {
+  background: rgba(245, 158, 11, 0.08) !important;
+  border: 1px solid rgba(245, 158, 11, 0.24) !important;
+  color: #fcd34d !important;
+}
+
+/* --------------------------------------------------------------------------
+   Global Modals, Inputs, Buttons & Cloud Auth Dialog
+   -------------------------------------------------------------------------- */
+.modal-backdrop {
+  background: rgba(0, 0, 0, 0.74) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+}
+
+.lookup-panel,
+.notebook-modal,
+.theme-picker-modal,
+.review-studio-panel,
+section[role="dialog"] {
+  background: var(--obs-surface) !important;
+  color: var(--obs-ink) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--obs-shadow) !important;
+}
+
+.modal-backdrop input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+.modal-backdrop select,
+.modal-backdrop textarea,
+.dictionary-panel input:not([type="checkbox"]),
+.dictionary-panel select {
+  background: var(--obs-bg) !important;
+  color: var(--obs-ink) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  border-radius: 10px !important;
+}
+
+.modal-backdrop select option,
+.dictionary-panel select option {
+  background: #111114;
+  color: #fafafa;
+}
+
+.lookup-panel .lookup-header {
+  background: var(--obs-surface) !important;
+  border-bottom: 1px solid var(--obs-border) !important;
+}
+
+.lookup-panel .lookup-actions {
+  background: var(--obs-bg-2) !important;
+  border-top: 1px solid var(--obs-border) !important;
+}
+
+.lookup-panel .definition-block,
+.lookup-panel .highlighted-block {
+  background: var(--obs-surface-2) !important;
+  border-color: var(--obs-border) !important;
+  color: var(--obs-ink) !important;
+}
+
+.lookup-panel .definition-block p,
+.lookup-panel .definition-block li {
+  color: var(--obs-ink) !important;
+}
+
+.lookup-panel .lookup-error {
+  background: rgba(239, 68, 68, 0.12) !important;
+  border-color: rgba(239, 68, 68, 0.34) !important;
+  color: #fca5a5 !important;
+}
+
+.primary-button {
+  background: var(--obs-cta-bg) !important;
+  color: var(--obs-cta-ink) !important;
+  border: 1px solid var(--obs-cta-bg) !important;
+  border-radius: 11px !important;
+  font-weight: 650 !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25) !important;
+}
+
+.primary-button:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.primary-button:disabled {
+  background: var(--obs-surface-3) !important;
+  border-color: var(--obs-border) !important;
+  color: var(--obs-faint) !important;
+  box-shadow: none !important;
+}
+
+.secondary-button,
+.mini-button {
+  background: var(--obs-surface-2) !important;
+  color: var(--obs-ink) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  border-radius: 10px !important;
+}
+
+.secondary-button:hover:not(:disabled),
+.mini-button:hover:not(:disabled) {
+  background: var(--obs-surface-3) !important;
+}
+
+.danger-button,
+.mini-danger-button,
+#clearDictionaryButton,
+#clearFawaidButton {
+  background: rgba(239, 68, 68, 0.12) !important;
+  color: #fca5a5 !important;
+  border: 1px solid rgba(239, 68, 68, 0.34) !important;
+  border-radius: 10px !important;
+}
+
+.danger-button:hover,
+.mini-danger-button:hover,
+#clearDictionaryButton:hover,
+#clearFawaidButton:hover {
+  background: rgba(239, 68, 68, 0.22) !important;
+  border-color: rgba(239, 68, 68, 0.52) !important;
+}
+
+.template-card,
+.cover-option-btn {
+  background: var(--obs-surface-2) !important;
+  border-color: var(--obs-border) !important;
+  color: var(--obs-ink) !important;
+}
+
+.template-card.is-active,
+.cover-option-btn.is-active {
+  background: var(--obs-accent-soft) !important;
+  border-color: var(--obs-accent) !important;
+}
+
+.toast {
+  background: var(--obs-surface-2) !important;
+  color: var(--obs-ink) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6) !important;
+}
+
+/* Cloud Auth <dialog class="cloud-dialog"> */
+dialog.cloud-dialog {
+  width: min(440px, calc(100vw - 24px));
+  padding: 26px;
+  border-radius: 22px;
+  border: 1px solid var(--obs-border-strong);
+  background: var(--obs-surface);
+  color: var(--obs-ink);
+  box-shadow: var(--obs-shadow);
+}
+
+dialog.cloud-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.74);
+  backdrop-filter: blur(12px);
+}
+
+dialog.cloud-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+dialog.cloud-dialog p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--obs-muted);
+}
+
+dialog.cloud-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--obs-muted);
+}
+
+dialog.cloud-dialog input {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--obs-border-strong);
+  background: var(--obs-bg);
+  color: var(--obs-ink);
+  outline: none;
+}
+
+dialog.cloud-dialog input:focus {
+  border-color: var(--obs-accent);
+}
+
+dialog.cloud-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+dialog.cloud-dialog .cloud-primary {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--obs-cta-bg);
+  background: var(--obs-cta-bg);
+  color: var(--obs-cta-ink);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+dialog.cloud-dialog .cloud-secondary {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--obs-border-strong);
+  background: var(--obs-surface-2);
+  color: var(--obs-ink);
+  font-size: 13px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
+   Word Lookup Inspector (#lookupPanel) — Clean Editorial Redesign
+   -------------------------------------------------------------------------- */
+#lookupPanel.lookup-panel {
+  width: min(560px, calc(100vw - 24px)) !important;
+  max-width: 560px !important;
+  max-height: min(86dvh, 760px) !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+#lookupPanel .lookup-header {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 16px !important;
+  padding: 22px 24px 18px !important;
+  margin: 0 !important;
+  background:
+    radial-gradient(80% 100% at 0% 0%, rgba(129, 140, 248, 0.13), transparent 65%),
+    var(--obs-surface) !important;
+  border-bottom: 1px solid var(--obs-border) !important;
+}
+
+#lookupPanel .lookup-title {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  text-align: start !important;
+}
+
+#lookupPanel .lookup-title h2#lookupWord {
+  margin: 0 !important;
+  font-family: "Amiri", "Scheherazade New", "Noto Naskh Arabic", serif !important;
+  font-size: 34px !important;
+  line-height: 1.25 !important;
+  font-weight: 700 !important;
+  color: var(--obs-ink) !important;
+}
+
+#lookupPanel .lookup-meta {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 7px 9px !important;
+  font-size: 13px !important;
+  color: var(--obs-muted) !important;
+}
+
+#lookupPanel .lookup-vocalized {
+  font-family: "Amiri", "Noto Naskh Arabic", serif !important;
+  font-size: 19px !important;
+  font-weight: 600 !important;
+  color: var(--obs-accent-2) !important;
+}
+
+#lookupPanel .part-badge,
+#lookupPanel .grammar-badge,
+#lookupPanel .language-badge {
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 2px 9px !important;
+  border-radius: 999px !important;
+  font-size: 11px !important;
+  font-weight: 560 !important;
+  line-height: 1.5 !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  background: var(--obs-surface-2) !important;
+  color: var(--obs-muted) !important;
+}
+
+#lookupPanel .part-badge {
+  border-color: var(--obs-accent-border) !important;
+  background: var(--obs-accent-soft) !important;
+  color: var(--obs-accent-2) !important;
+}
+
+#lookupPanel .obs-lookup-head-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex: 0 0 auto !important;
+}
+
+#lookupPanel .obs-lookup-head-actions button {
+  width: 34px !important;
+  height: 34px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--obs-border) !important;
+  background: var(--obs-surface-2) !important;
+  color: var(--obs-muted) !important;
+  display: grid !important;
+  place-items: center !important;
+  cursor: pointer !important;
+}
+
+#lookupPanel .obs-lookup-head-actions button:hover {
+  background: var(--obs-surface-3) !important;
+  border-color: var(--obs-border-strong) !important;
+  color: var(--obs-ink) !important;
+}
+
+#lookupPanel .obs-lookup-head-actions button svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+#lookupPanel #lookupStarButton.is-active {
+  color: #fbbf24 !important;
+  border-color: rgba(251, 191, 36, 0.35) !important;
+  background: rgba(251, 191, 36, 0.1) !important;
+}
+
+#lookupPanel .lookup-loading {
+  padding: 40px 24px !important;
+  background: var(--obs-surface) !important;
+  color: var(--obs-muted) !important;
+}
+
+#lookupPanel .lookup-content {
+  flex: 1 1 auto !important;
+  overflow-y: auto !important;
+  padding: 6px 24px 20px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  background: var(--obs-surface) !important;
+}
+
+#lookupPanel .definition-block,
+#lookupPanel .definition-block.highlighted-block,
+#lookupPanel .definition-block.context-block,
+#lookupPanel .definition-block.recognition-block {
+  margin: 0 !important;
+  padding: 16px 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--obs-border) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+#lookupPanel .definition-block h3 {
+  margin: 0 0 8px !important;
+  font-size: 11px !important;
+  font-weight: 680 !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: var(--obs-faint) !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+#lookupPanel .definition-block .arabic-section-label {
+  font-size: 13px !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  color: var(--obs-accent-2) !important;
+}
+
+#lookupPanel #lookupMeaning {
+  margin: 0 !important;
+  font-size: 15.5px !important;
+  line-height: 1.65 !important;
+  color: var(--obs-ink) !important;
+}
+
+#lookupPanel #lookupTranslation {
+  margin: 0 !important;
+  font-size: 14.5px !important;
+  line-height: 1.6 !important;
+  color: #d4d4d8 !important;
+}
+
+#lookupPanel .definition-heading-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  margin-bottom: 8px !important;
+}
+
+#lookupPanel .definition-heading-row h3 {
+  margin: 0 !important;
+}
+
+#lookupPanel #lookupExamples {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+
+#lookupPanel #lookupExamples li {
+  margin: 0 !important;
+  padding: 10px 14px !important;
+  border-radius: 10px !important;
+  background: var(--obs-surface-2) !important;
+  border: 1px solid var(--obs-border) !important;
+  border-inline-start: 2.5px solid var(--obs-accent) !important;
+  font-family: "Amiri", "Noto Naskh Arabic", serif !important;
+  font-size: 17px !important;
+  line-height: 1.75 !important;
+  color: var(--obs-ink) !important;
+  text-align: start !important;
+}
+
+#lookupPanel .arabic-morphology-grid,
+#lookupPanel .verb-form-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+#lookupPanel .arabic-morphology-grid > div,
+#lookupPanel .verb-form-grid > div {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+  padding: 10px 12px !important;
+  border-radius: 11px !important;
+  border: 1px solid var(--obs-border) !important;
+  background: var(--obs-surface-2) !important;
+}
+
+#lookupPanel .arabic-morphology-grid dt,
+#lookupPanel .verb-form-grid dt {
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  color: var(--obs-faint) !important;
+}
+
+#lookupPanel .arabic-morphology-grid dd,
+#lookupPanel .verb-form-grid dd {
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  color: var(--obs-ink) !important;
+}
+
+#lookupPanel #lookupContext {
+  margin: 0 0 6px !important;
+  padding: 10px 14px !important;
+  border-radius: 10px !important;
+  background: var(--obs-surface-2) !important;
+  border: 1px solid var(--obs-border) !important;
+  border-inline-start: 2px solid var(--obs-border-strong) !important;
+  font-size: 15px !important;
+  line-height: 1.75 !important;
+  color: var(--obs-muted) !important;
+}
+
+#lookupPanel .word-chip {
+  background: var(--obs-surface-2) !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  color: var(--obs-ink) !important;
+}
+
+#lookupPanel .word-chip:hover {
+  border-color: var(--obs-accent) !important;
+  color: var(--obs-accent-2) !important;
+}
+
+#lookupPanel .obs-ocr-details {
+  border-radius: 12px !important;
+  border: 1px solid var(--obs-border) !important;
+  background: var(--obs-surface-2) !important;
+  overflow: hidden !important;
+}
+
+#lookupPanel .obs-ocr-details > summary.recognition-summary {
+  list-style: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 9px 13px !important;
+  margin: 0 !important;
+  background: transparent !important;
+  cursor: pointer !important;
+  font-size: 12px !important;
+  color: var(--obs-muted) !important;
+}
+
+#lookupPanel .obs-ocr-details > summary.recognition-summary::-webkit-details-marker {
+  display: none !important;
+}
+
+#lookupPanel .obs-ocr-meta {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+#lookupPanel #lookupRecognitionConfidence {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: var(--obs-accent-2) !important;
+}
+
+#lookupPanel .obs-ocr-toggle {
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  color: var(--obs-faint) !important;
+}
+
+#lookupPanel .obs-ocr-details .correction-field {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 10px 13px 13px !important;
+  border-top: 1px solid var(--obs-border) !important;
+}
+
+#lookupPanel .obs-ocr-details .correction-field > div {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+
+#lookupPanel #lookupCorrectionInput {
+  flex: 1 1 160px !important;
+  height: 36px !important;
+  padding: 0 12px !important;
+}
+
+#lookupPanel .lookup-source-row {
+  padding: 12px 0 2px !important;
+  font-size: 11.5px !important;
+  color: var(--obs-faint) !important;
+}
+
+#lookupPanel .lookup-actions {
+  flex: 0 0 auto !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 10px !important;
+  padding: 14px 24px !important;
+  margin: 0 !important;
+  border-top: 1px solid var(--obs-border) !important;
+  background: var(--obs-bg-2) !important;
+}
+
+#lookupPanel #lookupSaveButton {
+  width: auto !important;
+  min-width: 170px !important;
+  min-height: 40px !important;
+  height: 40px !important;
+  padding: 0 20px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+}
+
+#lookupPanel #lookupSaveButton.is-saved {
+  background: rgba(34, 197, 94, 0.16) !important;
+  border-color: rgba(34, 197, 94, 0.42) !important;
+  color: #86efac !important;
+  box-shadow: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   Dictionary, Bookmarks & Fawaid — Centered Obsidian Modals (No Sidebar!)
+   Strictly scoped to :not(.is-hidden):not([hidden]) so close ALWAYS works
+   -------------------------------------------------------------------------- */
+#dictionaryPanel.dictionary-panel:not(.is-hidden):not([hidden]),
+#bookmarksPanel.dictionary-panel:not(.is-hidden):not([hidden]),
+#fawaidPanel.dictionary-panel:not(.is-hidden):not([hidden]) {
+  position: fixed !important;
+  inset: auto !important;
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  width: min(920px, calc(100vw - 32px)) !important;
+  max-width: 920px !important;
+  height: min(84dvh, 760px) !important;
+  max-height: 84dvh !important;
+  padding: 0 !important;
+  border-radius: 22px !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  background: var(--obs-surface) !important;
+  color: var(--obs-ink) !important;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.72), var(--obs-shadow) !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  z-index: 92 !important;
+}
+
+.dictionary-panel .dictionary-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 20px 24px 16px !important;
+  background: var(--obs-surface) !important;
+  border-bottom: 1px solid var(--obs-border) !important;
+}
+
+.dictionary-panel .dictionary-header .icon-button {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--obs-border) !important;
+  background: var(--obs-surface-2) !important;
+  color: var(--obs-muted) !important;
+  display: grid !important;
+  place-items: center !important;
+  cursor: pointer !important;
+}
+
+.dictionary-panel .dictionary-header .icon-button:hover {
+  background: var(--obs-surface-3) !important;
+  color: var(--obs-ink) !important;
+}
+
+.dictionary-panel .dictionary-tools,
+.dictionary-panel .bookmark-add-form {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin: 0 !important;
+  padding: 14px 24px !important;
+  background: var(--obs-bg-2) !important;
+  border-bottom: 1px solid var(--obs-border) !important;
+}
+
+.search-box {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  flex: 1 1 auto !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  background: var(--obs-bg) !important;
+  color: var(--obs-muted) !important;
+}
+
+.search-box input {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--obs-ink) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.dictionary-panel .dictionary-tools select {
+  width: auto !important;
+  min-width: 155px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 12px !important;
+}
+
+.dictionary-panel .dictionary-list {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) !important;
+  gap: 12px !important;
+  margin: 0 !important;
+  padding: 20px 24px !important;
+  align-content: start !important;
+  overflow-y: auto !important;
+  flex: 1 1 auto !important;
+  background: var(--obs-surface) !important;
+}
+
+.dictionary-panel .dictionary-empty:not(.is-hidden) {
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 40px 24px !important;
+  color: var(--obs-muted) !important;
+}
+
+.dictionary-panel .dictionary-empty .empty-icon {
+  background: var(--obs-surface-2) !important;
+  border: 1px solid var(--obs-border) !important;
+  color: var(--obs-accent) !important;
+}
+
+.dictionary-panel .dictionary-card {
+  margin: 0 !important;
+  padding: 16px !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--obs-border) !important;
+  background: var(--obs-surface-2) !important;
+  color: var(--obs-ink) !important;
+  box-shadow: none !important;
+  transition: border-color 150ms ease, transform 150ms ease !important;
+}
+
+.dictionary-panel .dictionary-card:hover {
+  border-color: var(--obs-border-strong) !important;
+  transform: translateY(-2px);
+}
+
+.dictionary-panel .dictionary-card > p {
+  color: #d4d4d8 !important;
+}
+
+.dictionary-panel .dictionary-card-header span,
+.dictionary-panel .dictionary-translation {
+  color: var(--obs-accent-2) !important;
+}
+
+.dictionary-panel .compact-forms span {
+  background: var(--obs-surface-3) !important;
+  color: var(--obs-muted) !important;
+  border: 1px solid var(--obs-border) !important;
+}
+
+.dictionary-panel .fawaid-excerpt {
+  background: var(--obs-bg) !important;
+  border-inline-start-color: var(--obs-accent) !important;
+  color: var(--obs-ink) !important;
+}
+
+.dictionary-panel .dictionary-footer {
+  padding: 16px 24px !important;
+  background: var(--obs-bg-2) !important;
+  border-top: 1px solid var(--obs-border) !important;
+}
+
+/* --------------------------------------------------------------------------
+   Review Studio (#reviewBackdrop) — Obsidian
+   -------------------------------------------------------------------------- */
+.review-studio-topbar,
+.review-controls-bar,
+.review-shortcuts-hint {
+  background: var(--obs-bg-2) !important;
+  border-color: var(--obs-border) !important;
+}
+
+.review-mode-tabs {
+  background: var(--obs-bg) !important;
+  border: 1px solid var(--obs-border) !important;
+}
+
+.review-mode-tab.is-active {
+  background: var(--obs-cta-bg) !important;
+  color: var(--obs-cta-ink) !important;
+}
+
+.review-answer > div,
+.review-quiz-option,
+.review-grade,
+.review-sum-box {
+  background: var(--obs-surface-2) !important;
+  border-color: var(--obs-border) !important;
+  color: var(--obs-ink) !important;
+}
+
+.review-grade.review-again {
+  background: rgba(239, 68, 68, 0.14) !important;
+  border-color: rgba(239, 68, 68, 0.34) !important;
+  color: #fca5a5 !important;
+}
+
+.review-grade.review-good {
+  background: rgba(34, 197, 94, 0.14) !important;
+  border-color: rgba(34, 197, 94, 0.34) !important;
+  color: #86efac !important;
+}
+
+.review-grade.review-easy {
+  background: var(--obs-accent-soft) !important;
+  border-color: var(--obs-accent-border) !important;
+  color: var(--obs-accent-2) !important;
+}
+
+/* --------------------------------------------------------------------------
+   Quran Space (#quranScreen) — Pure Obsidian + Indigo/Violet
+   -------------------------------------------------------------------------- */
+#quranScreen {
+  background: var(--obs-bg) !important;
+  color: var(--obs-ink) !important;
+}
+
+#quranScreen .quran-topbar,
+#quranScreen .quran-sidebar,
+#quranScreen .quran-ayah-card,
+#quranScreen .quran-mushaf-sheet,
+#quranScreen .quran-mushaf-quickbar {
+  background: var(--obs-surface) !important;
+  border-color: var(--obs-border) !important;
+  color: var(--obs-ink) !important;
+}
+
+#quranScreen .quran-surah-banner,
+#quranScreen .quran-continue-card {
+  background:
+    radial-gradient(85% 95% at 100% 0%, rgba(129, 140, 248, 0.22), transparent 60%),
+    linear-gradient(145deg, #171722 0%, #111116 100%) !important;
+  border: 1px solid var(--obs-accent-border) !important;
+  color: var(--obs-ink) !important;
+}
+
+#quranScreen .quran-banner-ornament {
+  color: var(--obs-accent-2) !important;
+}
+
+#quranScreen .quran-banner-play-btn {
+  background: var(--obs-cta-bg) !important;
+  color: var(--obs-cta-ink) !important;
+}
+
+#quranScreen .quran-player-dock {
+  background: rgba(9, 9, 11, 0.94) !important;
+  border-top: 1px solid var(--obs-border) !important;
+}
+
+#quranScreen .quran-wbw-word,
+#quranScreen .quran-tafsir-box,
+#quranScreen .quran-saved-item {
+  background: var(--obs-surface-2) !important;
+  border-color: var(--obs-border) !important;
+}
+
+/* ==========================================================================
+   Lookup State Visibility, Morphology Alignment & Dictionary Modal Polish
+   ========================================================================== */
+
+/* 1. Guarantee .is-hidden / [hidden] ALWAYS wins over #lookupPanel & #dictionaryPanel display rules */
+#lookupPanel .is-hidden,
+#lookupPanel [hidden],
+#dictionaryPanel .is-hidden,
+#dictionaryPanel [hidden],
+#bookmarksPanel .is-hidden,
+#fawaidPanel .is-hidden,
+.modal-backdrop.is-hidden,
+.modal-backdrop[hidden] {
+  display: none !important;
+}
+
+/* 2. Restore stroke icons inside primary buttons (fixes invisible '+' on Add to Dictionary) */
+.primary-button svg {
+  width: 16px !important;
+  height: 16px !important;
+  fill: none !important;
+  stroke: currentColor !important;
+  stroke-width: 2.1 !important;
+  flex: none !important;
+}
+
+/* 3. Word Lookup Header & Morphology Grid Alignment */
+#lookupPanel .lookup-title h2#lookupWord,
+#lookupPanel .lookup-title h2#lookupWord[dir="rtl"] {
+  text-align: start !important;
+  line-height: 1.2 !important;
+}
+
+#lookupPanel .arabic-morphology-grid > div,
+#lookupPanel .verb-form-grid > div {
+  align-items: stretch !important;
+  text-align: start !important;
+  padding: 11px 14px !important;
+  gap: 5px !important;
+}
+
+#lookupPanel .arabic-morphology-grid dt,
+#lookupPanel .verb-form-grid dt {
+  display: flex !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  width: 100% !important;
+}
+
+#lookupPanel .arabic-morphology-grid dt small {
+  font-family: "Amiri", "Noto Naskh Arabic", serif !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: var(--obs-muted) !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+
+#lookupPanel .arabic-morphology-grid dd,
+#lookupPanel .arabic-morphology-grid dd[dir="rtl"],
+#lookupPanel .verb-form-grid dd {
+  text-align: start !important;
+  font-family: "Amiri", "Noto Naskh Arabic", serif !important;
+  font-size: 17px !important;
+  line-height: 1.4 !important;
+  color: var(--obs-ink) !important;
+}
+
+#lookupPanel #lookupMeaning,
+#lookupPanel #lookupTranslation {
+  font-family: Inter, system-ui, -apple-system, sans-serif !important;
+}
+
+/* 4. Dictionary, Bookmarks & Fawaid Modal — Balanced Proportions & Clean Negative Space */
+#dictionaryPanel.dictionary-panel:not(.is-hidden):not([hidden]),
+#bookmarksPanel.dictionary-panel:not(.is-hidden):not([hidden]),
+#fawaidPanel.dictionary-panel:not(.is-hidden):not([hidden]) {
+  width: min(820px, calc(100vw - 32px)) !important;
+  max-width: 820px !important;
+  height: auto !important;
+  min-height: 440px !important;
+  max-height: min(82dvh, 720px) !important;
+}
+
+.dictionary-panel .dictionary-header {
+  padding: 20px 26px 16px !important;
+}
+
+.dictionary-panel .dictionary-header .eyebrow {
+  color: var(--obs-faint) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.13em !important;
+  margin-bottom: 4px !important;
+}
+
+.dictionary-panel .dictionary-header h2 {
+  margin: 0 !important;
+  font-size: 21px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.03em !important;
+  color: var(--obs-ink) !important;
+}
+
+.dictionary-panel .dictionary-header > div > span {
+  display: inline-block !important;
+  margin-top: 3px !important;
+  font-size: 12px !important;
+  color: var(--obs-muted) !important;
+}
+
+/* Kill double border on search box input inside dictionary / fawaid */
+.dictionary-panel .dictionary-tools {
+  padding: 12px 26px !important;
+  gap: 10px !important;
+}
+
+.dictionary-panel .search-box {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--obs-border-strong) !important;
+  background: var(--obs-bg) !important;
+}
+
+.dictionary-panel .search-box:focus-within {
+  border-color: var(--obs-accent) !important;
+  box-shadow: 0 0 0 2px var(--obs-accent-soft) !important;
+}
+
+.dictionary-panel .search-box input,
+.dictionary-panel .search-box input[type="search"] {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  height: 100% !important;
+  padding: 0 !important;
+  font-size: 13px !important;
+  color: var(--obs-ink) !important;
+}
+
+.dictionary-panel .dictionary-tools select {
+  height: 38px !important;
+  min-height: 38px !important;
+  min-width: 148px !important;
+  padding: 0 30px 0 12px !important;
+  font-size: 13px !important;
+  border-radius: 10px !important;
+  background-color: var(--obs-bg) !important;
+}
+
+/* Dictionary 2-Column Editorial Card Grid */
+.dictionary-panel .dictionary-list {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)) !important;
+  gap: 14px !important;
+  padding: 20px 26px 24px !important;
+}
+
+.dictionary-panel .dictionary-card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  padding: 18px 20px !important;
+  border-radius: 16px !important;
+  border: 1px solid var(--obs-border) !important;
+  background: #15151a !important;
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease !important;
+}
+
+.dictionary-panel .dictionary-card:hover {
+  background: #191920 !important;
+  border-color: var(--obs-border-strong) !important;
+  transform: translateY(-2px);
+}
+
+.dictionary-panel .dictionary-card-header {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+}
+
+.dictionary-panel .dictionary-word-group {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  min-width: 0 !important;
+}
+
+.dictionary-panel .dictionary-word-group strong,
+.dictionary-panel .dictionary-word-group strong[dir="rtl"] {
+  text-align: start !important;
+  font-family: "Amiri", "Noto Naskh Arabic", serif !important;
+  font-size: 23px !important;
+  line-height: 1.25 !important;
+  font-weight: 700 !important;
+  color: var(--obs-ink) !important;
+}
+
+.dictionary-panel .dictionary-word-group span,
+.dictionary-panel .dictionary-word-group span[dir="rtl"] {
+  text-align: start !important;
+  margin: 0 !important;
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+  line-height: 1.45 !important;
+  color: var(--obs-muted) !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 1 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+}
+
+.dictionary-panel .dictionary-card-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 2px !important;
+  flex: 0 0 auto !important;
+}
+
+.dictionary-panel .card-icon-button {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 8px !important;
+  color: var(--obs-faint) !important;
+}
+
+.dictionary-panel .card-icon-button:hover {
+  background: var(--obs-surface-3) !important;
+  color: var(--obs-ink) !important;
+}
+
+.dictionary-panel .card-icon-button svg {
+  width: 15px !important;
+  height: 15px !important;
+}
+
+.dictionary-panel .dictionary-card > p {
+  margin: 0 !important;
+  font-family: Inter, system-ui, -apple-system, sans-serif !important;
+  font-size: 13.5px !important;
+  line-height: 1.55 !important;
+  color: #e4e4e7 !important;
+  -webkit-line-clamp: 2 !important;
+}
+
+.dictionary-panel .dictionary-translation {
+  margin: 0 !important;
+  padding: 8px 11px !important;
+  border-radius: 9px !important;
+  background: rgba(129, 140, 248, 0.08) !important;
+  border: 1px solid rgba(129, 140, 248, 0.16) !important;
+  font-family: Inter, system-ui, -apple-system, sans-serif !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  line-height: 1.5 !important;
+  color: #c7d2fe !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+}
+
+.dictionary-panel .compact-forms {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+  margin-top: 2px !important;
+}
+
+.dictionary-panel .compact-forms span {
+  padding: 3px 9px !important;
+  border-radius: 7px !important;
+  background: var(--obs-bg) !important;
+  border: 1px solid var(--obs-border) !important;
+  color: var(--obs-muted) !important;
+  font-size: 11.5px !important;
+  font-weight: 550 !important;
+}
+
+/* Single-Row Proportioned Dictionary Footer (Utilities left, Review CTA right) */
+.dictionary-panel .dictionary-footer,
+.dictionary-panel .dictionary-footer-review {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 8px !important;
+  padding: 14px 26px !important;
+  background: var(--obs-bg-2) !important;
+  border-top: 1px solid var(--obs-border) !important;
+}
+
+#dictionaryPanel #exportJsonButton,
+#dictionaryPanel #exportCsvButton,
+#dictionaryPanel #clearDictionaryButton,
+#fawaidPanel .dictionary-footer button {
+  width: auto !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 13px !important;
+  font-size: 12.5px !important;
+  font-weight: 560 !important;
+}
+
+#dictionaryPanel #reviewDictionaryButton {
+  order: 10 !important;
+  margin-inline-start: auto !important;
+  width: auto !important;
+  min-height: 38px !important;
+  height: 38px !important;
+  padding: 0 18px !important;
+  font-size: 13px !important;
+  border-radius: 10px !important;
+}
+
+@media (max-width: 640px) {
+  .dictionary-panel .dictionary-list {
+    grid-template-columns: 1fr !important;
+    padding: 14px 16px !important;
+  }
+  .dictionary-panel .dictionary-header,
+  .dictionary-panel .dictionary-tools,
+  .dictionary-panel .dictionary-footer {
+    padding-inline: 16px !important;
+  }
+  #dictionaryPanel #reviewDictionaryButton {
+    width: 100% !important;
+    margin-inline-start: 0 !important;
+    order: 0 !important;
+  }
+}

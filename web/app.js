@@ -6765,12 +6765,15 @@ function findSavedEntry(word) {
   return state.dictionary.find((entry) => normalizeWord(entry.word) === normalized || normalizeWord(entry.lemma) === normalized) || null;
 }
 
+let lookupCloseTimer = null;
+
 function setLookupLoading(word, detail = "Checking the local dictionary.") {
   setDirectionalText(els.lookupWord, word || "Word", { useReaderPreference: true });
   els.lookupVocalized.textContent = "";
   els.lookupVocalized.classList.add("is-hidden");
   els.lookupPronunciation.textContent = "";
   els.lookupLemma.textContent = "";
+  els.lookupLemma.classList.add("is-hidden");
   els.lookupPartOfSpeech.textContent = "";
   els.lookupPartOfSpeech.classList.add("is-hidden");
   els.lookupGrammarLabel.textContent = "";
@@ -6779,6 +6782,25 @@ function setLookupLoading(word, detail = "Checking the local dictionary.") {
     els.lookupRegisterLabel.textContent = "";
     els.lookupRegisterLabel.classList.add("is-hidden");
   }
+  // Clear all previous word fields & reset scroll so stale details never flash
+  els.lookupMeaning.textContent = "";
+  els.lookupTranslation.textContent = "";
+  els.lookupTargetLanguage.textContent = "";
+  els.lookupExamples.replaceChildren();
+  els.lookupExamplesSection.classList.add("is-hidden");
+  els.arabicMorphologyGrid.replaceChildren();
+  els.lookupArabicMorphologySection.classList.add("is-hidden");
+  els.lookupVerbFormsSection.classList.add("is-hidden");
+  els.lookupSynonyms.replaceChildren();
+  els.lookupSynonymsSection.classList.add("is-hidden");
+  els.lookupContext.textContent = "";
+  els.lookupLocation.textContent = "";
+  els.lookupContextSection.classList.add("is-hidden");
+  els.lookupSource.textContent = "";
+  const ocrDetails = els.lookupRecognitionSection?.querySelector("details");
+  if (ocrDetails) ocrDetails.open = false;
+  els.lookupContent.scrollTop = 0;
+
   els.lookupLoading.classList.remove("is-hidden");
   const d = typeof getUiDict === "function" ? getUiDict() : {};
   els.lookupLoadingTitle.textContent = typeof d.lookingUpWord === "function" ? d.lookingUpWord(word) : `Looking up “${word}”…`;
@@ -6786,14 +6808,21 @@ function setLookupLoading(word, detail = "Checking the local dictionary.") {
   els.lookupContent.classList.add("is-hidden");
   els.lookupError.classList.add("is-hidden");
   els.lookupRetryButton.classList.add("is-hidden");
+  document.querySelector("#lookupDeepMorphologyBtn")?.classList.add("is-hidden");
   els.lookupSaveButton.disabled = true;
+  els.lookupSaveButton.classList.remove("is-saved");
   els.lookupStarButton.classList.remove("is-active");
 }
 
 function openLookupPanel() {
   hideToast();
+  if (lookupCloseTimer !== null) {
+    clearTimeout(lookupCloseTimer);
+    lookupCloseTimer = null;
+  }
   els.lookupBackdrop.classList.remove("is-hidden");
   els.lookupBackdrop.setAttribute("aria-hidden", "false");
+  els.lookupContent.scrollTop = 0;
   requestAnimationFrame(() => els.lookupPanel.classList.add("is-open"));
 }
 
@@ -6801,7 +6830,9 @@ function closeLookupPanel() {
   state.currentLookupRequest?.abort();
   state.currentLookupRequest = null;
   els.lookupPanel.classList.remove("is-open");
-  window.setTimeout(() => {
+  if (lookupCloseTimer !== null) clearTimeout(lookupCloseTimer);
+  lookupCloseTimer = window.setTimeout(() => {
+    lookupCloseTimer = null;
     els.lookupBackdrop.classList.add("is-hidden");
     els.lookupBackdrop.setAttribute("aria-hidden", "true");
   }, 180);
@@ -7165,6 +7196,7 @@ function renderLookupEntry(entry, contextInfo = {}) {
   els.lookupError.classList.add("is-hidden");
   els.lookupRetryButton.classList.add("is-hidden");
   els.lookupContent.classList.remove("is-hidden");
+  els.lookupContent.scrollTop = 0;
 
   setDirectionalText(els.lookupWord, normalizedEntry.word, { useReaderPreference: true, language: normalizedEntry.language });
   setDirectionalText(els.lookupVocalized, normalizedEntry.vocalizedForm || "", { useReaderPreference: true, language: normalizedEntry.language });
@@ -8191,7 +8223,7 @@ els.jumpPageForm?.addEventListener("submit", (event) => {
   setOutlineOpen(false);
 });
 els.dictionaryButton.addEventListener("click", () => openDictionary({ toggle: true }));
-els.closeDictionaryButton.addEventListener("click", () => els.dictionaryPanel.classList.add("is-hidden"));
+els.closeDictionaryButton.addEventListener("click", () => { els.dictionaryPanel.classList.add("is-hidden"); els.dictionaryPanel.setAttribute("aria-hidden", "true"); });
 els.dictionarySearchInput.addEventListener("input", renderDictionary);
 els.dictionaryFilterSelect.addEventListener("change", renderDictionary);
 els.exportJsonButton.addEventListener("click", exportDictionaryJson);
@@ -8465,51 +8497,9 @@ const APP_THEMES = [
   {
     id: "obsidian",
     isDark: true,
-    swatches: ["#09090B", "#18181E", "#818CF8"],
+    swatches: ["#09090B", "#17171C", "#818CF8"],
     names: { ar: "أوبسيديان", en: "Obsidian", ur: "اوبسیڈین" },
-    desc: { ar: "داكن فاحم وحديث بلمسات نيليّة", en: "Pure noir studio & indigo", ur: "گہرا سیاہ اور نیلا" },
-  },
-  {
-    id: "light",
-    isDark: false,
-    swatches: ["#F6F4EF", "#263B39", "#E4C17A"],
-    names: { ar: "ورق دافئ", en: "Warm Paper", ur: "گرم کاغذ" },
-    desc: { ar: "خلفية ورقية مريحة", en: "Classic cream & emerald", ur: "کلاسک کریم اور زمرد" },
-  },
-  {
-    id: "emerald",
-    isDark: false,
-    swatches: ["#EEF5F1", "#164738", "#C59B4F"],
-    names: { ar: "زمردي أندلسي", en: "Andalus Emerald", ur: "اندلسی زمرد" },
-    desc: { ar: "أخضر زمردي هادئ", en: "Fresh sage & deep emerald", ur: "تازہ سبز اور زمردی" },
-  },
-  {
-    id: "sepia",
-    isDark: false,
-    swatches: ["#F4EAD4", "#7A4C25", "#D6B87F"],
-    names: { ar: "مخطوطة", en: "Sepia Parchment", ur: "قدیم مخطوطہ" },
-    desc: { ar: "تعتيق دافئ للقراءة الطويلة", en: "Warm manuscript tint", ur: "طویل مطالعہ کے لیے آرام دہ" },
-  },
-  {
-    id: "dim",
-    isDark: true,
-    swatches: ["#232723", "#292f2a", "#b9d5bf"],
-    names: { ar: "ليل دافئ", en: "Warm Night", ur: "نرم شب" },
-    desc: { ar: "داكن ناعم مريح للعين", en: "Soft low-glare charcoal", ur: "آنکھوں کے لیے نرم سیاہ" },
-  },
-  {
-    id: "dark",
-    isDark: true,
-    swatches: ["#151b19", "#1d2521", "#b9d5bf"],
-    names: { ar: "ليلي داكن", en: "Midnight Dark", ur: "گہری رات" },
-    desc: { ar: "سواد عميق لشاشات OLED", en: "Deep OLED night mode", ur: "گہرا ڈارک موڈ" },
-  },
-  {
-    id: "navy",
-    isDark: true,
-    swatches: ["#11192B", "#1E2A45", "#D8B572"],
-    names: { ar: "أندلسي ليلي", en: "Andalus Night", ur: "اندلسی شب" },
-    desc: { ar: "كحلي ليلي مع لمسات ذهبية", en: "Royal navy & soft gold", ur: "شاہی نیلا اور سنہری" },
+    desc: { ar: "داكن فاحم بلمسات نيلية", en: "Obsidian noir & indigo", ur: "گہرا سیاہ اور نیلا" },
   },
 ];
 
@@ -8518,15 +8508,13 @@ function getThemeDef(id) {
 }
 
 function setThemeMode(mode, { announce = false } = {}) {
-  const def = getThemeDef(mode);
-  const valid = def.id;
+  const def = APP_THEMES[0];
+  const valid = "obsidian";
   state.themeMode = valid;
-  state.darkMode = def.isDark;
+  state.darkMode = true;
   document.body.dataset.theme = valid;
-  document.body.classList.toggle("obsidian-mode", valid === "obsidian");
-  document.body.classList.toggle("dark-mode", valid === "dark" || valid === "obsidian");
-  document.body.classList.toggle("dim-mode", valid === "dim");
-  document.body.classList.toggle("navy-mode", valid === "navy");
+  document.body.classList.remove("dark-mode", "dim-mode", "navy-mode");
+  document.body.classList.add("obsidian-mode");
   storageSet("captionReader.themeMode", valid);
   if (typeof refreshTashkilThemeColor === "function") refreshTashkilThemeColor();
   els.darkModeButton?.classList.toggle("is-active", def.isDark);
@@ -15192,4 +15180,88 @@ function bootstrapMutalaahApp() {
     .catch((err) => console.warn("Quran module load warning:", err));
 }
 
+
+function initObsidianNavPopover() {
+  const trigger = document.getElementById("obsStudyMenuBtn");
+  const panel = document.getElementById("dashMobileTools");
+  if (!trigger || !panel || trigger.dataset.obsBound) return;
+  trigger.dataset.obsBound = "1";
+
+  const studyViews = new Set(["dictionary", "notes", "bookmarks", "revision", "roots", "storage"]);
+  const syncStudyActive = () => {
+    const active = [...panel.querySelectorAll('.dash-nav[data-home-view]')].some(
+      (b) => b.getAttribute("aria-current") === "page" && studyViews.has(b.dataset.homeView)
+    );
+    if (active) trigger.setAttribute("aria-current", "page");
+    else trigger.removeAttribute("aria-current");
+  };
+
+  const setOpen = (open) => {
+    panel.classList.toggle("obs-popover-open", Boolean(open));
+    trigger.setAttribute("aria-expanded", String(Boolean(open)));
+  };
+
+  trigger.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setOpen(!panel.classList.contains("obs-popover-open"));
+  });
+
+  panel.addEventListener("click", (e) => {
+    if (e.target.closest("button, a")) {
+      setOpen(false);
+      requestAnimationFrame(syncStudyActive);
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!panel.classList.contains("obs-popover-open")) return;
+    if (panel.contains(e.target) || trigger.contains(e.target)) return;
+    setOpen(false);
+  });
+
+  document.getElementById("setupScreen")?.addEventListener("click", (e) => {
+    if (e.target.closest("[data-home-view]")) {
+      requestAnimationFrame(syncStudyActive);
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && panel.classList.contains("obs-popover-open")) {
+      setOpen(false);
+    }
+  });
+
+  syncStudyActive();
+}
+
 bootstrapMutalaahApp();
+
+function initObsidianModalDismiss() {
+  if (window.__obsModalDismissBound) return;
+  window.__obsModalDismissBound = true;
+  const panelIds = ["dictionaryPanel", "bookmarksPanel", "fawaidPanel"];
+  const triggerSel = "#dictionaryButton, #bookmarksButton, #fawaidButton, #quranDictBtn, [data-home-view='dictionary'], [data-proxy-click='#dictionaryButton'], [data-proxy-click='#bookmarksButton'], [data-proxy-click='#fawaidButton']";
+
+  document.addEventListener("mousedown", (e) => {
+    if (e.target.closest?.(triggerSel)) return;
+    for (const id of panelIds) {
+      const panel = document.getElementById(id);
+      if (panel && !panel.classList.contains("is-hidden") && !panel.contains(e.target)) {
+        panel.classList.add("is-hidden");
+      }
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    for (const id of panelIds) {
+      const panel = document.getElementById(id);
+      if (panel && !panel.classList.contains("is-hidden")) {
+        panel.classList.add("is-hidden");
+      }
+    }
+  });
+}
+
+initObsidianNavPopover();
+initObsidianModalDismiss();
