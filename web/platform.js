@@ -93,7 +93,7 @@ async function resolveBackendBase() {
   return backendBasePromise;
 }
 
-const ALLOWED_CLOUD_API = /^\/api\/(?:health|config|ocr\/(?:providers\/status|page-image|reread-image|my-cache)|(?:openai|openrouter|ai|gemini)\/[a-z0-9_-]+|v1\/library\/[^?#]+)(?:\?.*)?$/i;
+const ALLOWED_CLOUD_API = /^\/api\/(?:health|config|ocr\/(?:providers\/status|page-image|reread-image|my-cache)|(?:openai|openrouter|ai|gemini)\/[a-z0-9_-]+|v1\/library\/[^?#]+|admin\/logs(?:\/[a-z0-9_-]+)?)(?:\?.*)?$/i;
 
 export async function apiUrl(path) {
   const value = String(path || "");
